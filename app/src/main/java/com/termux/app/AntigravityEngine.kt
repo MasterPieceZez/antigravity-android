@@ -1307,6 +1307,13 @@ EOF
         }.getOrDefault(false)
     }
 
+    private fun isPatchTargetBinaryName(name: String): Boolean {
+        if (name.endsWith(EligibilityBinaryPatcher.BACKUP_SUFFIX) || name.contains(".agypatch.")) {
+            return false
+        }
+        return name == "agy" || name.startsWith("language_server")
+    }
+
     private fun findRegionPatchTargets(): List<File> {
         val targets = LinkedHashMap<String, File>()
         val agy = File(AGY_BIN)
@@ -1314,12 +1321,12 @@ EOF
             val canon = runCatching { agy.canonicalPath }.getOrDefault(agy.absolutePath)
             targets[canon] = agy
         }
-        for (base in listOf("$HOME_DIR/.local", "$HOME_DIR/.antigravity")) {
+        for (base in listOf("$HOME_DIR/.local", "$HOME_DIR/.antigravity", "$HOME_DIR/.gemini/bin")) {
             val dir = File(base)
             if (!dir.isDirectory) continue
             dir.walkTopDown().maxDepth(5).forEach { f ->
                 if (f.isFile && f.length() > 4096L && !isSymbolicLink(f) &&
-                    (f.name == "agy" || f.name.startsWith("language_server"))
+                    isPatchTargetBinaryName(f.name)
                 ) {
                     val canon = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
                     targets.putIfAbsent(canon, f)
@@ -1433,12 +1440,33 @@ EOF
     }
 
     suspend fun applyRegionEligibilityPatch(enable: Boolean): Boolean = withContext(Dispatchers.IO) {
-        val from = if (enable) BYTES_INELIGIBLE else BYTES_INEXIGIBLE
-        val to = if (enable) BYTES_INEXIGIBLE else BYTES_INELIGIBLE
         var anyPatched = false
         for (target in findRegionPatchTargets()) {
-            if (replaceSameLengthInFile(target, from, to)) {
-                anyPatched = true
+            if (enable) {
+                val bak = File(target.parentFile, target.name + EligibilityBinaryPatcher.BACKUP_SUFFIX)
+                // Migrate legacy v1.2.0 string-patched binary back to pristine before creating .agybak
+                if (!bak.isFile) {
+                    val elfOutcomePre = runCatching { EligibilityBinaryPatcher.inspectGates(target) }.getOrDefault(emptyList())
+                    if (elfOutcomePre.isNotEmpty()) {
+                        replaceSameLengthInFile(target, BYTES_INEXIGIBLE, BYTES_INELIGIBLE)
+                    }
+                }
+                val outcome = EligibilityBinaryPatcher.patchElfBinary(target)
+                when {
+                    outcome.anyChanged || outcome.alreadyPatched -> anyPatched = true
+                    !outcome.matchedAnyGate -> {
+                        // Legacy fallback for older CLI binaries lacking 1.3+/1.4+/2.19+ ELF gate layouts
+                        if (replaceSameLengthInFile(target, BYTES_INELIGIBLE, BYTES_INEXIGIBLE)) {
+                            anyPatched = true
+                        }
+                    }
+                }
+            } else {
+                val restored = EligibilityBinaryPatcher.restoreFromBackup(target)
+                val revertedLegacy = replaceSameLengthInFile(target, BYTES_INEXIGIBLE, BYTES_INELIGIBLE)
+                if (restored || revertedLegacy) {
+                    anyPatched = true
+                }
             }
         }
         anyPatched
