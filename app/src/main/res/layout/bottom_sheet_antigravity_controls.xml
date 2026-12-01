@@ -353,6 +353,18 @@
             android:textSize="12sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/sheet_btn_remote_hub"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/agy_btn_secondary"
+            android:gravity="center"
+            android:text="@string/agy_btn_remote_hub"
+            android:textColor="@color/agy_accent"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
         <!-- Power & Notifications -->
         <TextView
             android:layout_width="wrap_content"

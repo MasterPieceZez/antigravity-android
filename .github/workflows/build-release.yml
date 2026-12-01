@@ -244,6 +244,13 @@ jobs:
 
           - **Fresh install:** `AntigravityStandalone-__TAG__-arm64-v8a.apk` (recommended for most devices), `x86_64`, or `universal`.
           - **In-place update (already installed):** `AntigravityUpdate-__TAG__-universal-lite.apk` (keeps your existing environment intact).
+          EOF
+          if [ -f "$GITHUB_WORKSPACE/.github/release-notes/${TAG}.md" ]; then
+            echo "" >> release_notes.md
+            cat "$GITHUB_WORKSPACE/.github/release-notes/${TAG}.md" >> release_notes.md
+            echo "" >> release_notes.md
+          fi
+          cat >> release_notes.md <<'EOF'
 
           ### SHA-256 Checksums
           ```

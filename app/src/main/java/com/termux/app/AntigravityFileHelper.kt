@@ -98,8 +98,12 @@ object AntigravityFileHelper {
         val scheme = uri.scheme?.lowercase() ?: return false
         if (scheme != "http" && scheme != "https") return false
         val host = uri.host?.lowercase() ?: return false
-        if (host != "localhost" && host != "127.0.0.1") return false
-        return uri.port == AntigravityEngine.HUB_PORT
+        if ((host == "localhost" || host == "127.0.0.1") && uri.port == AntigravityEngine.HUB_PORT) {
+            return true
+        }
+        val customOrigin = AntigravityEngine.activeCustomHubOrigin ?: return false
+        val candidateOrigin = AntigravityEngine.extractOrigin(url) ?: return false
+        return candidateOrigin.equals(customOrigin, ignoreCase = true)
     }
 
     /**
