@@ -261,4 +261,24 @@
     <string name="agy_notif_auto_switched_title">جابه‌جایی خودکار حساب</string>
     <string name="agy_notif_signin_title">ورود به آنتی‌گرویتی</string>
     <string name="agy_notif_signin_body">برای باز کردن مرورگر و تکمیل احراز هویت ضربه بزنید</string>
+
+    <!-- v1.2.1 Remote/Custom Hub & Shizuku Silent Updates -->
+    <string name="agy_btn_remote_hub">هاب ریموت / سفارشی</string>
+    <string name="agy_onboarding_remote_hub">اتصال به هاب ریموت / سفارشی</string>
+    <string name="agy_dialog_remote_hub_title">آدرس هاب ریموت / سفارشی</string>
+    <string name="agy_dialog_remote_hub_msg">اتصال مستقیم به یک هاب خارجی آنتی‌گرویتی (شبکه محلی، Tailscale، تونل SSH یا ریورس پراکسی) بدون نیاز به اجرای باینری محلی agy.</string>
+    <string name="agy_dialog_remote_hub_hint">http://192.168.1.10:4400 یا https://hub.example.com</string>
+    <string name="agy_btn_connect">اتصال</string>
+    <string name="agy_btn_use_local_hub">استفاده از هاب محلی</string>
+    <string name="agy_toast_remote_hub_invalid">لطفاً یک آدرس معتبر http:// یا https:// وارد کنید</string>
+    <string name="agy_toast_remote_hub_connected">متصل به هاب ریموت: %1$s</string>
+    <string name="agy_toast_remote_hub_unreachable">هاب ریموت در دسترس نیست (%1$s). آدرس یا سرور را بررسی کنید.</string>
+    <string name="agy_toast_local_hub_restored">بازگشت به هاب محلی انجام شد</string>
+    <string name="agy_status_hub_remote_online">هاب ریموت: آنلاین (%1$s)</string>
+    <string name="agy_status_hub_remote_offline">هاب ریموت: آفلاین (%1$s)</string>
+    <string name="agy_splash_connecting_remote">در حال اتصال به هاب ریموت (%1$s)…</string>
+    <string name="agy_splash_remote_unreachable">اتصال به هاب ریموت ممکن نشد (%1$s)</string>
+    <string name="agy_toast_shizuku_installing">در حال نصب بی‌صدا از طریق Shizuku…</string>
+    <string name="agy_toast_shizuku_install_ok">به‌روزرسانی از طریق Shizuku نصب شد</string>
+    <string name="agy_toast_shizuku_fallback">نصب با Shizuku ناموفق بود، باز کردن نصب‌کننده استاندارد…</string>
 </resources>

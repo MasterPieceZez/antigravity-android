@@ -104,6 +104,65 @@ object AntigravityJsBridge {
             var checkScheduled = false;
             var lastNotifAt = 0;
 
+            // Stream-Resume Guard: wakes stalled HTTP/2 & WebSocket streams when returning from background
+            var __agyLastHiddenAt = 0;
+            var __agyLastResumeReloadAt = 0;
+            var __agyLastDomActivityAt = Date.now();
+            try {
+                document.addEventListener('visibilitychange', function() {
+                    if (document.hidden) {
+                        __agyLastHiddenAt = Date.now();
+                    } else if (__agyLastHiddenAt > 0) {
+                        var hiddenMs = Date.now() - __agyLastHiddenAt;
+                        __agyLastHiddenAt = 0;
+                        if (hiddenMs >= 2500 && typeof window.__agyNotifyHostResume === 'function') {
+                            window.__agyNotifyHostResume(hiddenMs);
+                        }
+                    }
+                });
+            } catch (e) {}
+
+            function __agyIsUserTyping() {
+                try {
+                    var el = document.activeElement;
+                    if (!el) return false;
+                    var tag = (el.tagName || '').toLowerCase();
+                    if (tag === 'textarea' || tag === 'input') {
+                        return String(el.value || '').trim().length > 0;
+                    }
+                    if (el.isContentEditable) {
+                        return String(el.textContent || '').trim().length > 0;
+                    }
+                } catch (e) {}
+                return false;
+            }
+
+            window.__agyNotifyHostResume = function(backgroundMs) {
+                try {
+                    var bg = Number(backgroundMs || 0);
+                    if (bg < 1500) return;
+                    // Nudge SPA/SDK reconnect listeners immediately
+                    try { window.dispatchEvent(new Event('online')); } catch (e) {}
+                    try { window.dispatchEvent(new Event('focus')); } catch (e) {}
+                    try { document.dispatchEvent(new Event('visibilitychange')); } catch (e) {}
+
+                    // If an agent turn was mid-stream and produces zero DOM updates for 3.5s after resume,
+                    // recycle the stalled stream cleanly without interrupting active user input.
+                    var resumeAt = Date.now();
+                    setTimeout(function() {
+                        try {
+                            if (document.hidden) return;
+                            if (__agyIsUserTyping()) return;
+                            if (Date.now() - __agyLastResumeReloadAt < 20000) return;
+                            if (isAgentBusy() && __agyLastDomActivityAt < resumeAt) {
+                                __agyLastResumeReloadAt = Date.now();
+                                window.location.reload();
+                            }
+                        } catch (e) {}
+                    }, 3500);
+                } catch (e) {}
+            };
+
             function isAgentBusy() {
                 if (document.querySelector('[aria-busy="true"]')) return true;
                 var btns = document.querySelectorAll('button, [role="button"]');
@@ -144,6 +203,7 @@ object AntigravityJsBridge {
             }
 
             function scheduleCheck() {
+                __agyLastDomActivityAt = Date.now();
                 if (document.hidden && busySince === 0) return;
                 if (!checkScheduled) {
                     checkScheduled = true;

@@ -78,6 +78,10 @@ object AntigravityEngine {
     val AGY_BIN: String get() = "$HOME_DIR/.local/bin/agy"
     private const val PREFS_ENGINE = "antigravity_prefs"
     private const val KEY_REGION_BYPASS = "region_eligibility_bypass"
+    private const val KEY_CUSTOM_HUB_URL = "custom_hub_url"
+    @Volatile
+    var activeCustomHubOrigin: String? = null
+        private set
     private val BYTES_INELIGIBLE = "ineligible".toByteArray(Charsets.US_ASCII)
     private val BYTES_INEXIGIBLE = "inexigible".toByteArray(Charsets.US_ASCII)
     val AGY_LOG: String get() = "$BRIDGE_DIR/agy.log"
@@ -121,6 +125,97 @@ object AntigravityEngine {
 
 
     fun isBootstrapReady(): Boolean = File(BASH_BIN).exists()
+
+    /**
+     * Validates and normalizes a user-supplied custom/remote Hub URL (e.g. `192.168.1.10:4400`,
+     * `http://localhost:8080`, `https://hub.example.com`). Returns null if blank or invalid.
+     */
+    fun normalizeCustomHubUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        val uri = runCatching { java.net.URI(withScheme) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase(java.util.Locale.US) ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.trim()?.lowercase(java.util.Locale.US) ?: return null
+        if (host.isEmpty() || host.contains(" ")) return null
+        if (uri.port != -1 && (uri.port < 1 || uri.port > 65535)) return null
+        return withScheme
+    }
+
+    fun extractOrigin(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase(java.util.Locale.US) ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.lowercase(java.util.Locale.US) ?: return null
+        val port = uri.port
+        val defaultPort = if (scheme == "https") 443 else 80
+        return if (port == -1 || port == defaultPort) {
+            "$scheme://$host"
+        } else {
+            "$scheme://$host:$port"
+        }
+    }
+
+    fun getCustomHubUrl(context: Context): String? {
+        val raw = context.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_HUB_URL, null)
+        return normalizeCustomHubUrl(raw)
+    }
+
+    fun syncCustomHubOrigin(context: Context): String? {
+        val url = getCustomHubUrl(context)
+        activeCustomHubOrigin = extractOrigin(url)
+        return url
+    }
+
+    fun setCustomHubUrl(context: Context, rawUrl: String?): String? {
+        val normalized = normalizeCustomHubUrl(rawUrl)
+        val editor = context.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE).edit()
+        if (normalized == null) {
+            editor.remove(KEY_CUSTOM_HUB_URL)
+        } else {
+            editor.putString(KEY_CUSTOM_HUB_URL, normalized)
+        }
+        editor.apply()
+        activeCustomHubOrigin = extractOrigin(normalized)
+        return normalized
+    }
+
+    fun isCustomHubMode(context: Context): Boolean = getCustomHubUrl(context) != null
+
+    fun getAllowedHubOrigins(context: Context): Set<String> {
+        val origins = LinkedHashSet<String>()
+        origins.add("http://localhost:$HUB_PORT")
+        origins.add("http://127.0.0.1:$HUB_PORT")
+        extractOrigin(getCustomHubUrl(context))?.let { origins.add(it) }
+        return origins
+    }
+
+    suspend fun probeHubUrl(url: String, timeoutMs: Int = 2500): Boolean = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+            }
+            val code = conn.responseCode
+            code in 100..599
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     fun isAgyInstalled(): Boolean = File(AGY_BIN).let { it.isFile && it.length() > 0 }
 
@@ -836,7 +931,8 @@ object AntigravityEngine {
 
     suspend fun pollForHubUrl(
         timeoutMs: Long = 20000L,
-        onExternalUrl: ((String) -> Unit)? = null
+        onExternalUrl: ((String) -> Unit)? = null,
+        requireFreshAuth: Boolean = false
     ): String? = withContext(Dispatchers.IO) {
         var deadline = System.currentTimeMillis() + timeoutMs
         var httpReadyWithoutTokenSince = 0L
@@ -862,11 +958,16 @@ object AntigravityEngine {
                     return@withContext url
                 }
                 if (httpReady) {
-                    val now = System.currentTimeMillis()
-                    if (httpReadyWithoutTokenSince == 0L) {
-                        httpReadyWithoutTokenSince = now
-                    } else if (now - httpReadyWithoutTokenSince >= 4000L) {
-                        return@withContext parseAnyHubUrlFromLog() ?: "http://localhost:$HUB_PORT/"
+                    val authPresent = !requireFreshAuth || AntigravityAccountManager().getActiveEmail() != null
+                    if (authPresent) {
+                        val now = System.currentTimeMillis()
+                        if (httpReadyWithoutTokenSince == 0L) {
+                            httpReadyWithoutTokenSince = now
+                        } else if (now - httpReadyWithoutTokenSince >= 4000L) {
+                            return@withContext parseAnyHubUrlFromLog() ?: "http://localhost:$HUB_PORT/"
+                        }
+                    } else {
+                        httpReadyWithoutTokenSince = 0L
                     }
                 } else {
                     httpReadyWithoutTokenSince = 0L
@@ -889,6 +990,7 @@ object AntigravityEngine {
     suspend fun restartHub(
         context: Context,
         skipStop: Boolean = false,
+        requireFreshAuth: Boolean = false,
         onExternalUrl: ((String) -> Unit)? = null
     ): String? = withContext(Dispatchers.IO) {
         hubTransitionCount.incrementAndGet()
@@ -907,7 +1009,7 @@ object AntigravityEngine {
                     writeText("")
                 }
                 startHubAndBridge(context, forceProvision = false, forceRestart = true)
-                pollForHubUrl(35000L, onExternalUrl = onExternalUrl)
+                pollForHubUrl(35000L, onExternalUrl = onExternalUrl, requireFreshAuth = requireFreshAuth)
             }
         } finally {
             hubTransitionCount.decrementAndGet()

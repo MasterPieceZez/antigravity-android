@@ -235,4 +235,24 @@
     <!-- Donate Preference -->
     <string name="donate_preference_title">Donate</string>
 
+
+    <!-- v1.2.1 Remote/Custom Hub & Shizuku Silent Updates -->
+    <string name="agy_btn_remote_hub">Remote / Custom Hub</string>
+    <string name="agy_onboarding_remote_hub">Connect to Remote / Custom Hub</string>
+    <string name="agy_dialog_remote_hub_title">Remote / Custom Hub Endpoint</string>
+    <string name="agy_dialog_remote_hub_msg">Connect directly to an external Antigravity Hub (LAN IP, Tailscale, SSH tunnel, or reverse proxy) without running the local agy binary.</string>
+    <string name="agy_dialog_remote_hub_hint">http://192.168.1.10:4400 or https://hub.example.com</string>
+    <string name="agy_btn_connect">Connect</string>
+    <string name="agy_btn_use_local_hub">Use Local Hub</string>
+    <string name="agy_toast_remote_hub_invalid">Please enter a valid http:// or https:// Hub URL</string>
+    <string name="agy_toast_remote_hub_connected">Connected to Remote Hub: %1$s</string>
+    <string name="agy_toast_remote_hub_unreachable">Remote Hub unreachable (%1$s). Check URL or server.</string>
+    <string name="agy_toast_local_hub_restored">Switched back to Local Hub</string>
+    <string name="agy_status_hub_remote_online">Remote Hub: Online (%1$s)</string>
+    <string name="agy_status_hub_remote_offline">Remote Hub: Offline (%1$s)</string>
+    <string name="agy_splash_connecting_remote">Connecting to Remote Hub (%1$s)…</string>
+    <string name="agy_splash_remote_unreachable">Unable to reach Remote Hub (%1$s)</string>
+    <string name="agy_toast_shizuku_installing">Installing update silently via Shizuku…</string>
+    <string name="agy_toast_shizuku_install_ok">Update installed via Shizuku</string>
+    <string name="agy_toast_shizuku_fallback">Shizuku install failed, opening standard installer…</string>
 </resources>

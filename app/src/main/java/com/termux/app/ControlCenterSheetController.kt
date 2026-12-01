@@ -51,6 +51,7 @@ class ControlCenterSheetController(
         fun onShowLogs()
         fun onClearWebViewCache()
         fun onReinstallCliConfirmed()
+        fun onConfigureRemoteHub()
         fun onRunBackup(mode: BackupMode, progressBar: ProgressBar, statusText: TextView)
         fun onPromptRestore(progressBar: ProgressBar, statusText: TextView, dialog: BottomSheetDialog)
         fun onCopyText(label: String, text: String)
@@ -173,7 +174,9 @@ class ControlCenterSheetController(
         }
 
         activity.lifecycleScope.launch {
+            val customHubUrl = AntigravityEngine.getCustomHubUrl(activity)
             val health = AntigravityEngine.getHealth()
+            val remoteReachable = if (customHubUrl != null) AntigravityEngine.probeHubUrl(customHubUrl) else false
             val accounts = withContext(Dispatchers.IO) { accountManager.listAccounts() }
             if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return@launch
             dotEngine.setBackgroundResource(if (health.engineReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
@@ -183,10 +186,19 @@ class ControlCenterSheetController(
                 activity.getString(R.string.agy_status_engine_init)
             }
 
-            dotHub.setBackgroundResource(if (health.hubReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
-            txtHub.text = activity.getString(
-                if (health.hubReady) R.string.agy_status_hub_online else R.string.agy_status_hub_offline
-            )
+            if (customHubUrl != null) {
+                val hostLabel = AntigravityEngine.extractOrigin(customHubUrl) ?: customHubUrl
+                dotHub.setBackgroundResource(if (remoteReachable) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
+                txtHub.text = activity.getString(
+                    if (remoteReachable) R.string.agy_status_hub_remote_online else R.string.agy_status_hub_remote_offline,
+                    hostLabel
+                )
+            } else {
+                dotHub.setBackgroundResource(if (health.hubReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
+                txtHub.text = activity.getString(
+                    if (health.hubReady) R.string.agy_status_hub_online else R.string.agy_status_hub_offline
+                )
+            }
 
             renderAccountsInSheet(txtActiveAccount, accountsListContainer, accounts, dialog)
         }
@@ -214,6 +226,11 @@ class ControlCenterSheetController(
         view.findViewById<View>(R.id.sheet_btn_clear_cache).setOnClickListener {
             dialog.dismiss()
             callbacks.onClearWebViewCache()
+        }
+
+        view.findViewById<View>(R.id.sheet_btn_remote_hub)?.setOnClickListener {
+            dialog.dismiss()
+            callbacks.onConfigureRemoteHub()
         }
 
         view.findViewById<View>(R.id.sheet_btn_reinstall_cli).setOnClickListener {
