@@ -10,6 +10,9 @@ export LANG="en_US.UTF-8"
 export RES_OPTIONS="attempts:2 timeout:2"
 export AGY_ENABLE_HUB=1
 export AGY_CLI_DISABLE_AUTO_UPDATE=1
+if [ "${ANTIGRAVITY_CDE:-}" = "true" ]; then
+    export ANTIGRAVITY_CDE=true
+fi
 export BROWSER="$HOME/.local/bin/xdg-open"
 if [ -z "${LD_PRELOAD:-}" ] && [ -r "$PREFIX/lib/libtermux-exec.so" ]; then
     export LD_PRELOAD="$PREFIX/lib/libtermux-exec.so"

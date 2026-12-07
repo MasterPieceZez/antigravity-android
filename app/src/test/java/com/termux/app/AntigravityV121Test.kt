@@ -92,4 +92,15 @@ class AntigravityV121Test {
         assertFalse(AntigravityEngine.isGoogleAuthWebViewUrl(""))
         assertFalse(AntigravityEngine.isGoogleAuthWebViewUrl(null))
     }
+
+    @Test
+    fun hasHubAuthToken_detectsBootstrapTokenFragment() {
+        assertTrue(AntigravityEngine.hasHubAuthToken("http://192.168.1.10:4400/#t=abc123"))
+        assertTrue(AntigravityEngine.hasHubAuthToken("https://hub.example.com/#foo=1&t=deadbeef"))
+        assertFalse(AntigravityEngine.hasHubAuthToken("http://192.168.1.10:4400/"))
+        assertFalse(AntigravityEngine.hasHubAuthToken("http://192.168.1.10:4400/#t="))
+        assertFalse(AntigravityEngine.hasHubAuthToken("http://192.168.1.10:4400/#other=abc"))
+        assertFalse(AntigravityEngine.hasHubAuthToken(""))
+        assertFalse(AntigravityEngine.hasHubAuthToken(null))
+    }
 }

@@ -79,6 +79,13 @@ object AntigravityEngine {
     private const val PREFS_ENGINE = "antigravity_prefs"
     private const val KEY_REGION_BYPASS = "region_eligibility_bypass"
     private const val KEY_CUSTOM_HUB_URL = "custom_hub_url"
+    private const val KEY_EXPOSE_HUB_LAN = "expose_hub_lan"
+
+    enum class HubProbeResult {
+        REACHABLE,
+        ORIGIN_BLOCKED,
+        UNREACHABLE
+    }
     @Volatile
     var activeCustomHubOrigin: String? = null
         private set
@@ -233,23 +240,72 @@ object AntigravityEngine {
         return origins
     }
 
-    suspend fun probeHubUrl(url: String, timeoutMs: Int = 2500): Boolean = withContext(Dispatchers.IO) {
+    fun isExposeHubLanEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
+            .getBoolean(KEY_EXPOSE_HUB_LAN, false)
+
+    fun setExposeHubLanEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_ENGINE, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_EXPOSE_HUB_LAN, enabled)
+            .apply()
+    }
+
+    fun hasHubAuthToken(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val fragment = uri.rawFragment ?: return false
+        return fragment.split('&').any { part ->
+            val idx = part.indexOf('=')
+            idx > 0 && part.substring(0, idx) == "t" && part.substring(idx + 1).isNotBlank()
+        }
+    }
+
+    suspend fun probeHubEndpoint(url: String, timeoutMs: Int = 2500): HubProbeResult = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
-        try {
+        val baseReachable = try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
                 requestMethod = "GET"
             }
-            val code = conn.responseCode
-            code in 100..599
+            conn.responseCode in 100..599
         } catch (_: Exception) {
             false
         } finally {
             conn?.disconnect()
         }
+        if (!baseReachable) return@withContext HubProbeResult.UNREACHABLE
+
+        if (isRemoteControlUrl(url)) return@withContext HubProbeResult.REACHABLE
+
+        val origin = extractOrigin(url) ?: return@withContext HubProbeResult.REACHABLE
+        var corsConn: HttpURLConnection? = null
+        try {
+            corsConn = (URL("$origin/exa.language_server_pb.LanguageServerService/Heartbeat")
+                .openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                requestMethod = "OPTIONS"
+                setRequestProperty("Origin", origin)
+            }
+            val code = corsConn.responseCode
+            val allowOrigin = corsConn.getHeaderField("Access-Control-Allow-Origin")
+            if ((code == 401 || code == 403) && allowOrigin.isNullOrBlank()) {
+                return@withContext HubProbeResult.ORIGIN_BLOCKED
+            }
+        } catch (_: Exception) {
+            // Non-fatal: fall back to base reachability if OPTIONS probe fails
+        } finally {
+            corsConn?.disconnect()
+        }
+        HubProbeResult.REACHABLE
     }
+
+    suspend fun probeHubUrl(url: String, timeoutMs: Int = 2500): Boolean =
+        probeHubEndpoint(url, timeoutMs) == HubProbeResult.REACHABLE
 
     fun isAgyInstalled(): Boolean = File(AGY_BIN).let { it.isFile && it.length() > 0 }
 
@@ -887,6 +943,9 @@ object AntigravityEngine {
                 val pb = ProcessBuilder(BASH_BIN, "$BRIDGE_DIR/start_hub.sh")
                 pb.directory(File(HOME_DIR))
                 pb.environment().putAll(buildTermuxEnv())
+                if (isExposeHubLanEnabled(context)) {
+                    pb.environment()["ANTIGRAVITY_CDE"] = "true"
+                }
                 if (forceRestart) {
                     pb.environment()["AGY_FORCE_RESTART"] = "1"
                 }

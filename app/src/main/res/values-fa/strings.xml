@@ -266,8 +266,13 @@
     <string name="agy_btn_remote_hub">هاب ریموت / سفارشی</string>
     <string name="agy_onboarding_remote_hub">اتصال به هاب ریموت / سفارشی</string>
     <string name="agy_dialog_remote_hub_title">آدرس هاب ریموت / سفارشی</string>
-    <string name="agy_dialog_remote_hub_msg">اتصال مستقیم به یک هاب خارجی آنتی‌گرویتی (شبکه محلی، Tailscale، تونل SSH یا ریورس پراکسی) بدون نیاز به اجرای باینری محلی agy.</string>
-    <string name="agy_dialog_remote_hub_hint">http://192.168.1.10:4400 یا https://hub.example.com</string>
+    <string name="agy_dialog_remote_hub_msg">اتصال مستقیم به یک هاب خارجی آنتی‌گرویتی (شبکه محلی، Tailscale، تونل SSH یا ریورس پراکسی) بدون نیاز به اجرای باینری محلی agy. سرور ریموت را با ANTIGRAVITY_CDE=true (و برای HTTPS با AGY_ALLOWED_DOMAINS) اجرا کنید و توکن /#t= را در آدرس قرار دهید.</string>
+    <string name="agy_dialog_remote_hub_hint">http://192.168.1.10:4400/#t=token</string>
+    <string name="agy_switch_expose_hub_lan">باز کردن هاب محلی روی شبکه (0.0.0.0 / ANTIGRAVITY_CDE=true)</string>
+    <string name="agy_toast_expose_hub_lan_enabled">دسترسی شبکه‌ای هاب محلی فعال شد (0.0.0.0). در حال راه‌اندازی مجدد هاب…</string>
+    <string name="agy_toast_expose_hub_lan_disabled">هاب محلی دوباره به localhost (127.0.0.1) محدود شد.</string>
+    <string name="agy_toast_remote_hub_origin_blocked">هاب ریموت درخواست Origin را رد کرد (%1$s). هاب را روی سرور با ANTIGRAVITY_CDE=true (و برای HTTPS با AGY_ALLOWED_DOMAINS) اجرا کنید.</string>
+    <string name="agy_toast_remote_hub_missing_token">متصل شد (%1$s)، اما آدرس فاقد توکن /#t= است — ممکن است درخواست‌های API خطای 401 بدهند.</string>
     <string name="agy_btn_connect">اتصال</string>
     <string name="agy_btn_use_local_hub">استفاده از هاب محلی</string>
     <string name="agy_btn_google_remote_control">استفاده از ریموت کنترل گوگل (antigravity.google.com)</string>

@@ -2009,11 +2009,42 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
+        val switchExposeLan = android.widget.CheckBox(this).apply {
+            text = getString(R.string.agy_switch_expose_hub_lan)
+            isChecked = AntigravityEngine.isExposeHubLanEnabled(this@AntigravityMainActivity)
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (10 * density).toInt()
+            }
+            setOnCheckedChangeListener { _, checked ->
+                AntigravityEngine.setExposeHubLanEnabled(this@AntigravityMainActivity, checked)
+                Toast.makeText(
+                    this@AntigravityMainActivity,
+                    getString(
+                        if (checked) R.string.agy_toast_expose_hub_lan_enabled
+                        else R.string.agy_toast_expose_hub_lan_disabled
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+                if (!AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity) && AntigravityEngine.isAgyInstalled()) {
+                    lifecycleScope.launch {
+                        AntigravityEngine.startHubAndBridge(
+                            this@AntigravityMainActivity,
+                            forceRestart = true
+                        )
+                    }
+                }
+            }
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
             addView(btnRemoteControl)
             addView(input)
+            addView(switchExposeLan)
         }
 
         val builder = AlertDialog.Builder(this)
@@ -2028,30 +2059,45 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     return@setPositiveButton
                 }
                 lifecycleScope.launch {
-                    val reachable = AntigravityEngine.probeHubUrl(normalized, timeoutMs = 4000)
+                    val probeResult = AntigravityEngine.probeHubEndpoint(normalized, timeoutMs = 4000)
                     if (isFinishing || isDestroyed) return@launch
-                    AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, normalized)
-                    rebindWebViewAllowedOrigins()
-                    if (reachable) {
-                        hubViewModel.setCurrentHubUrl(normalized)
-                        onboardingContainer.visibility = View.GONE
-                        setupContainer.visibility = View.GONE
-                        splashContainer.visibility = View.GONE
-                        reconnectBanner.visibility = View.GONE
-                        webView.visibility = View.VISIBLE
-                        if (!terminalController.isVisible()) pillController.setVisible(true)
-                        hardResetAndLoadHubUrl(normalized, clearSession = false)
-                        Toast.makeText(
-                            this@AntigravityMainActivity,
-                            getString(R.string.agy_toast_remote_hub_connected, normalized),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    } else {
-                        Toast.makeText(
-                            this@AntigravityMainActivity,
-                            getString(R.string.agy_toast_remote_hub_unreachable, normalized),
-                            Toast.LENGTH_LONG
-                        ).show()
+                    when (probeResult) {
+                        AntigravityEngine.HubProbeResult.REACHABLE -> {
+                            AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, normalized)
+                            rebindWebViewAllowedOrigins()
+                            hubViewModel.setCurrentHubUrl(normalized)
+                            onboardingContainer.visibility = View.GONE
+                            setupContainer.visibility = View.GONE
+                            splashContainer.visibility = View.GONE
+                            reconnectBanner.visibility = View.GONE
+                            webView.visibility = View.VISIBLE
+                            if (!terminalController.isVisible()) pillController.setVisible(true)
+                            hardResetAndLoadHubUrl(normalized, clearSession = false)
+                            val toastMsg = if (!AntigravityEngine.isRemoteControlUrl(normalized) &&
+                                !AntigravityEngine.hasHubAuthToken(normalized)
+                            ) {
+                                getString(R.string.agy_toast_remote_hub_missing_token, normalized)
+                            } else {
+                                getString(R.string.agy_toast_remote_hub_connected, normalized)
+                            }
+                            Toast.makeText(this@AntigravityMainActivity, toastMsg, Toast.LENGTH_LONG).show()
+                        }
+                        AntigravityEngine.HubProbeResult.ORIGIN_BLOCKED -> {
+                            Toast.makeText(
+                                this@AntigravityMainActivity,
+                                getString(R.string.agy_toast_remote_hub_origin_blocked, normalized),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        AntigravityEngine.HubProbeResult.UNREACHABLE -> {
+                            AntigravityEngine.setCustomHubUrl(this@AntigravityMainActivity, normalized)
+                            rebindWebViewAllowedOrigins()
+                            Toast.makeText(
+                                this@AntigravityMainActivity,
+                                getString(R.string.agy_toast_remote_hub_unreachable, normalized),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
             }
