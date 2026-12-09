@@ -84,7 +84,7 @@ class AntigravityV124Test {
     }
 
     @Test
-    fun remoteHubProfileStore_roundTripDedupeAndSorting() {
+    fun remoteHubProfileStore_upsertDedupeAndSorting() {
         val (p1, list1) = RemoteHubProfileStore.upsertProfile(emptyList(), "Home PC", "http://192.168.1.10:4400/#t=1", 100L)
         val (p2, list2) = RemoteHubProfileStore.upsertProfile(list1, "Work", "https://work.example.com/#t=2", 200L)
         assertEquals(2, list2.size)
@@ -95,12 +95,7 @@ class AntigravityV124Test {
         assertEquals(p1.id, p1Updated.id)
         assertEquals(2, list3.size)
         assertEquals("Home Updated", list3.first().name)
-
-        val json = RemoteHubProfileStore.serializeProfilesJson(list3)
-        val parsed = RemoteHubProfileStore.parseProfilesJson(json)
-        assertEquals(2, parsed.size)
-        assertEquals("Home Updated", parsed[0].name)
-        assertEquals("Work", parsed[1].name)
+        assertEquals("Work", list3[1].name)
     }
 
     @Test

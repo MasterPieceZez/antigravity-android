@@ -64,4 +64,17 @@ class AntigravityConfigTest {
             tempHome.deleteRecursively()
         }
     }
+
+    @Test
+    fun remoteHubProfileStore_jsonRoundTripPreservesOrderAndFields() {
+        val (_, list1) = RemoteHubProfileStore.upsertProfile(emptyList(), "Home PC", "http://192.168.1.10:4400/#t=1", 100L)
+        val (_, list2) = RemoteHubProfileStore.upsertProfile(list1, "Work", "https://work.example.com/#t=2", 200L)
+        val json = RemoteHubProfileStore.serializeProfilesJson(list2)
+        val parsed = RemoteHubProfileStore.parseProfilesJson(json)
+        assertEquals(2, parsed.size)
+        assertEquals("Work", parsed[0].name)
+        assertEquals("https://work.example.com/#t=2", parsed[0].url)
+        assertEquals("Home PC", parsed[1].name)
+        assertEquals("http://192.168.1.10:4400/#t=1", parsed[1].url)
+    }
 }
