@@ -9,3 +9,4 @@
 -dontwarn org.codehaus.**
 -dontwarn com.google.errorprone.**
 -dontwarn javax.annotation.**
+-dontwarn com.google.zxing.**

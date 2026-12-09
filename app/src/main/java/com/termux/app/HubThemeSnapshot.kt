@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import com.termux.R
@@ -198,6 +199,10 @@ data class HubThemeSnapshot(
                     child.thumbTintList = ColorStateList(states, intArrayOf(checkedThumb, uncheckedThumb))
                     child.trackTintList = ColorStateList(states, intArrayOf(checkedTrack, uncheckedTrack))
                 }
+                child is SeekBar -> {
+                    child.progressTintList = ColorStateList.valueOf(accentColor)
+                    child.thumbTintList = ColorStateList.valueOf(accentColor)
+                }
                 child is TextView && child.id in PRIMARY_BUTTON_IDS -> {
                     applyToPrimaryButton(child)
                 }
@@ -225,7 +230,10 @@ data class HubThemeSnapshot(
                     // keep whichever snapshot colour they are closest to.
                     val current = child.currentTextColor
                     val isSecondary = when {
-                        child.id == R.id.sheet_backup_status -> true
+                        child.id == R.id.sheet_backup_status ||
+                            child.id == R.id.txt_status_resources ||
+                            child.id == R.id.txt_last_backup_info ||
+                            child.id == R.id.txt_webview_zoom_value -> true
                         current == XML_TEXT_SECONDARY -> true
                         current == XML_TEXT_PRIMARY -> false
                         else -> colorDistance(current, textSecondary) < colorDistance(current, textPrimary)
@@ -262,8 +270,10 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_reinstall_cli,
             R.id.sheet_btn_test_notif,
             R.id.sheet_btn_phantom_fix,
+            R.id.sheet_btn_remote_hub,
             R.id.sheet_btn_backup_full,
-            R.id.sheet_btn_backup_packages
+            R.id.sheet_btn_backup_packages,
+            R.id.sheet_btn_backup_workspace
         )
 
         fun load(context: Context): HubThemeSnapshot? {

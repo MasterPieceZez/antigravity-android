@@ -21,6 +21,10 @@ import java.io.File
  * is closed or destroyed.
  */
 object AntigravityBackgroundController {
+    const val PREFS_NAME = "antigravity_prefs"
+    const val KEY_IDLE_SLEEP_ENABLED = "idle_sleep_enabled"
+    const val IDLE_SLEEP_TIMEOUT_MS = 15L * 60L * 1000L
+
     private val lock = Any()
     private var bridgeServer: LocalBridgeServer? = null
     private var notifyFileObserver: FileObserver? = null
@@ -28,6 +32,52 @@ object AntigravityBackgroundController {
     private var hubMonitorJob: Job? = null
     @Volatile
     private var hubStateListener: Runnable? = null
+    @Volatile
+    private var lastForegroundAtMs: Long = System.currentTimeMillis()
+    @Volatile
+    private var agentBusy: Boolean = false
+
+    @JvmStatic
+    fun isIdleSleepEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_IDLE_SLEEP_ENABLED, false)
+
+    @JvmStatic
+    fun setIdleSleepEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_IDLE_SLEEP_ENABLED, enabled)
+            .apply()
+    }
+
+    @JvmStatic
+    fun notifyActivityForeground(foreground: Boolean) {
+        if (foreground) {
+            lastForegroundAtMs = System.currentTimeMillis()
+        }
+    }
+
+    @JvmStatic
+    fun setAgentBusy(busy: Boolean) {
+        agentBusy = busy
+        if (busy) {
+            lastForegroundAtMs = System.currentTimeMillis()
+        }
+    }
+
+    internal fun shouldTriggerIdleSleep(
+        enabled: Boolean,
+        isForeground: Boolean,
+        isCustomHub: Boolean,
+        isAgentBusy: Boolean,
+        hubAlive: Boolean,
+        nowMs: Long,
+        lastForegroundMs: Long,
+        timeoutMs: Long = IDLE_SLEEP_TIMEOUT_MS
+    ): Boolean {
+        if (!enabled || isForeground || isCustomHub || isAgentBusy || !hubAlive) return false
+        return (nowMs - lastForegroundMs).coerceAtLeast(0L) >= timeoutMs
+    }
 
     @JvmStatic
     fun setHubStateListener(listener: Runnable?) {
@@ -63,13 +113,30 @@ object AntigravityBackgroundController {
                 hubMonitorJob = scope.launch {
                     var lastState: Boolean? = null
                     while (isActive) {
-                        val alive = AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 250)
+                        val isFg = AntigravityNotifier.isActivityForeground
+                        if (isFg) {
+                            lastForegroundAtMs = System.currentTimeMillis()
+                        }
+                        var alive = AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 250)
+                        if (shouldTriggerIdleSleep(
+                                enabled = isIdleSleepEnabled(appCtx),
+                                isForeground = isFg,
+                                isCustomHub = AntigravityEngine.isCustomHubMode(appCtx),
+                                isAgentBusy = agentBusy,
+                                hubAlive = alive,
+                                nowMs = System.currentTimeMillis(),
+                                lastForegroundMs = lastForegroundAtMs
+                            )
+                        ) {
+                            AntigravityEngine.stopBackgroundProcessesSuspend()
+                            alive = false
+                        }
                         AntigravityEngine.setHubListeningCached(alive)
                         if (lastState != alive) {
                             lastState = alive
                             hubStateListener?.run()
                         }
-                        delay(5000L)
+                        delay(if (isFg) 5000L else 15000L)
                     }
                 }
             }

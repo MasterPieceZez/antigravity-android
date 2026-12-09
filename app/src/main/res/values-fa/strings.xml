@@ -288,4 +288,37 @@
     <string name="agy_toast_shizuku_installing">در حال نصب بی‌صدا از طریق Shizuku…</string>
     <string name="agy_toast_shizuku_install_ok">به‌روزرسانی از طریق Shizuku نصب شد</string>
     <string name="agy_toast_shizuku_fallback">نصب با Shizuku ناموفق بود، باز کردن نصب‌کننده استاندارد…</string>
+
+    <!-- v1.2.4 Shortcuts, Tile, Resource Monitor, Remote Profiles & Display Polish -->
+    <string name="agy_shortcut_terminal_short">ترمینال</string>
+    <string name="agy_shortcut_terminal_long">باز کردن ترمینال داخلی</string>
+    <string name="agy_shortcut_remote_short">هاب ریموت</string>
+    <string name="agy_shortcut_remote_long">اتصال به هاب ریموت / سفارشی</string>
+    <string name="agy_shortcut_controls_short">مرکز کنترل</string>
+    <string name="agy_shortcut_controls_long">باز کردن مرکز کنترل</string>
+    <string name="agy_shortcut_restart_short">راه‌اندازی مجدد هاب</string>
+    <string name="agy_shortcut_restart_long">راه‌اندازی مجدد هاب آنتی‌گرویتی</string>
+    <string name="agy_qs_tile_label">هاب آنتی‌گرویتی</string>
+    <string name="agy_qs_tile_online">هاب آنلاین</string>
+    <string name="agy_qs_tile_stopped">متوقف شده</string>
+    <string name="agy_status_resources_loading">حافظه و CLI: در حال بررسی…</string>
+    <string name="agy_status_resources_fmt">اپ: %1$d مگابایت • هاب: %2$s • نسخه: %3$s • قفل بیداری: %4$s • %5$s</string>
+    <string name="agy_switch_pull_to_refresh">کشیدن به پایین برای تازه‌سازی (Pull-to-Refresh)</string>
+    <string name="agy_label_webview_zoom">اندازه متن WebView</string>
+    <string name="agy_switch_idle_sleep">خواب خودکار (توقف هاب محلی پس از ۱۵ دقیقه در پس‌زمینه)</string>
+    <string name="agy_btn_backup_workspace">تنظیمات و پروژه‌ها (سبک)</string>
+    <string name="agy_switch_auto_backup_reinstall">پشتیبان‌گیری خودکار قبل از نصب مجدد CLI و یادآوری هفتگی</string>
+    <string name="agy_last_backup_never">آخرین پشتیبان: هرگز</string>
+    <string name="agy_last_backup_today">آخرین پشتیبان: امروز</string>
+    <string name="agy_last_backup_days">آخرین پشتیبان: %1$d روز پیش</string>
+    <string name="agy_toast_backup_reminder">یادآوری: بیش از ۷ روز از آخرین پشتیبان‌گیری آنتی‌گرویتی گذشته است.</string>
+    <string name="agy_toast_auto_backup_running">در حال تهیه پشتیبان سبک از تنظیمات پیش از نصب مجدد CLI…</string>
+    <string name="agy_remote_profile_name_hint">نام پروفایل (اختیاری، مثلاً کامپیوتر خانه)</string>
+    <string name="agy_btn_scan_qr">اسکن QR</string>
+    <string name="agy_checkbox_save_profile">ذخیره در پروفایل‌های هاب ریموت</string>
+    <string name="agy_remote_profiles_title">پروفایل‌های ذخیره‌شده</string>
+    <string name="agy_btn_show_lan_qr">نمایش QR اتصال LAN</string>
+    <string name="agy_dialog_lan_qr_title">اسکن برای اتصال به هاب محلی</string>
+    <string name="agy_toast_no_lan_ip">آدرس IPv4 فعال در شبکه محلی/وای‌فای یافت نشد</string>
+    <string name="agy_toast_remote_hub_cleartext_warn">هشدار: اتصال از طریق HTTP بدون رمزنگاری انجام می‌شود. در شبکه‌های عمومی از Tailscale یا HTTPS استفاده کنید.</string>
 </resources>

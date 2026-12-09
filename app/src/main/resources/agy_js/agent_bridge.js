@@ -1,0 +1,1005 @@
+(function() {
+    if (window.__agyNotifBridgeInstalled) return;
+    window.__agyNotifBridgeInstalled = true;
+
+    function sendNative(action, payload) {
+        try {
+            if (window.AntigravityBridge && typeof window.AntigravityBridge.postMessage === 'function') {
+                var msg = Object.assign({ action: action }, payload || {});
+                window.AntigravityBridge.postMessage(JSON.stringify(msg));
+                return;
+            }
+            if (!window.AntigravityAndroid) return;
+            if (action === 'notify') {
+                window.AntigravityAndroid.notify(String(payload.title || 'Antigravity'), String(payload.body || ''));
+            } else if (action === 'agent_done') {
+                window.AntigravityAndroid.onAgentJobFinished(String(payload.summary || 'Agent finished its task'));
+            } else if (action === 'quota_exhausted' && typeof window.AntigravityAndroid.onQuotaExhausted === 'function') {
+                window.AntigravityAndroid.onQuotaExhausted(String(payload.reason || 'quota_exhausted'));
+            } else if (action === 'region_blocked' && typeof window.AntigravityAndroid.onRegionBlocked === 'function') {
+                window.AntigravityAndroid.onRegionBlocked(String(payload.reason || 'region_blocked'), Boolean(payload.isIpBlock));
+            } else if (action === 'theme_snapshot' && typeof window.AntigravityAndroid.onThemeSnapshot === 'function') {
+                window.AntigravityAndroid.onThemeSnapshot(JSON.stringify(payload || {}));
+            } else if (action === 'open_controls' && typeof window.AntigravityAndroid.openControls === 'function') {
+                window.AntigravityAndroid.openControls();
+            } else if (action === 'header_controls_state' && typeof window.AntigravityAndroid.onHeaderControlsState === 'function') {
+                window.AntigravityAndroid.onHeaderControlsState(Boolean(payload.mounted));
+            }
+        } catch (e) {}
+    }
+
+    try {
+        function AgyNotification(title, options) {
+            var body = (options && options.body) ? String(options.body) : '';
+            sendNative('notify', { title: String(title || 'Antigravity'), body: body });
+        }
+        AgyNotification.permission = 'granted';
+        AgyNotification.requestPermission = function(cb) {
+            if (typeof cb === 'function') cb('granted');
+            return Promise.resolve('granted');
+        };
+        window.Notification = AgyNotification;
+    } catch (e) {}
+
+    var busySince = 0;
+    var idleTimer = null;
+    var checkScheduled = false;
+    var lastNotifAt = 0;
+
+    // Stream-Resume Guard: wakes stalled HTTP/2 & WebSocket streams when returning from background
+    var __agyLastHiddenAt = 0;
+    var __agyLastResumeReloadAt = 0;
+    var __agyLastDomActivityAt = Date.now();
+    try {
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) {
+                __agyLastHiddenAt = Date.now();
+            } else if (__agyLastHiddenAt > 0) {
+                var hiddenMs = Date.now() - __agyLastHiddenAt;
+                __agyLastHiddenAt = 0;
+                if (hiddenMs >= 2500 && typeof window.__agyNotifyHostResume === 'function') {
+                    window.__agyNotifyHostResume(hiddenMs);
+                }
+            }
+        });
+    } catch (e) {}
+
+    function __agyIsUserTyping() {
+        try {
+            var el = document.activeElement;
+            if (!el) return false;
+            var tag = (el.tagName || '').toLowerCase();
+            if (tag === 'textarea' || tag === 'input') {
+                return String(el.value || '').trim().length > 0;
+            }
+            if (el.isContentEditable) {
+                return String(el.textContent || '').trim().length > 0;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    window.__agyNotifyHostResume = function(backgroundMs) {
+        try {
+            var bg = Number(backgroundMs || 0);
+            if (bg < 1500) return;
+            // Nudge SPA/SDK reconnect listeners immediately
+            try { window.dispatchEvent(new Event('online')); } catch (e) {}
+            try { window.dispatchEvent(new Event('focus')); } catch (e) {}
+            try { document.dispatchEvent(new Event('visibilitychange')); } catch (e) {}
+
+            // If an agent turn was mid-stream and produces zero DOM updates for 3.5s after resume,
+            // recycle the stalled stream cleanly without interrupting active user input.
+            var resumeAt = Date.now();
+            setTimeout(function() {
+                try {
+                    if (document.hidden) return;
+                    if (__agyIsUserTyping()) return;
+                    if (Date.now() - __agyLastResumeReloadAt < 20000) return;
+                    if (isAgentBusy() && __agyLastDomActivityAt < resumeAt) {
+                        __agyLastResumeReloadAt = Date.now();
+                        window.location.reload();
+                    }
+                } catch (e) {}
+            }, 3500);
+        } catch (e) {}
+    };
+
+    function isAgentBusy() {
+        if (document.querySelector('[aria-busy="true"]')) return true;
+        var btns = document.querySelectorAll('button, [role="button"]');
+        for (var i = 0; i < btns.length; i++) {
+            var b = btns[i];
+            var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.textContent || '')).trim().toLowerCase();
+            if (label === 'stop' || label === 'توقف' || label.indexOf('stop generating') !== -1 || label.indexOf('stop agent') !== -1 || label.indexOf('stop response') !== -1) {
+                if (b.offsetParent !== null) return true;
+            }
+        }
+        return false;
+    }
+
+    var lastReportedBusy = false;
+    function reportBusyState(busy) {
+        if (busy === lastReportedBusy) return;
+        lastReportedBusy = busy;
+        sendNative('agent_busy', { busy: busy });
+    }
+
+    function checkState() {
+        checkScheduled = false;
+        var busy = isAgentBusy();
+        var now = Date.now();
+        if (busy) {
+            if (busySince === 0) busySince = now;
+            if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+            reportBusyState(true);
+        } else if (busySince > 0) {
+            var runDuration = now - busySince;
+            if (runDuration >= 2500 && !idleTimer) {
+                idleTimer = setTimeout(function() {
+                    idleTimer = null;
+                    if (!isAgentBusy() && busySince > 0) {
+                        busySince = 0;
+                        reportBusyState(false);
+                        if (Date.now() - lastNotifAt > 5000) {
+                            lastNotifAt = Date.now();
+                            sendNative('agent_done', { summary: 'Agent finished its task' });
+                        }
+                    }
+                }, 2200);
+            } else if (runDuration < 2500) {
+                busySince = 0;
+                reportBusyState(false);
+            }
+        }
+    }
+
+    function scheduleCheck() {
+        __agyLastDomActivityAt = Date.now();
+        if (document.hidden && busySince === 0) return;
+        if (!checkScheduled) {
+            checkScheduled = true;
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(checkState, { timeout: 600 });
+            } else {
+                setTimeout(checkState, 600);
+            }
+        }
+    }
+
+    // Quota exhaustion detection strictly from failed network responses (fetch & XHR)
+    // to avoid false positives from chat text or rendered code snippets.
+    var lastQuotaSignalAt = 0;
+    function isQuotaText(txt) {
+        if (!txt) return false;
+        var lower = String(txt).toLowerCase();
+        return lower.indexOf('resource_exhausted') !== -1 ||
+            lower.indexOf('quota exhausted') !== -1 ||
+            lower.indexOf('quota exceeded') !== -1 ||
+            lower.indexOf('exceeded your current quota') !== -1 ||
+            lower.indexOf('you have reached your') !== -1 ||
+            lower.indexOf('usage limit reached') !== -1 ||
+            lower.indexOf('rate limit exceeded') !== -1 ||
+            lower.indexOf('model quota') !== -1 ||
+            lower.indexOf('capacity exhausted') !== -1 ||
+            (lower.indexOf('429') !== -1 && (lower.indexOf('quota') !== -1 || lower.indexOf('rate') !== -1 || lower.indexOf('limit') !== -1));
+    }
+    function signalQuota(reason) {
+        var now = Date.now();
+        if (now - lastQuotaSignalAt < 15000) return;
+        lastQuotaSignalAt = now;
+        sendNative('quota_exhausted', { reason: String(reason || 'quota_exhausted').slice(0, 240) });
+    }
+
+    var lastRegionSignalAt = 0;
+    function classifyRegionBlock(txt) {
+        if (!txt) return null;
+        var lower = String(txt).toLowerCase();
+        if (lower.indexOf('18 years old or older') !== -1 ||
+            lower.indexOf('verified your age') !== -1) {
+            return null;
+        }
+        if (lower.indexOf('user location is not supported') !== -1) {
+            return { isIpBlock: true, reason: 'User location is not supported' };
+        }
+        if (lower.indexOf('"ineligible":true') !== -1 ||
+            lower.indexOf('"ineligible": true') !== -1 ||
+            lower.indexOf('"ineligible_tiers"') !== -1 ||
+            lower.indexOf('"ineligibletiers"') !== -1 ||
+            lower.indexOf('region is not supported') !== -1 ||
+            lower.indexOf('not available in your region') !== -1 ||
+            lower.indexOf('not available in your country') !== -1 ||
+            lower.indexOf('account is not eligible') !== -1 ||
+            lower.indexOf('unsupported region') !== -1) {
+            return { isIpBlock: false, reason: String(txt).slice(0, 240) };
+        }
+        return null;
+    }
+    function signalRegionIfMatched(txt) {
+        var hit = classifyRegionBlock(txt);
+        if (!hit) return;
+        var now = Date.now();
+        if (now - lastRegionSignalAt < 15000) return;
+        lastRegionSignalAt = now;
+        sendNative('region_blocked', hit);
+    }
+
+    if (window.fetch && !window.__agyFetchWrapped) {
+        window.__agyFetchWrapped = true;
+        var origFetch = window.fetch;
+        window.fetch = function() {
+            return origFetch.apply(this, arguments).then(function(resp) {
+                try {
+                    var ct = (resp && resp.headers && resp.headers.get('content-type')) || '';
+                    if (resp && (resp.status === 429 || (!resp.ok && resp.status >= 400) || ct.indexOf('application/json') !== -1)) {
+                        var cl = parseInt((resp.headers && resp.headers.get('content-length')) || '0', 10);
+                        var maxLen = (resp.status === 429 || !resp.ok) ? 65536 : 16384;
+                        if (!cl || cl <= maxLen) {
+                            resp.clone().text().then(function(body) {
+                                if (resp.status === 429) {
+                                    if (!body || isQuotaText(body)) {
+                                        signalQuota(body || 'HTTP 429 rate limit');
+                                    }
+                                } else if (!resp.ok && isQuotaText(body)) {
+                                    signalQuota(body);
+                                }
+                                signalRegionIfMatched(body);
+                            }).catch(function() {
+                                if (resp.status === 429) signalQuota('HTTP 429 rate limit');
+                            });
+                        } else if (resp.status === 429) {
+                            signalQuota('HTTP 429 rate limit');
+                        }
+                    }
+                } catch (e) {}
+                return resp;
+            });
+        };
+    }
+
+    if (window.XMLHttpRequest && !window.__agyXhrWrapped) {
+        window.__agyXhrWrapped = true;
+        var origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function() {
+            if (!this.__agyXhrTracked) {
+                this.__agyXhrTracked = true;
+                this.addEventListener('load', function() {
+                    try {
+                        if (this.status === 429) {
+                            var txt429 = (typeof this.responseText === 'string') ? this.responseText : '';
+                            if (!txt429 || isQuotaText(txt429)) {
+                                signalQuota(txt429 || 'XHR 429 rate limit');
+                            }
+                        } else if (typeof this.responseText === 'string' && this.responseText.length <= 65536) {
+                            if (this.status >= 400 && isQuotaText(this.responseText)) {
+                                signalQuota(this.responseText);
+                            }
+                            signalRegionIfMatched(this.responseText);
+                        }
+                    } catch (e) {}
+                });
+            }
+            return origOpen.apply(this, arguments);
+        };
+    }
+
+    // Snapshot Hub CSS theme (surfaces, bevel borders, radius, drop shadow, text)
+    // Stable 1.2.0 fix: the old version throttled snapshots to one
+    // per 10s and DROPPED any theme change that arrived inside the
+    // window (the observer fired once, hit the throttle, and never
+    // retried), observed only <html> attributes, and never told
+    // native whether the theme was dark — so the floating pill and
+    // Control Center kept stale colours, and the stale cached
+    // snapshot in SharedPreferences made the wrong colours survive
+    // restarts. Now: requests are debounced with a trailing call
+    // (never dropped), <html> and <body> are observed, an explicit
+    // isDark is detected and sent, and extra snapshots after page
+    // load catch a persisted theme applied late on restart.
+    var lastThemeSnapAt = 0;
+    var themeSnapTimer = null;
+    function isOpaqueColor(c) {
+        return c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)';
+    }
+    function requestThemeSnapshot() {
+        if (themeSnapTimer) return;
+        var wait = Math.max(0, 1200 - (Date.now() - lastThemeSnapAt));
+        themeSnapTimer = setTimeout(function() {
+            themeSnapTimer = null;
+            snapshotHubTheme();
+        }, 250 + wait);
+    }
+    function detectIsDark(rootCs, bodyCs, surfaceBg) {
+        if (isOpaqueColor(surfaceBg)) {
+            var m = String(surfaceBg || '').match(/[\d.]+/g);
+            if (m && m.length >= 3) {
+                var lum = (0.299 * (+m[0]) + 0.587 * (+m[1]) + 0.114 * (+m[2])) / 255;
+                return lum < 0.5;
+            }
+        }
+        try {
+            var cls = String(document.documentElement.className || '') + ' ' +
+                String((document.body && document.body.className) || '');
+            if (/(^|\s)dark(\s|$)/.test(cls)) return true;
+            if (/(^|\s)light(\s|$)/.test(cls)) return false;
+            var dt = String(
+                document.documentElement.getAttribute('data-theme') ||
+                document.documentElement.getAttribute('data-color-mode') || ''
+            ).toLowerCase();
+            if (dt.indexOf('dark') >= 0) return true;
+            if (dt.indexOf('light') >= 0) return false;
+            var scheme = String(rootCs.colorScheme || bodyCs.colorScheme || '').toLowerCase();
+            if (scheme.indexOf('dark') >= 0 && scheme.indexOf('light') < 0) return true;
+            if (scheme.indexOf('light') >= 0 && scheme.indexOf('dark') < 0) return false;
+        } catch (e) {}
+        return true;
+    }
+    function snapshotHubTheme() {
+        if (!document.body) return;
+        lastThemeSnapAt = Date.now();
+        try {
+            var bodyCs = getComputedStyle(document.body);
+            var rootCs = getComputedStyle(document.documentElement);
+            var surfaceBg = isOpaqueColor(bodyCs.backgroundColor) ? bodyCs.backgroundColor : rootCs.backgroundColor;
+            var cardEl = document.querySelector('[class*="bg-card"], [class*="bg-popover"], [class*="card"], [class*="panel"], header, nav, aside, button');
+            var cardCs = cardEl ? getComputedStyle(cardEl) : bodyCs;
+            var cardBg = isOpaqueColor(cardCs.backgroundColor) ? cardCs.backgroundColor : surfaceBg;
+            var borderColor = isOpaqueColor(cardCs.borderColor) ? cardCs.borderColor : (isOpaqueColor(cardCs.borderTopColor) ? cardCs.borderTopColor : '');
+            var borderW = parseFloat(cardCs.borderTopWidth || cardCs.borderWidth || '1') || 1;
+            var radius = parseFloat(cardCs.borderRadius || '18') || 18;
+            var hasShadow = (cardCs.boxShadow && cardCs.boxShadow !== 'none');
+            var btnEl = document.querySelector('button[class*="bg-primary"], [class*="bg-primary"], button[class*="primary"], a[class*="primary"]');
+            var btnCs = btnEl ? getComputedStyle(btnEl) : cardCs;
+            var rawAccent = isOpaqueColor(btnCs.backgroundColor) ? btnCs.backgroundColor : '';
+            var accentColor = '';
+            if (rawAccent) {
+                var rgbM = rawAccent.match(/\d+/g);
+                if (rgbM && rgbM.length >= 3) {
+                    var r = +rgbM[0], g = +rgbM[1], b = +rgbM[2];
+                    if (Math.max(r, g, b) - Math.min(r, g, b) >= 35) {
+                        accentColor = rawAccent;
+                    }
+                }
+            }
+            var textPrimary = bodyCs.color || '';
+            var mutedEl = document.querySelector('[class*="text-muted"], [class*="muted"], [class*="secondary"], small');
+            var textSecondary = mutedEl ? getComputedStyle(mutedEl).color : textPrimary;
+            sendNative('theme_snapshot', {
+                surfaceBg: surfaceBg || '',
+                cardBg: cardBg || '',
+                borderColor: borderColor || '',
+                borderWidthDp: borderW,
+                cornerRadiusDp: radius,
+                shadowDp: hasShadow ? 14 : 10,
+                accentColor: accentColor || '',
+                textPrimary: textPrimary,
+                textSecondary: textSecondary,
+                isDark: detectIsDark(rootCs, bodyCs, surfaceBg)
+            });
+        } catch (e) {}
+    }
+    setTimeout(snapshotHubTheme, 900);
+    setTimeout(requestThemeSnapshot, 3000);
+    setTimeout(requestThemeSnapshot, 7000);
+    try {
+        var themeObs = new MutationObserver(function() {
+            requestThemeSnapshot();
+        });
+        themeObs.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode']
+        });
+        if (document.body) {
+            themeObs.observe(document.body, {
+                attributes: true,
+                attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode']
+            });
+        }
+    } catch (e) {}
+
+    // 1:1 Theme-matched Control Center button burned into Hub top header bar
+    function isFaUi() {
+        return !!(window.__agyBidiCfg && window.__agyBidiCfg.enablePersianUi);
+    }
+    var lastHeaderMounted = null;
+    var headerMountedAtLeastOnce = false;
+    var headerBootStartedAt = Date.now();
+    function reportHeaderMounted(mounted) {
+        if (mounted) headerMountedAtLeastOnce = true;
+        if (!mounted && !headerMountedAtLeastOnce && (Date.now() - headerBootStartedAt) < 1800) {
+            return;
+        }
+        if (lastHeaderMounted === mounted) return;
+        lastHeaderMounted = mounted;
+        sendNative('header_controls_state', { mounted: mounted });
+    }
+    function findHeaderActionButton() {
+        var directSelectors = [
+            'button[data-testid="mobile-open-settings"]',
+            'button[data-testid="mobile-toggle-aux-sidebar"]',
+            'button[data-testid="mobile-search-conversations"]'
+        ];
+        for (var s = 0; s < directSelectors.length; s++) {
+            var direct = document.querySelector(directSelectors[s]);
+            if (direct && direct.offsetParent !== null && direct.parentNode) {
+                return direct;
+            }
+        }
+        var candidates = document.querySelectorAll('header button, button[aria-label="Settings"], button[aria-label="تنظیمات"], button[aria-label="Toggle Side Panel"]');
+        for (var i = 0; i < candidates.length; i++) {
+            var c = candidates[i];
+            if (c.id === 'agy-header-controls-btn' || c.offsetParent === null || !c.parentNode) continue;
+            var r = c.getBoundingClientRect();
+            if (r.top >= 0 && r.top <= 120 && r.left > (window.innerWidth * 0.45) && r.width > 0 && r.height > 0) {
+                return c;
+            }
+        }
+        return null;
+    }
+    function ensureHeaderControlsButton() {
+        try {
+            var existing = document.getElementById('agy-header-controls-btn');
+            if (window.__agyUseFloatingPill) {
+                if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+                reportHeaderMounted(false);
+                return;
+            }
+            var refBtn = findHeaderActionButton();
+            if (!refBtn || !refBtn.parentNode) {
+                if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+                reportHeaderMounted(false);
+                return;
+            }
+            var container = refBtn.parentNode;
+            var fa = isFaUi();
+            var aria = fa ? 'مرکز کنترل' : 'Control Center';
+            var title = fa ? 'مرکز کنترل آنتی‌گرویتی' : 'Antigravity Control Center';
+            if (!existing) {
+                var btn = document.createElement('button');
+                btn.id = 'agy-header-controls-btn';
+                btn.type = 'button';
+                btn.setAttribute('data-testid', 'agy-header-controls');
+                btn.setAttribute('aria-label', aria);
+                btn.setAttribute('title', title);
+                btn.className = refBtn.className || '';
+                btn.style.webkitAppRegion = 'no-drag';
+                var refSvg = refBtn.querySelector('svg');
+                var svgW = (refSvg && refSvg.getAttribute('width')) || '20';
+                var svgH = (refSvg && refSvg.getAttribute('height')) || '20';
+                var svgCls = (refSvg && refSvg.getAttribute('class')) || '';
+                btn.innerHTML =
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="' + svgW + '" height="' + svgH + '" fill="currentColor" aria-hidden="true" class="' + svgCls + '">' +
+                    '<path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>' +
+                    '</svg>';
+                btn.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    sendNative('open_controls', {});
+                });
+                container.appendChild(btn);
+            } else {
+                if (existing.className !== (refBtn.className || '')) {
+                    existing.className = refBtn.className || '';
+                }
+                if (existing.parentNode !== container || container.lastElementChild !== existing) {
+                    container.appendChild(existing);
+                }
+                existing.setAttribute('aria-label', aria);
+                existing.setAttribute('title', title);
+            }
+            reportHeaderMounted(true);
+        } catch (e) {}
+    }
+
+    // Inline Microphone Level Meter & Record/Playback Tester inside Settings -> Voice Mode
+    var micState = window.__agyMicTester || (window.__agyMicTester = {
+        stream: null,
+        audioCtx: null,
+        analyser: null,
+        rafId: 0,
+        recorder: null,
+        chunks: [],
+        recTimer: 0,
+        recAutoStop: 0,
+        recStartedAt: 0,
+        mode: 'idle', // 'idle' | 'meter' | 'recording' | 'playing'
+        audio: null,
+        blobUrl: null,
+        abortPlayback: false
+    });
+    function stopMicTracksAndAudioCtx() {
+        if (micState.rafId) {
+            cancelAnimationFrame(micState.rafId);
+            micState.rafId = 0;
+        }
+        if (micState.stream) {
+            try {
+                micState.stream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
+            } catch (e) {}
+            micState.stream = null;
+        }
+        if (micState.audioCtx) {
+            try { micState.audioCtx.close().catch(function(){}); } catch (e) {}
+            micState.audioCtx = null;
+        }
+        micState.analyser = null;
+        var fill = document.getElementById('agy-mic-meter-fill');
+        if (fill) fill.style.width = '0%';
+    }
+    function stopMicPlayback() {
+        if (micState.audio) {
+            try { micState.audio.pause(); micState.audio.src = ''; } catch (e) {}
+            micState.audio = null;
+        }
+        if (micState.blobUrl) {
+            try { URL.revokeObjectURL(micState.blobUrl); } catch (e) {}
+            micState.blobUrl = null;
+        }
+    }
+    function stopAllMicActivity(abortRecPlayback) {
+        if (micState.recTimer) { clearInterval(micState.recTimer); micState.recTimer = 0; }
+        if (micState.recAutoStop) { clearTimeout(micState.recAutoStop); micState.recAutoStop = 0; }
+        if (micState.recorder && micState.recorder.state !== 'inactive') {
+            micState.abortPlayback = !!abortRecPlayback;
+            try { micState.recorder.stop(); } catch (e) {}
+        } else {
+            stopMicTracksAndAudioCtx();
+        }
+        if (abortRecPlayback) {
+            stopMicPlayback();
+        }
+        if (abortRecPlayback || micState.mode !== 'recording') {
+            micState.mode = 'idle';
+        }
+        updateMicTesterUi();
+    }
+    function updateMicTesterUi(customStatus) {
+        var card = document.getElementById('agy-mic-tester-card');
+        if (!card) return;
+        var fa = isFaUi();
+        card.setAttribute('dir', fa ? 'rtl' : 'ltr');
+        var titleEl = document.getElementById('agy-mic-tester-title');
+        var statusEl = document.getElementById('agy-mic-tester-status');
+        var liveBtn = document.getElementById('agy-mic-live-btn');
+        var recBtn = document.getElementById('agy-mic-rec-btn');
+        if (titleEl) titleEl.textContent = fa ? 'تست میکروفون' : 'Test Mic';
+        if (liveBtn) {
+            liveBtn.textContent = (micState.mode === 'meter')
+                ? (fa ? 'توقف تست' : 'Stop Meter')
+                : (fa ? 'تست سطح صدا' : 'Live Meter');
+        }
+        if (recBtn) {
+            if (micState.mode === 'recording') {
+                recBtn.textContent = fa ? 'توقف و پخش' : 'Stop & Play';
+            } else if (micState.mode === 'playing') {
+                recBtn.textContent = fa ? 'توقف پخش' : 'Stop Playback';
+            } else {
+                recBtn.textContent = fa ? 'ضبط و پخش' : 'Record & Play';
+            }
+        }
+        if (statusEl) {
+            if (customStatus) {
+                statusEl.textContent = customStatus;
+            } else if (micState.mode === 'meter') {
+                statusEl.textContent = fa ? 'در حال دریافت صدا...' : 'Listening...';
+            } else if (micState.mode === 'playing') {
+                statusEl.textContent = fa ? 'در حال پخش صدای ضبط‌شده...' : 'Playing back...';
+            } else if (micState.mode === 'idle') {
+                statusEl.textContent = fa ? 'آماده' : 'Ready';
+            }
+        }
+    }
+    function startAnalyserLoop(stream) {
+        try {
+            var AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            var ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+                ctx.resume().catch(function(){});
+            }
+            var src = ctx.createMediaStreamSource(stream);
+            var analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.72;
+            src.connect(analyser);
+            micState.audioCtx = ctx;
+            micState.analyser = analyser;
+            var data = new Uint8Array(analyser.frequencyBinCount);
+            function tick() {
+                if (!micState.analyser || (micState.mode !== 'meter' && micState.mode !== 'recording')) return;
+                analyser.getByteTimeDomainData(data);
+                var sum = 0;
+                for (var i = 0; i < data.length; i++) {
+                    var v = (data[i] - 128) / 128;
+                    sum += v * v;
+                }
+                var rms = Math.sqrt(sum / data.length);
+                var pct = Math.min(100, Math.max(2, Math.round(rms * 320)));
+                var fill = document.getElementById('agy-mic-meter-fill');
+                if (fill) fill.style.width = pct + '%';
+                micState.rafId = requestAnimationFrame(tick);
+            }
+            micState.rafId = requestAnimationFrame(tick);
+        } catch (e) {}
+    }
+    function handleMicError(err) {
+        stopAllMicActivity(true);
+        var fa = isFaUi();
+        var msg = (err && err.name === 'NotAllowedError')
+            ? (fa ? 'دسترسی میکروفون رد شد' : 'Mic permission denied')
+            : (fa ? 'خطا در دسترسی به میکروفون' : 'Microphone unavailable');
+        updateMicTesterUi(msg);
+    }
+    function startLiveMicMeter() {
+        if (micState.mode === 'meter') {
+            stopAllMicActivity(true);
+            return;
+        }
+        stopAllMicActivity(true);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            handleMicError(null);
+            return;
+        }
+        micState.mode = 'meter';
+        updateMicTesterUi();
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
+            if (micState.mode !== 'meter' || !document.getElementById('agy-mic-tester-card')) {
+                stream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
+                return;
+            }
+            micState.stream = stream;
+            startAnalyserLoop(stream);
+            updateMicTesterUi();
+        }).catch(handleMicError);
+    }
+    function startRecordAndPlay() {
+        if (micState.mode === 'recording') {
+            micState.abortPlayback = false;
+            if (micState.recTimer) { clearInterval(micState.recTimer); micState.recTimer = 0; }
+            if (micState.recAutoStop) { clearTimeout(micState.recAutoStop); micState.recAutoStop = 0; }
+            if (micState.recorder && micState.recorder.state !== 'inactive') {
+                try { micState.recorder.stop(); } catch (e) { stopAllMicActivity(true); }
+            } else {
+                stopAllMicActivity(true);
+            }
+            return;
+        }
+        if (micState.mode === 'playing') {
+            stopAllMicActivity(true);
+            return;
+        }
+        stopAllMicActivity(true);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+            handleMicError(null);
+            return;
+        }
+        micState.mode = 'recording';
+        micState.abortPlayback = false;
+        micState.chunks = [];
+        var fa = isFaUi();
+        updateMicTesterUi(fa ? 'در حال ضبط (۰ / ۱۰ ثانیه)...' : 'Recording (0s / 10s)...');
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(function(stream) {
+            if (micState.mode !== 'recording' || !document.getElementById('agy-mic-tester-card')) {
+                stream.getTracks().forEach(function(t) { try { t.stop(); } catch (e) {} });
+                return;
+            }
+            micState.stream = stream;
+            startAnalyserLoop(stream);
+            var opts = {};
+            if (typeof MediaRecorder.isTypeSupported === 'function') {
+                if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) opts.mimeType = 'audio/webm;codecs=opus';
+                else if (MediaRecorder.isTypeSupported('audio/webm')) opts.mimeType = 'audio/webm';
+            }
+            var rec = new MediaRecorder(stream, opts);
+            micState.recorder = rec;
+            micState.recStartedAt = Date.now();
+            rec.ondataavailable = function(ev) {
+                if (ev.data && ev.data.size > 0) micState.chunks.push(ev.data);
+            };
+            rec.onstop = function() {
+                if (micState.recTimer) { clearInterval(micState.recTimer); micState.recTimer = 0; }
+                if (micState.recAutoStop) { clearTimeout(micState.recAutoStop); micState.recAutoStop = 0; }
+                stopMicTracksAndAudioCtx();
+                var aborted = micState.abortPlayback;
+                var chunks = micState.chunks;
+                micState.chunks = [];
+                micState.recorder = null;
+                if (aborted || !chunks || chunks.length === 0) {
+                    micState.mode = 'idle';
+                    updateMicTesterUi();
+                    return;
+                }
+                var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+                stopMicPlayback();
+                var url = URL.createObjectURL(blob);
+                micState.blobUrl = url;
+                var audio = new Audio(url);
+                micState.audio = audio;
+                micState.mode = 'playing';
+                updateMicTesterUi();
+                audio.onended = function() {
+                    stopMicPlayback();
+                    micState.mode = 'idle';
+                    updateMicTesterUi();
+                };
+                audio.onerror = function() {
+                    stopMicPlayback();
+                    micState.mode = 'idle';
+                    updateMicTesterUi(isFaUi() ? 'خطا در پخش صدا' : 'Playback failed');
+                };
+                audio.play().catch(function() {
+                    stopMicPlayback();
+                    micState.mode = 'idle';
+                    updateMicTesterUi(isFaUi() ? 'خطا در پخش صدا' : 'Playback failed');
+                });
+            };
+            rec.start(200);
+            micState.recTimer = setInterval(function() {
+                if (micState.mode !== 'recording') return;
+                var sec = Math.min(10, Math.floor((Date.now() - micState.recStartedAt) / 1000));
+                updateMicTesterUi(isFaUi() ? ('در حال ضبط (' + sec + ' / ۱۰ ثانیه)...') : ('Recording (' + sec + 's / 10s)...'));
+            }, 250);
+            micState.recAutoStop = setTimeout(function() {
+                if (micState.mode === 'recording' && micState.recorder && micState.recorder.state !== 'inactive') {
+                    micState.abortPlayback = false;
+                    try { micState.recorder.stop(); } catch (e) {}
+                }
+            }, 10000);
+        }).catch(handleMicError);
+    }
+    function ensureMicTesterCard() {
+        try {
+            var micCtrl = document.querySelector('[data-testid="voice-settings-mic"]');
+            var micLabel = document.getElementById('voice-microphone-label');
+            var anchor = micCtrl || micLabel;
+            if (!anchor || anchor.offsetParent === null) {
+                if (micState.mode !== 'idle' || micState.stream) {
+                    stopAllMicActivity(true);
+                }
+                return;
+            }
+            var micRow = (micLabel && micLabel.closest('[class*="justify-between"]')) ||
+                (micCtrl && micCtrl.closest('[class*="justify-between"]'));
+            if (!micRow || !micRow.parentNode) return;
+            var existing = document.getElementById('agy-mic-tester-card');
+            if (existing) {
+                if (existing.parentNode !== micRow.parentNode || existing.previousSibling !== micRow) {
+                    micRow.parentNode.insertBefore(existing, micRow.nextSibling);
+                }
+                updateMicTesterUi();
+                return;
+            }
+            var card = document.createElement('div');
+            card.id = 'agy-mic-tester-card';
+            card.className = 'rounded-lg border text-sm';
+            card.style.cssText = 'box-sizing:border-box;width:auto;max-width:100%;margin:6px 12px 10px 12px;padding:10px 12px;background:var(--secondary,rgba(128,128,128,0.08));border-color:var(--border,rgba(128,128,128,0.24));';
+            card.innerHTML =
+                '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
+                    '<span id="agy-mic-tester-title" style="font-weight:600;font-size:13px;">Test Mic</span>' +
+                    '<span id="agy-mic-tester-status" style="font-size:11.5px;opacity:0.75;">Ready</span>' +
+                '</div>' +
+                '<div style="height:6px;width:100%;border-radius:999px;background:rgba(128,128,128,0.24);overflow:hidden;margin-bottom:9px;">' +
+                    '<div id="agy-mic-meter-fill" style="height:100%;width:0%;border-radius:999px;background:var(--primary,#3B82F6);transition:width 60ms linear;"></div>' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                    '<button id="agy-mic-live-btn" type="button" class="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-background hover:bg-muted transition-colors" style="border-color:var(--border,rgba(128,128,128,0.3));cursor:pointer;">Live Meter</button>' +
+                    '<button id="agy-mic-rec-btn" type="button" class="px-2.5 py-1.5 rounded-md border text-xs font-medium bg-background hover:bg-muted transition-colors" style="border-color:var(--border,rgba(128,128,128,0.3));cursor:pointer;">Record & Play</button>' +
+                '</div>';
+            micRow.parentNode.insertBefore(card, micRow.nextSibling);
+            var liveBtn = document.getElementById('agy-mic-live-btn');
+            var recBtn = document.getElementById('agy-mic-rec-btn');
+            if (liveBtn) liveBtn.addEventListener('click', function(e) { e.preventDefault(); startLiveMicMeter(); });
+            if (recBtn) recBtn.addEventListener('click', function(e) { e.preventDefault(); startRecordAndPlay(); });
+            updateMicTesterUi();
+        } catch (e) {}
+    }
+    if (!window.__agyMicLifecycleHooked) {
+        window.__agyMicLifecycleHooked = true;
+        document.addEventListener('visibilitychange', function() {
+            if (document.hidden) stopAllMicActivity(true);
+        });
+        window.addEventListener('pagehide', function() {
+            stopAllMicActivity(true);
+        });
+    }
+
+    function replaceBtnIconAndLabel(btn, labelTxt, labelAttr) {
+        var svg = btn.querySelector('svg');
+        if (svg) {
+            var svgCls = svg.getAttribute('class') || '';
+            var svgW = svg.getAttribute('width') || '16';
+            var svgH = svg.getAttribute('height') || '16';
+            var newSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            newSvg.setAttribute('viewBox', '0 0 24 24');
+            newSvg.setAttribute('width', svgW);
+            newSvg.setAttribute('height', svgH);
+            newSvg.setAttribute('fill', 'currentColor');
+            newSvg.setAttribute('aria-hidden', 'true');
+            if (svgCls) newSvg.setAttribute('class', svgCls);
+            newSvg.innerHTML = '<path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>';
+            svg.parentNode.replaceChild(newSvg, svg);
+        }
+        var walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT, null);
+        var tn;
+        var replacedLabel = false;
+        while ((tn = walker.nextNode())) {
+            if (tn.nodeValue && tn.nodeValue.trim().length > 0) {
+                tn.nodeValue = labelTxt;
+                if (tn.parentElement) tn.parentElement.setAttribute(labelAttr, '1');
+                replacedLabel = true;
+                break;
+            }
+        }
+        if (!replacedLabel) {
+            var span = document.createElement('span');
+            span.setAttribute(labelAttr, '1');
+            span.textContent = labelTxt;
+            btn.appendChild(span);
+        }
+    }
+    function ensureGalleryAttachMenuItem() {
+        try {
+            var fa = isFaUi();
+            var labelTxt = fa ? 'گالری و تصاویر' : 'Photos & Gallery';
+
+            // 1. Project / desktop "Upload Files" menu
+            var uploadInput = document.querySelector('input[data-testid="upload-project-files-input"]');
+            if (uploadInput && uploadInput.parentElement && uploadInput.parentElement.parentNode) {
+                var wrapper = uploadInput.parentElement;
+                var uploadBtn = wrapper.querySelector('button, [role="button"]');
+                if (uploadBtn) {
+                    var existingWrap = document.getElementById('agy-upload-gallery-wrap');
+                    if (existingWrap) {
+                        var existingLabel = existingWrap.querySelector('[data-agy-gallery-label="1"]');
+                        if (existingLabel && existingLabel.textContent !== labelTxt) existingLabel.textContent = labelTxt;
+                        if (existingWrap.previousSibling !== wrapper) wrapper.parentNode.insertBefore(existingWrap, wrapper.nextSibling);
+                    } else {
+                        var galleryWrap = document.createElement('div');
+                        galleryWrap.id = 'agy-upload-gallery-wrap';
+                        galleryWrap.className = wrapper.className || 'relative';
+                        var pBtn = uploadBtn.cloneNode(true);
+                        pBtn.id = 'agy-upload-gallery-btn';
+                        pBtn.setAttribute('type', 'button');
+                        pBtn.setAttribute('data-testid', 'agy-upload-gallery-button');
+                        replaceBtnIconAndLabel(pBtn, labelTxt, 'data-agy-gallery-label');
+                        pBtn.addEventListener('click', function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            try {
+                                uploadInput.setAttribute('accept', 'image/*');
+                                uploadInput.click();
+                            } finally {
+                                setTimeout(function() {
+                                    try { uploadInput.removeAttribute('accept'); } catch (err) {}
+                                }, 300);
+                            }
+                        });
+                        galleryWrap.appendChild(pBtn);
+                        wrapper.parentNode.insertBefore(galleryWrap, wrapper.nextSibling);
+                    }
+                }
+            }
+
+            // 2. Mobile "+" ("Add Context" / "افزودن زمینه") bottom sheet or popover menu
+            var sheets = [];
+            var candidates = document.querySelectorAll('div, span, p, h1, h2, h3, [role="heading"]');
+            for (var h = 0; h < candidates.length; h++) {
+                var hdr = candidates[h];
+                if (!hdr || hdr.offsetParent === null || hdr.childElementCount > 1) continue;
+                var hTxt = (hdr.textContent || '').replace(/\s+/g, ' ').trim();
+                if (hTxt === 'Add Context' || hTxt === 'Add context' || hTxt === 'افزودن زمینه') {
+                    var container = hdr.parentElement;
+                    for (var up = 0; up < 3 && container; up++) {
+                        if (container.querySelectorAll('svg').length >= 3) break;
+                        container = container.parentElement;
+                    }
+                    if (container) sheets.push(container);
+                }
+            }
+            for (var i = 0; i < sheets.length; i++) {
+                var sheet = sheets[i];
+                if (!sheet || sheet.offsetParent === null) continue;
+                var items = sheet.querySelectorAll('button, [role="menuitem"], [role="button"], div, a');
+                var filesBtn = null;
+                for (var j = 0; j < items.length; j++) {
+                    var it = items[j];
+                    if (it.id === 'agy-mobile-gallery-btn' || it.id === 'agy-upload-gallery-btn') continue;
+                    var itTxt = (it.textContent || '').replace(/\s+/g, ' ').trim();
+                    if ((itTxt === 'Files' || itTxt === 'فایل‌ها') && it.querySelector('svg')) {
+                        if (it.matches && it.matches('button, [role="menuitem"], [role="button"]')) {
+                            filesBtn = it;
+                            break;
+                        }
+                        if (!filesBtn) filesBtn = it;
+                    }
+                }
+                if (!filesBtn || !filesBtn.parentNode) continue;
+                var existingMob = document.getElementById('agy-mobile-gallery-btn');
+                if (existingMob) {
+                    var mobLbl = existingMob.querySelector('[data-agy-mobile-gallery-label="1"]');
+                    if (mobLbl && mobLbl.textContent !== labelTxt) mobLbl.textContent = labelTxt;
+                    if (existingMob.parentNode !== filesBtn.parentNode || existingMob.previousSibling !== filesBtn) {
+                        filesBtn.parentNode.insertBefore(existingMob, filesBtn.nextSibling);
+                    }
+                } else {
+                    var mBtn = filesBtn.cloneNode(true);
+                    mBtn.id = 'agy-mobile-gallery-btn';
+                    mBtn.setAttribute('data-testid', 'agy-mobile-gallery-button');
+                    replaceBtnIconAndLabel(mBtn, labelTxt, 'data-agy-mobile-gallery-label');
+                    mBtn.addEventListener('click', function(e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        var fileInputs = document.querySelectorAll('input[type="file"]');
+                        var prevAccepts = [];
+                        for (var k = 0; k < fileInputs.length; k++) {
+                            prevAccepts.push(fileInputs[k].getAttribute('accept'));
+                            fileInputs[k].setAttribute('accept', 'image/*');
+                        }
+                        try {
+                            filesBtn.click();
+                        } finally {
+                            setTimeout(function() {
+                                for (var k = 0; k < fileInputs.length; k++) {
+                                    try {
+                                        if (prevAccepts[k] === null) fileInputs[k].removeAttribute('accept');
+                                        else fileInputs[k].setAttribute('accept', prevAccepts[k]);
+                                    } catch (err) {}
+                                }
+                            }, 350);
+                        }
+                    });
+                    filesBtn.parentNode.insertBefore(mBtn, filesBtn.nextSibling);
+                }
+            }
+        } catch (e) {}
+    }
+
+    var uiInjectScheduled = false;
+    function runUiInjections() {
+        uiInjectScheduled = false;
+        if (document.hidden) return;
+        ensureHeaderControlsButton();
+        ensureMicTesterCard();
+        ensureGalleryAttachMenuItem();
+    }
+    window.__agyRunUiInjections = runUiInjections;
+    function scheduleUiInjections() {
+        if (uiInjectScheduled || document.hidden) return;
+        uiInjectScheduled = true;
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(runUiInjections, { timeout: 250 });
+        } else {
+            setTimeout(runUiInjections, 250);
+        }
+    }
+    var sharedObs = new MutationObserver(function() {
+        scheduleCheck();
+        scheduleUiInjections();
+    });
+    function attachSharedObserver() {
+        if (document.body) {
+            sharedObs.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['aria-busy', 'aria-label', 'title', 'disabled']
+            });
+            runUiInjections();
+        } else {
+            setTimeout(attachSharedObserver, 300);
+        }
+    }
+    attachSharedObserver();
+    setTimeout(runUiInjections, 700);
+    setTimeout(runUiInjections, 1900);
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) {
+            runUiInjections();
+            checkState();
+        }
+    });
+    setInterval(function() {
+        if (document.hidden && busySince === 0) return;
+        checkState();
+        if (!document.hidden) runUiInjections();
+    }, 8000);
+})();

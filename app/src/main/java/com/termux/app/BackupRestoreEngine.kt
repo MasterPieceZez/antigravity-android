@@ -27,12 +27,53 @@ data class BackupResult(val displayName: String, val sizeBytes: Long)
 
 enum class BackupMode(val slug: String, val label: String) {
     FULL("full", "Full Backup (Personal)"),
-    PACKAGES_ONLY("packages", "Environment & Agents (No Home Files)")
+    PACKAGES_ONLY("packages", "Environment & Agents (No Home Files)"),
+    CONFIG_PROJECTS("workspace", "Config & Projects (Lightweight)")
 }
 
 object BackupRestoreEngine {
 
     private const val MIN_RESTORE_FREE_BYTES = 128L * 1024L * 1024L
+    private const val PREFS_NAME = "antigravity_prefs"
+    private const val KEY_LAST_BACKUP_MS = "last_backup_timestamp_ms"
+    private const val KEY_AUTO_BACKUP_REINSTALL = "auto_backup_before_reinstall"
+    const val BACKUP_REMINDER_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
+    const val BACKUP_REMINDER_COOLDOWN_MS = 24L * 60L * 60L * 1000L
+
+    @JvmStatic
+    fun getLastBackupTimestampMs(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_BACKUP_MS, 0L)
+
+    @JvmStatic
+    fun recordBackupTimestamp(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_BACKUP_MS, nowMs)
+            .apply()
+    }
+
+    @JvmStatic
+    fun isAutoBackupBeforeReinstallEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_BACKUP_REINSTALL, false)
+
+    @JvmStatic
+    fun setAutoBackupBeforeReinstallEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_BACKUP_REINSTALL, enabled)
+            .apply()
+    }
+
+    internal fun isBackupReminderDue(nowMs: Long, lastBackupMs: Long, lastPromptMs: Long): Boolean {
+        if (lastBackupMs <= 0L) {
+            return (nowMs - lastPromptMs).coerceAtLeast(0L) >= BACKUP_REMINDER_COOLDOWN_MS
+        }
+        val sinceBackup = (nowMs - lastBackupMs).coerceAtLeast(0L)
+        val sincePrompt = (nowMs - lastPromptMs).coerceAtLeast(0L)
+        return sinceBackup >= BACKUP_REMINDER_INTERVAL_MS && sincePrompt >= BACKUP_REMINDER_COOLDOWN_MS
+    }
 
     fun getDownloadsDir(): File = AntigravityFileHelper.getDownloadsDir()
     fun getDefaultMasterBackupFile(): File = File(getDownloadsDir(), "termux-agy-master.tar.zst")
@@ -560,6 +601,7 @@ object BackupRestoreEngine {
     }
 
     private val PACKAGES_ONLY_HOME_SUBDIRS = setOf(".local", ".agents")
+    private val WORKSPACE_PRESERVED_HOME_SUBDIRS = setOf(".local", ".agents", ".agy_bridge", "storage")
 
     private fun isSymlinkFile(file: File): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O || Build.VERSION.SDK_INT == 0) {
@@ -634,8 +676,30 @@ object BackupRestoreEngine {
                     val homeEntries = stagedChild.listFiles() ?: emptyArray()
                     val isPackagesOnlyHome = homeEntries.isNotEmpty() &&
                         homeEntries.all { it.name in PACKAGES_ONLY_HOME_SUBDIRS }
+                    val isWorkspaceOnlyRestore = !File(stagingDir, "usr").exists() &&
+                        !File(stagedChild, ".local").exists()
                     if (isPackagesOnlyHome) {
                         for (sub in homeEntries) {
+                            val subTarget = File(target, sub.name)
+                            val subBackup = File(target, "${sub.name}.restore-bak")
+                            if (subBackup.exists()) deleteRecursivelySafe(subBackup)
+                            if (subTarget.exists()) {
+                                if (!subTarget.renameTo(subBackup)) {
+                                    throw IllegalStateException("Failed to stage backup of home/${sub.name}")
+                                }
+                                swapped.add(subTarget to subBackup)
+                            } else {
+                                created.add(subTarget)
+                            }
+                            if (!sub.renameTo(subTarget)) {
+                                throw IllegalStateException("Failed to move restored home/${sub.name} into place")
+                            }
+                        }
+                        continue
+                    }
+                    if (isWorkspaceOnlyRestore) {
+                        for (sub in homeEntries) {
+                            if (sub.name in WORKSPACE_PRESERVED_HOME_SUBDIRS) continue
                             val subTarget = File(target, sub.name)
                             val subBackup = File(target, "${sub.name}.restore-bak")
                             if (subBackup.exists()) deleteRecursivelySafe(subBackup)
@@ -727,10 +791,10 @@ object BackupRestoreEngine {
             return@withContext Result.failure(IllegalStateException("Another backup or restore is already running"))
         }
         val filesRoot = File(AntigravityEngine.FILES_DIR)
-        val candidates = if (mode == BackupMode.FULL) {
-            listOf("./usr", "./home")
-        } else {
-            listOf("./usr", "./home/.local", "./home/.agents")
+        val candidates = when (mode) {
+            BackupMode.FULL -> listOf("./usr", "./home")
+            BackupMode.PACKAGES_ONLY -> listOf("./usr", "./home/.local", "./home/.agents")
+            BackupMode.CONFIG_PROJECTS -> listOf("./home")
         }
         val targets = candidates.filter { rel ->
             File(filesRoot, rel.removePrefix("./")).exists()
@@ -801,6 +865,19 @@ object BackupRestoreEngine {
                 "--exclude=./home/.config/antigravity/credential-user-scope",
                 "--exclude=./home/storage"
             )
+            if (mode == BackupMode.CONFIG_PROJECTS) {
+                tarCmd.addAll(
+                    listOf(
+                        "--exclude=./home/.local",
+                        "--exclude=./home/.agents",
+                        "--exclude=./home/.agy_bridge",
+                        "--exclude=./home/**/node_modules",
+                        "--exclude=./home/**/.venv",
+                        "--exclude=./home/**/build",
+                        "--exclude=./home/**/.gradle"
+                    )
+                )
+            }
             tarCmd.addAll(targets)
 
             val tp = ProcessBuilder(tarCmd).apply {
@@ -897,6 +974,7 @@ object BackupRestoreEngine {
                 runCatching { outFile.delete() }
                 saved.getOrElse { return@withContext Result.failure(it) }
             }
+            recordBackupTimestamp(context)
             onProgress(100, String.format(Locale.US, "Verified: %s (%.1f MB)", displayLoc, finalMb))
             Result.success(BackupResult(displayLoc, finalBytes))
         } catch (e: kotlinx.coroutines.CancellationException) {

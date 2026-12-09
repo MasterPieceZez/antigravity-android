@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -19,6 +20,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.termux.BuildConfig
 import com.termux.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,6 +43,8 @@ class ControlCenterSheetController(
         fun onApplyBidiRtl(enabled: Boolean)
         fun onApplyPersianUi(enabled: Boolean)
         fun onApplyFloatingPillMode(enabled: Boolean)
+        fun onApplyPullToRefresh(enabled: Boolean)
+        fun onApplyWebViewTextZoom(zoomPercent: Int)
         fun onSendTestNotification()
         fun onAddAccount()
         fun onSwitchAccount(account: AccountProfile)
@@ -106,9 +111,17 @@ class ControlCenterSheetController(
         val switchBidiRtl = view.findViewById<Switch>(R.id.switch_bidi_rtl)
         val switchPersianUi = view.findViewById<Switch>(R.id.switch_persian_ui)
         val switchFloatingPill = view.findViewById<Switch>(R.id.switch_floating_pill)
+        val switchPullToRefresh = view.findViewById<Switch>(R.id.switch_pull_to_refresh)
+        val txtZoomValue = view.findViewById<TextView>(R.id.txt_webview_zoom_value)
+        val seekZoom = view.findViewById<SeekBar>(R.id.seekbar_webview_zoom)
+
         switchBidiRtl.isChecked = AntigravityJsBridge.isBidiRtlEnabled(activity)
         switchPersianUi.isChecked = AntigravityJsBridge.isPersianUiEnabled(activity)
         switchFloatingPill.isChecked = prefs.getBoolean("use_floating_pill", false)
+        switchPullToRefresh.isChecked = prefs.getBoolean("pull_to_refresh_enabled", false)
+        val savedZoom = prefs.getInt("webview_text_zoom", 100).coerceIn(75, 150)
+        txtZoomValue.text = "${savedZoom}%"
+        seekZoom.progress = ((savedZoom - 75) / 5).coerceIn(0, 15)
 
         switchBidiRtl.setOnCheckedChangeListener { _, checked ->
             AntigravityJsBridge.setBidiRtlEnabled(activity, checked)
@@ -123,14 +136,32 @@ class ControlCenterSheetController(
             prefs.edit().putBoolean("use_floating_pill", checked).apply()
             callbacks.onApplyFloatingPillMode(checked)
         }
+        switchPullToRefresh.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("pull_to_refresh_enabled", checked).apply()
+            callbacks.onApplyPullToRefresh(checked)
+        }
+        seekZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val zoom = (75 + progress * 5).coerceIn(75, 150)
+                txtZoomValue.text = "${zoom}%"
+                if (fromUser) {
+                    prefs.edit().putInt("webview_text_zoom", zoom).apply()
+                    callbacks.onApplyWebViewTextZoom(zoom)
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
 
         val switchScreenOn = view.findViewById<Switch>(R.id.switch_keep_screen_on)
         val switchCpuWake = view.findViewById<Switch>(R.id.switch_cpu_wakelock)
+        val switchIdleSleep = view.findViewById<Switch>(R.id.switch_idle_sleep)
         val switchNotifyDone = view.findViewById<Switch>(R.id.switch_notify_done)
         val switchNotifyFg = view.findViewById<Switch>(R.id.switch_notify_foreground)
 
         switchScreenOn.isChecked = prefs.getBoolean(keyKeepScreenOn, false)
         switchCpuWake.isChecked = prefs.getBoolean(keyCpuWakeLock, false)
+        switchIdleSleep.isChecked = AntigravityBackgroundController.isIdleSleepEnabled(activity)
         switchNotifyDone.isChecked = AntigravityNotifier.isNotifyDoneEnabled(activity)
         switchNotifyFg.isChecked = AntigravityNotifier.isNotifyForegroundEnabled(activity)
 
@@ -141,6 +172,9 @@ class ControlCenterSheetController(
         switchCpuWake.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(keyCpuWakeLock, checked).apply()
             callbacks.onApplyCpuWakeLock(checked)
+        }
+        switchIdleSleep.setOnCheckedChangeListener { _, checked ->
+            AntigravityBackgroundController.setIdleSleepEnabled(activity, checked)
         }
         switchNotifyDone.setOnCheckedChangeListener { _, checked ->
             AntigravityNotifier.setNotifyDoneEnabled(activity, checked)
@@ -167,9 +201,30 @@ class ControlCenterSheetController(
                 }
             }
         }
+        val txtResources = view.findViewById<TextView>(R.id.txt_status_resources)
+        val resourceJob = activity.lifecycleScope.launch {
+            while (isActive && !sheetDismissed) {
+                val wakeActive = prefs.getBoolean(keyCpuWakeLock, false)
+                val snap = AntigravityResourceMonitor.capture(activity, wakeActive)
+                if (activity.isFinishing || activity.isDestroyed || sheetDismissed) break
+                val hubPart = if (snap.hubRssMb != null) "${snap.hubRssMb} MB" else "—"
+                val cliPart = snap.cliVersion ?: "—"
+                val wakePart = if (snap.wakeLockActive) "ON" else "OFF"
+                txtResources.text = activity.getString(
+                    R.string.agy_status_resources_fmt,
+                    snap.appPssMb,
+                    hubPart,
+                    cliPart,
+                    wakePart,
+                    snap.activeEndpoint
+                )
+                delay(3000L)
+            }
+        }
         dialog.setOnDismissListener {
             sheetDismissed = true
             progressJob.cancel()
+            resourceJob.cancel()
             callbacks.onSheetDismissed(dialog)
         }
 
@@ -307,6 +362,26 @@ class ControlCenterSheetController(
 
         view.findViewById<View>(R.id.sheet_btn_backup_packages).setOnClickListener {
             callbacks.onRunBackup(BackupMode.PACKAGES_ONLY, progressBar, statusText)
+        }
+
+        view.findViewById<View>(R.id.sheet_btn_backup_workspace).setOnClickListener {
+            callbacks.onRunBackup(BackupMode.CONFIG_PROJECTS, progressBar, statusText)
+        }
+
+        val switchAutoBackup = view.findViewById<Switch>(R.id.switch_auto_backup_reinstall)
+        switchAutoBackup.isChecked = BackupRestoreEngine.isAutoBackupBeforeReinstallEnabled(activity)
+        switchAutoBackup.setOnCheckedChangeListener { _, checked ->
+            BackupRestoreEngine.setAutoBackupBeforeReinstallEnabled(activity, checked)
+        }
+
+        val txtLastBackup = view.findViewById<TextView>(R.id.txt_last_backup_info)
+        val lastBackupMs = BackupRestoreEngine.getLastBackupTimestampMs(activity)
+        txtLastBackup.text = if (lastBackupMs > 0L) {
+            val days = ((System.currentTimeMillis() - lastBackupMs).coerceAtLeast(0L) / (24L * 60L * 60L * 1000L)).toInt()
+            if (days == 0) activity.getString(R.string.agy_last_backup_today)
+            else activity.getString(R.string.agy_last_backup_days, days)
+        } else {
+            activity.getString(R.string.agy_last_backup_never)
         }
 
         view.findViewById<View>(R.id.sheet_btn_restore).setOnClickListener {

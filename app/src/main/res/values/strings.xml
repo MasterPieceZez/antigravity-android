@@ -262,4 +262,37 @@
     <string name="agy_toast_shizuku_installing">Installing update silently via Shizuku…</string>
     <string name="agy_toast_shizuku_install_ok">Update installed via Shizuku</string>
     <string name="agy_toast_shizuku_fallback">Shizuku install failed, opening standard installer…</string>
+
+    <!-- v1.2.4 Shortcuts, Tile, Resource Monitor, Remote Profiles & Display Polish -->
+    <string name="agy_shortcut_terminal_short">Terminal</string>
+    <string name="agy_shortcut_terminal_long">Open Embedded Terminal</string>
+    <string name="agy_shortcut_remote_short">Remote Hub</string>
+    <string name="agy_shortcut_remote_long">Connect Remote / Custom Hub</string>
+    <string name="agy_shortcut_controls_short">Controls</string>
+    <string name="agy_shortcut_controls_long">Open Control Center</string>
+    <string name="agy_shortcut_restart_short">Restart Hub</string>
+    <string name="agy_shortcut_restart_long">Restart Antigravity Hub</string>
+    <string name="agy_qs_tile_label">Antigravity Hub</string>
+    <string name="agy_qs_tile_online">Hub Online</string>
+    <string name="agy_qs_tile_stopped">Stopped</string>
+    <string name="agy_status_resources_loading">Memory &amp; CLI: measuring…</string>
+    <string name="agy_status_resources_fmt">App: %1$d MB • Hub: %2$s • CLI: %3$s • WakeLock: %4$s • %5$s</string>
+    <string name="agy_switch_pull_to_refresh">Pull-to-Refresh WebView</string>
+    <string name="agy_label_webview_zoom">WebView Text Scale</string>
+    <string name="agy_switch_idle_sleep">Idle Sleep (stop local Hub after 15m in background)</string>
+    <string name="agy_btn_backup_workspace">Config &amp; Projects (Lite)</string>
+    <string name="agy_switch_auto_backup_reinstall">Auto-backup config before CLI reinstall &amp; weekly reminder</string>
+    <string name="agy_last_backup_never">Last backup: never</string>
+    <string name="agy_last_backup_today">Last backup: today</string>
+    <string name="agy_last_backup_days">Last backup: %1$d day(s) ago</string>
+    <string name="agy_toast_backup_reminder">Reminder: it has been over 7 days since your last Antigravity backup.</string>
+    <string name="agy_toast_auto_backup_running">Creating lightweight config backup before CLI reinstall…</string>
+    <string name="agy_remote_profile_name_hint">Profile name (optional, e.g. Home PC)</string>
+    <string name="agy_btn_scan_qr">Scan QR</string>
+    <string name="agy_checkbox_save_profile">Save to Remote Hub profiles</string>
+    <string name="agy_remote_profiles_title">Saved Profiles</string>
+    <string name="agy_btn_show_lan_qr">Show LAN Pairing QR</string>
+    <string name="agy_dialog_lan_qr_title">Scan to Pair with Local Hub</string>
+    <string name="agy_toast_no_lan_ip">No active LAN/Wi-Fi IPv4 address found</string>
+    <string name="agy_toast_remote_hub_cleartext_warn">Warning: connecting over unencrypted HTTP. Prefer Tailscale or HTTPS on untrusted networks.</string>
 </resources>

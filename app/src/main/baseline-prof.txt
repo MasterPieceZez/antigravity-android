@@ -1,0 +1,9 @@
+HSPLcom/termux/app/TermuxApplication;->**(**)**
+HSPLcom/termux/app/AntigravityMainActivity;->**(**)**
+HSPLcom/termux/app/AntigravityEngine;->**(**)**
+HSPLcom/termux/app/AntigravityJsBridge;->**(**)**
+HSPLcom/termux/app/AntigravityWebView;->**(**)**
+HSPLcom/termux/app/AntigravityMemoryHelper;->**(**)**
+HSPLcom/termux/app/LocalBridgeServer;->**(**)**
+HSPLcom/termux/app/HubThemeSnapshot;->**(**)**
+HSPLcom/termux/app/ControlCenterSheetController;->**(**)**

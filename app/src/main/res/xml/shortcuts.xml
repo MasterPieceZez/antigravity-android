@@ -1,25 +1,47 @@
-<shortcuts xmlns:tools="http://schemas.android.com/tools"
-    xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <!--
-        For shortcut.xml:
-        If applicationId in build.gradle is changed from "com.termux", then targetPackage will
-        need to be manually patched since ${applicationId} variable or resource string does not work.
-        If package name in AndroidManifest is changed from "com.termux", then targetClass will
-        need to be manually patched since dot (.) prefix does not work to automatically prefix the
-        package name.
-    -->
-
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
-        android:shortcutId="open_antigravity"
+        android:shortcutId="shortcut_terminal"
         android:enabled="true"
-        android:icon="@drawable/ic_new_session"
-        android:shortcutShortLabel="@string/antigravity_app_name"
-        tools:targetApi="n_mr1">
+        android:icon="@drawable/ic_antigravity_notif"
+        android:shortcutShortLabel="@string/agy_shortcut_terminal_short"
+        android:shortcutLongLabel="@string/agy_shortcut_terminal_long">
         <intent
-            android:action="android.intent.action.MAIN"
+            android:action="com.agy.os.ACTION_SHORTCUT_TERMINAL"
             android:targetPackage="com.agy.os"
             android:targetClass="com.termux.app.AntigravityMainActivity" />
     </shortcut>
-
+    <shortcut
+        android:shortcutId="shortcut_remote_hub"
+        android:enabled="true"
+        android:icon="@drawable/ic_antigravity_notif"
+        android:shortcutShortLabel="@string/agy_shortcut_remote_short"
+        android:shortcutLongLabel="@string/agy_shortcut_remote_long">
+        <intent
+            android:action="com.agy.os.ACTION_SHORTCUT_REMOTE_HUB"
+            android:targetPackage="com.agy.os"
+            android:targetClass="com.termux.app.AntigravityMainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_controls"
+        android:enabled="true"
+        android:icon="@drawable/ic_antigravity_notif"
+        android:shortcutShortLabel="@string/agy_shortcut_controls_short"
+        android:shortcutLongLabel="@string/agy_shortcut_controls_long">
+        <intent
+            android:action="com.agy.os.ACTION_SHORTCUT_CONTROLS"
+            android:targetPackage="com.agy.os"
+            android:targetClass="com.termux.app.AntigravityMainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_restart_hub"
+        android:enabled="true"
+        android:icon="@drawable/ic_antigravity_notif"
+        android:shortcutShortLabel="@string/agy_shortcut_restart_short"
+        android:shortcutLongLabel="@string/agy_shortcut_restart_long">
+        <intent
+            android:action="com.agy.os.ACTION_SHORTCUT_RESTART_HUB"
+            android:targetPackage="com.agy.os"
+            android:targetClass="com.termux.app.AntigravityMainActivity" />
+    </shortcut>
 </shortcuts>

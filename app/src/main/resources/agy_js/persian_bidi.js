@@ -1,0 +1,749 @@
+(function() {
+    var enableBidi = /*__ENABLE_BIDI__*/false;
+    var enablePersianUi = /*__ENABLE_PERSIAN_UI__*/false;
+    var inlineDict = /*__INLINE_DICT__*/null;
+    window.__agyBidiCfg = { enableBidi: enableBidi, enablePersianUi: enablePersianUi };
+
+    var st = window.__agyBidiState || (window.__agyBidiState = {
+        origText: new WeakMap(),
+        origAttr: new WeakMap(),
+        origDir: new WeakMap(),
+        origChromeDir: new WeakMap(),
+        faDict: null,
+        faDictLoading: false,
+        observerInstalled: false,
+        observer: null,
+        applying: false
+    });
+
+    if (inlineDict && typeof inlineDict === 'object') {
+        st.faDict = inlineDict;
+    }
+
+    var STYLE_ID = 'agy-bidi-style';
+    var BIDI_TARGET_SEL = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, textarea, [contenteditable="true"], [class*="prose"], [class*="markdown"], [data-testid*="message"], [class*="message-content"], [class*="message-body"], [class*="chat-message"]';
+    var CODE_LOCK_SEL = 'pre, code, kbd, samp, .monaco-editor, .xterm, [class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], [class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"]';
+    var HARD_SKIP_SEL = 'pre, code, kbd, samp, script, style, noscript, svg, .monaco-editor, .xterm, [class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], [class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"]';
+    var CHAT_PROSE_SEL = '[data-testid="live-user-turn"], [data-testid="live-agent-turn"], [data-testid*="message-content"], [class*="message-content"], [class*="message-body"], .prose, [class*="prose "], [class*=" prose"], [class*="markdown"]';
+    var CHROME_CONTAINER_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], nav, aside, header, [class*="settings"], [data-testid*="settings"], [class*="sidebar"], [class*="toolbar"], [class*="popover"], [class*="sheet"]';
+    var PANEL_RTL_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], [class*="popover"], [class*="sheet"], [class*="settings"]';
+    var KBD_BADGE_RE = /^(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+$/i;
+    var LTR_VALUE_RE = /^(?:(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+|#[0-9a-fA-F]{3,8}|-?\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|ms|s))$/i;
+
+    function ensureFaDictLoaded() {
+        if (st.faDict || st.faDictLoading) return;
+        st.faDictLoading = true;
+        fetch(/*__FA_DICT_URL__*/"", { cache: 'force-cache' })
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(dict) {
+                st.faDictLoading = false;
+                if (dict && typeof dict === 'object') {
+                    st.faDict = dict;
+                    if (window.__agyBidiCfg && window.__agyBidiCfg.enablePersianUi) {
+                        applyAll();
+                    }
+                }
+            })
+            .catch(function() {
+                st.faDictLoading = false;
+            });
+    }
+
+    function translateDurationFa(dur) {
+        return String(dur || '')
+            .replace(/\b(\d+)\s*days?\b/gi, '$1 روز')
+            .replace(/\b(\d+)\s*hours?\b/gi, '$1 ساعت')
+            .replace(/\b(\d+)\s*minutes?\b/gi, '$1 دقیقه')
+            .replace(/\b(\d+)\s*seconds?\b/gi, '$1 ثانیه')
+            .replace(/\band\b/gi, 'و')
+            .replace(/,\s*/g, '، ');
+    }
+
+    function lookupPersian(norm) {
+        if (!norm) return null;
+        var dict = st.faDict;
+        if (dict && Object.prototype.hasOwnProperty.call(dict, norm)) {
+            return dict[norm];
+        }
+        var m;
+        if ((m = norm.match(/^See all\s*\((\d+)\)$/i))) {
+            return 'مشاهده همه (' + m[1] + ')';
+        }
+        if ((m = norm.match(/^Show all\s*\((\d+)\)$/i))) {
+            return 'نمایش همه (' + m[1] + ')';
+        }
+        if ((m = norm.match(/^Show more\s*\((\d+)\)$/i))) {
+            return 'نمایش بیشتر (' + m[1] + ')';
+        }
+        if ((m = norm.match(/^Show submitted\s*\((\d+)\)$/i))) {
+            return 'نمایش ارسال‌شده‌ها (' + m[1] + ')';
+        }
+        if ((m = norm.match(/^Select Sidebar Item\s+(\d+)$/i))) {
+            return 'انتخاب مورد ' + m[1] + ' نوار کناری';
+        }
+        if ((m = norm.match(/^(\d+)\s+conversations?$/i))) {
+            return m[1] + ' گفت‌وگو';
+        }
+        if ((m = norm.match(/^(\d+)\s+pinned$/i))) {
+            return m[1] + ' سنجاق‌شده';
+        }
+        if ((m = norm.match(/^(\d+)\s+files?$/i))) {
+            return m[1] + ' فایل';
+        }
+        if ((m = norm.match(/^(\d+)\s+changes?$/i))) {
+            return m[1] + ' تغییر';
+        }
+        if ((m = norm.match(/^(\d+)\s*(?:s|sec|seconds?)\s+ago$/i))) {
+            return m[1] + ' ثانیه پیش';
+        }
+        if ((m = norm.match(/^(\d+)\s*(?:m|min|minutes?)\s+ago$/i))) {
+            return m[1] + ' دقیقه پیش';
+        }
+        if ((m = norm.match(/^(\d+)\s*(?:h|hr|hours?)\s+ago$/i))) {
+            return m[1] + ' ساعت پیش';
+        }
+        if ((m = norm.match(/^(\d+)\s*(?:d|days?)\s+ago$/i))) {
+            return m[1] + ' روز پیش';
+        }
+        if ((m = norm.match(/^(\d+)\s*(?:w|wk|weeks?)\s+ago$/i))) {
+            return m[1] + ' هفته پیش';
+        }
+        if ((m = norm.match(/^Available AI credits:\s*(.+)$/i))) {
+            return 'اعتبار هوش مصنوعی در دسترس: ' + m[1];
+        }
+        if ((m = norm.match(/^Your plan:\s*(.+)$/i))) {
+            return 'طرح شما: ' + m[1].replace(/\bTrial\b/gi, 'آزمایشی');
+        }
+        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+left$/i))) {
+            return m[1] + '% باقی‌مانده';
+        }
+        if ((m = norm.match(/^(\d+)\s*h\s+limit$/i))) {
+            return 'سقف ' + m[1] + ' ساعته';
+        }
+        if ((m = norm.match(/^Start paid Pro for\s+(.+)$/i))) {
+            return 'شروع اشتراک پولی Pro برای ' + m[1];
+        }
+        if ((m = norm.match(/^You have used some of your weekly limit,\s*it will fully refresh in\s+(.+?)\.?$/i))) {
+            return 'بخشی از سهمیه هفتگی شما مصرف شده است و در ' + translateDurationFa(m[1]) + ' به‌طور کامل بازنشانی می‌شود.';
+        }
+        if ((m = norm.match(/^You have used some of your 5-hour limit,\s*it will fully refresh in\s+(.+?)\.?$/i))) {
+            return 'بخشی از سهمیه ۵ ساعته شما مصرف شده است و در ' + translateDurationFa(m[1]) + ' به‌طور کامل بازنشانی می‌شود.';
+        }
+        if ((m = norm.match(/^Choose\s+(.+?)'s\s+Voice$/i))) {
+            return 'انتخاب صدای ' + m[1];
+        }
+        if ((m = norm.match(/^Powered by Gemini Live\s*·\s*(.+)$/i))) {
+            return 'با قدرت Gemini Live · ' + m[1];
+        }
+        if ((m = norm.match(/^(Default|Auto|Turbo|Request Review)(?:\s+and\s+(Default|Auto|Turbo|Request Review))?\s+needs?\s+the\s+terminal\s+sandbox,\s+which\s+isn't\s+available\s+on\s+this\s+host\.$/i))) {
+            var mapPreset = { 'default': 'پیش‌فرض', 'auto': 'خودکار', 'turbo': 'توربو', 'request review': 'درخواست بررسی' };
+            var p1 = mapPreset[m[1].toLowerCase()] || m[1];
+            if (m[2]) {
+                var p2 = mapPreset[m[2].toLowerCase()] || m[2];
+                return 'حالت‌های ' + p1 + ' و ' + p2 + ' نیازمند سندباکس ترمینال هستند که در این میزبان در دسترس نیست.';
+            }
+            return 'حالت ' + p1 + ' نیازمند سندباکس ترمینال است که در این میزبان در دسترس نیست.';
+        }
+        if ((m = norm.match(/^When toggled on,\s+(.+?)\s+will use your AI credits to fulfill model requests once you're out of model quota\./i))) {
+            return 'در صورت فعال بودن، پس از پایان سهمیه مدل از اعتبار هوش مصنوعی برای پاسخگویی استفاده می‌شود. همیشه ابتدا سهمیه مدل مصرف می‌شود.';
+        }
+        var MODEL_NAME_MAP = {
+            'gemini 4 hydrogen': 'جمینای ۴ هیدروژن',
+            'gemini 3.8 flash': 'جمینای ۳.۸ فلش',
+            'gemini 4 carbon': 'جمینای ۴ کربن',
+            'gemini 4 argon': 'جمینای ۴ آرگون',
+            'gemini 4 neon': 'جمینای ۴ نئون',
+            'claude sonnet 4.6': 'کلود سونت ۴.۶',
+            'claude opus 4.6': 'کلود اوپوس ۴.۶',
+            'gpt-oss 120b': 'جی‌پی‌تی اوپن‌سورس ۱۲۰B'
+        };
+        var MODEL_TAG_MAP = {
+            'thinking': 'استدلالی',
+            'minimal': 'حداقل',
+            'low': 'کم',
+            'medium': 'متوسط',
+            'high': 'زیاد',
+            'extra high': 'خیلی زیاد',
+            'very high': 'خیلی زیاد',
+            'xhigh': 'خیلی زیاد',
+            'extra': 'بسیار زیاد',
+            'max': 'حداکثر'
+        };
+        if ((m = norm.match(/^(Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\s*\(Default\)$/i))) {
+            var defTag = MODEL_TAG_MAP[m[1].toLowerCase()] || m[1];
+            return defTag + ' (پیش‌فرض)';
+        }
+        if ((m = norm.match(/^(Gemini 4 Hydrogen|Gemini 3\.8 Flash|Gemini 4 Carbon|Gemini 4 Argon|Gemini 4 Neon|Claude Sonnet 4\.6|Claude Opus 4\.6|GPT-OSS 120B)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i))) {
+            var mName = MODEL_NAME_MAP[m[1].toLowerCase()] || m[1];
+            if (m[2]) {
+                var mTag = MODEL_TAG_MAP[m[2].toLowerCase()] || m[2];
+                return mName + ' (' + mTag + ')';
+            }
+            return mName;
+        }
+        if ((m = norm.match(/^Claude\s+(Opus|Sonnet|Haiku)\s+([0-9.]+)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i))) {
+            var claudeFam = { 'opus': 'اوپوس', 'sonnet': 'سونت', 'haiku': 'هایکو' }[m[1].toLowerCase()] || m[1];
+            var claudeName = 'کلود ' + claudeFam + ' ' + m[2];
+            if (m[3]) {
+                var cTag = MODEL_TAG_MAP[m[3].toLowerCase()] || m[3];
+                return claudeName + ' (' + cTag + ')';
+            }
+            return claudeName;
+        }
+        if ((m = norm.match(/^Yes,\s*and always allow\s+'(.+?)'\s+in this conversation$/i))) {
+            return 'بله، و در این گفت‌وگو همیشه به «' + m[1] + '» اجازه بده';
+        }
+        if ((m = norm.match(/^Yes,\s*and always allow\s+'(.+?)'$/i))) {
+            return 'بله، و همیشه به «' + m[1] + '» اجازه بده';
+        }
+        if ((m = norm.match(/^Yes,\s*allow\s+'?(.+?)'?\s+in this conversation$/i))) {
+            return 'بله، در این گفت‌وگو به «' + m[1] + '» اجازه بده';
+        }
+        if ((m = norm.match(/^Yes,\s*always allow\s+(.+?)$/i))) {
+            return 'بله، همیشه به «' + m[1] + '» اجازه بده';
+        }
+        if ((m = norm.match(/^Yes,\s*save rule for\s+'(.+?)'\s+in this conversation$/i))) {
+            return 'بله، ذخیره قانون برای «' + m[1] + '» در این گفت‌وگو';
+        }
+        if ((m = norm.match(/^Yes,\s*save rule for\s+'(.+?)'\s+globally$/i))) {
+            return 'بله، ذخیره قانون سراسری برای «' + m[1] + '»';
+        }
+        if ((m = norm.match(/^Allow\s+(.+?)\?$/i))) {
+            return 'اجازه به ' + m[1] + '؟';
+        }
+        if ((m = norm.match(/^Save rule to always allow\s+(.+?)\?$/i))) {
+            return 'ذخیره قانون برای اجازه همیشگی به ' + m[1] + '؟';
+        }
+        return null;
+    }
+
+    function buildStyleCss(cfg) {
+        if (!cfg.enableBidi && !cfg.enablePersianUi) return '';
+        var css = [];
+        css.push(
+            '@font-face {' +
+            ' font-family: "AgyVazirmatn";' +
+            ' src: url(' + /*__VAZIRMATN_URL__*/"" + ') format("woff2 supports variations"), url(' + /*__VAZIRMATN_URL__*/"" + ') format("woff2");' +
+            ' font-weight: 100 900;' +
+            ' font-style: normal;' +
+            ' font-display: swap;' +
+            ' unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;' +
+            '}'
+        );
+        css.push(
+            'body, .font-sans, p, li, h1, h2, h3, h4, h5, h6, blockquote, textarea, [contenteditable="true"] {' +
+            ' font-family: "AgyVazirmatn", var(--font-sans, "Google Sans Flex", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);' +
+            '}'
+        );
+        if (cfg.enableBidi) {
+            css.push(
+                'p, li, h1, h2, h3, h4, h5, h6, blockquote, textarea, [contenteditable="true"], [data-agy-bidi="1"]:not(pre):not(code):not(kbd):not(samp) {' +
+                ' unicode-bidi: plaintext;' +
+                '}'
+            );
+            css.push(
+                'pre, code, kbd, samp, .monaco-editor, .xterm, ' +
+                '[class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], ' +
+                '[class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"] {' +
+                ' direction: ltr !important;' +
+                ' text-align: left !important;' +
+                ' unicode-bidi: isolate !important;' +
+                '}'
+            );
+        }
+        if (cfg.enablePersianUi) {
+            css.push(
+                '[data-agy-fa-rtl="1"] {' +
+                ' direction: rtl;' +
+                ' text-align: start;' +
+                '}'
+            );
+            css.push(
+                'kbd, [data-agy-kbd="1"], [class*="shortcut-badge"], [class*="keybind"], [class*="accelerator"] {' +
+                ' direction: ltr !important;' +
+                ' text-align: left !important;' +
+                ' unicode-bidi: isolate !important;' +
+                '}'
+            );
+        }
+        return css.join('\n');
+    }
+
+    function syncStyle(cfg) {
+        var existing = document.getElementById(STYLE_ID);
+        var css = buildStyleCss(cfg);
+        if (!css) {
+            if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+            return;
+        }
+        if (!existing) {
+            existing = document.createElement('style');
+            existing.id = STYLE_ID;
+            (document.head || document.documentElement).appendChild(existing);
+        }
+        if (existing.textContent !== css) {
+            existing.textContent = css;
+        }
+    }
+
+    function applyBidiEl(cfg, el) {
+        if (!el || el.nodeType !== 1) return;
+        if (el.closest && el.closest(CODE_LOCK_SEL)) return;
+        if (!st.origDir.has(el)) {
+            st.origDir.set(el, el.hasAttribute('dir') ? el.getAttribute('dir') : null);
+        }
+        if (el.getAttribute('dir') !== 'auto') {
+            el.setAttribute('dir', 'auto');
+        }
+        if (el.getAttribute('data-agy-bidi') !== '1') {
+            el.setAttribute('data-agy-bidi', '1');
+        }
+    }
+
+    function applyBidi(cfg, root) {
+        if (!root || root.nodeType !== 1) return;
+        if (cfg.enableBidi) {
+            if (root.matches && root.matches(BIDI_TARGET_SEL)) {
+                applyBidiEl(cfg, root);
+            }
+            var nodes = root.querySelectorAll ? root.querySelectorAll(BIDI_TARGET_SEL) : [];
+            for (var i = 0; i < nodes.length; i++) {
+                applyBidiEl(cfg, nodes[i]);
+            }
+        } else {
+            var marked = root.querySelectorAll ? root.querySelectorAll('[data-agy-bidi="1"]') : [];
+            for (var j = 0; j < marked.length; j++) {
+                var m = marked[j];
+                if (st.origDir.has(m)) {
+                    var orig = st.origDir.get(m);
+                    if (orig === null) m.removeAttribute('dir');
+                    else m.setAttribute('dir', orig);
+                    st.origDir.delete(m);
+                } else if (m.getAttribute('dir') === 'auto') {
+                    m.removeAttribute('dir');
+                }
+                m.removeAttribute('data-agy-bidi');
+            }
+        }
+    }
+
+    function isFastSkipProseNode(node) {
+        if (!node) return true;
+        var el = (node.nodeType === 3) ? node.parentElement : (node.nodeType === 1 ? node : null);
+        if (!el || !el.closest) return false;
+        if (el.closest(HARD_SKIP_SEL)) return true;
+        if (el.closest(CHAT_PROSE_SEL)) {
+            return !el.closest(CHROME_CONTAINER_SEL);
+        }
+        return false;
+    }
+
+    function isExcludedChrome(el) {
+        if (!el || el.nodeType !== 1) return true;
+        if (el.closest && el.closest(HARD_SKIP_SEL)) return true;
+        if (el.closest && el.closest(CHAT_PROSE_SEL)) {
+            return !(el.closest(CHROME_CONTAINER_SEL));
+        }
+        return false;
+    }
+
+    function markChromeDir(el, dirVal, markerAttr) {
+        if (!el || el.nodeType !== 1) return;
+        if (!st.origChromeDir.has(el)) {
+            st.origChromeDir.set(el, el.hasAttribute('dir') ? el.getAttribute('dir') : null);
+        }
+        if (el.getAttribute('dir') !== dirVal) {
+            el.setAttribute('dir', dirVal);
+        }
+        if (el.getAttribute(markerAttr) !== '1') {
+            el.setAttribute(markerAttr, '1');
+        }
+    }
+
+    function restoreChromeDirs(root) {
+        if (!root || !root.querySelectorAll) return;
+        var marked = root.querySelectorAll('[data-agy-fa-rtl="1"], [data-agy-kbd="1"]');
+        for (var i = 0; i < marked.length; i++) {
+            var el = marked[i];
+            if (st.origChromeDir.has(el)) {
+                var orig = st.origChromeDir.get(el);
+                if (orig === null) el.removeAttribute('dir');
+                else el.setAttribute('dir', orig);
+                st.origChromeDir.delete(el);
+            } else {
+                el.removeAttribute('dir');
+            }
+            el.removeAttribute('data-agy-fa-rtl');
+            el.removeAttribute('data-agy-kbd');
+        }
+    }
+
+    function applyPanelRtl(root) {
+        if (!root || root.nodeType !== 1) return;
+        if (root.matches && root.matches(PANEL_RTL_SEL) && !(root.closest && root.closest(HARD_SKIP_SEL))) {
+            markChromeDir(root, 'rtl', 'data-agy-fa-rtl');
+        }
+        var panels = root.querySelectorAll ? root.querySelectorAll(PANEL_RTL_SEL) : [];
+        for (var i = 0; i < panels.length; i++) {
+            var p = panels[i];
+            if (p.closest && p.closest(HARD_SKIP_SEL)) continue;
+            markChromeDir(p, 'rtl', 'data-agy-fa-rtl');
+        }
+    }
+
+    function lockLtrValues(root) {
+        if (!root || root.nodeType !== 1) return;
+        var checkEl = function(el) {
+            if (!el || el.nodeType !== 1) return;
+            if (isFastSkipProseNode(el)) return;
+            if (el.tagName === 'KBD' || (el.className && typeof el.className === 'string' && /shortcut|keybind|accelerator/i.test(el.className))) {
+                if (el.childElementCount === 0 || el.tagName === 'KBD') {
+                    markChromeDir(el, 'ltr', 'data-agy-kbd');
+                }
+                return;
+            }
+            if (el.childElementCount === 0) {
+                var t = (el.textContent || '').trim();
+                if (t && t.length <= 36 && LTR_VALUE_RE.test(t)) {
+                    markChromeDir(el, 'ltr', 'data-agy-kbd');
+                }
+            } else if (el.childElementCount <= 8) {
+                var kt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+                if (kt && kt.length <= 36 && KBD_BADGE_RE.test(kt)) {
+                    markChromeDir(el, 'ltr', 'data-agy-kbd');
+                }
+            }
+        };
+        checkEl(root);
+        var candidates = root.querySelectorAll ? root.querySelectorAll('kbd, [class*="shortcut"], [class*="keybind"], [class*="accelerator"], span, code, div') : [];
+        for (var i = 0; i < candidates.length; i++) {
+            checkEl(candidates[i]);
+        }
+    }
+
+    function lookupInlineSplitFa(raw, parent) {
+        var full = (parent && parent.textContent) ? parent.textContent.replace(/\s+/g, ' ').trim() : '';
+        if (raw === "Yes, and always allow '") {
+            if (/'\s+in this conversation$/i.test(full)) {
+                return 'بله، و در این گفت‌وگو همیشه به «';
+            }
+            return 'بله، و همیشه به «';
+        }
+        if (raw === "' in this conversation") {
+            return '» اجازه بده';
+        }
+        if (raw === "'" && /^Yes,\s*(?:and\s+)?always allow\s+'/i.test(full)) {
+            return '» اجازه بده';
+        }
+        if (raw === "Yes, save rule for '") {
+            if (/'\s+in this conversation$/i.test(full)) {
+                return 'بله، ذخیره قانون برای «';
+            }
+            return 'بله، ذخیره قانون سراسری برای «';
+        }
+        if (raw === "' globally" && /^Yes,\s*save rule for\s+'/i.test(full)) {
+            return '»';
+        }
+        if (raw === "Yes, allow downloads from ") {
+            return 'بله، اجازه دانلود از ';
+        }
+        if (raw === "Yes, always allow downloads from ") {
+            return 'بله، اجازه همیشگی دانلود از ';
+        }
+        if (raw === "Yes, allow ") {
+            return 'بله، اجازه به ';
+        }
+        if (raw === "Yes, always allow ") {
+            return 'بله، اجازه همیشگی به ';
+        }
+        if (raw === " in this conversation" && /^Yes,/i.test(full)) {
+            return ' در این گفت‌وگو';
+        }
+        if (/^Your plan:\s*$/i.test(raw)) {
+            return 'طرح شما: ';
+        }
+        if (/^\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?%\s*left$/i.test(full)) {
+            return ' باقی‌مانده';
+        }
+        return null;
+    }
+
+    function translateSingleTextNode(node, translate) {
+        if (!node || node.nodeType !== 3) return;
+        var parent = node.parentElement;
+        if (!parent) return;
+        if (translate) {
+            var tag = parent.tagName;
+            if (tag === 'TEXTAREA' || tag === 'INPUT' || isExcludedChrome(parent)) return;
+            if (parent.closest && parent.closest('[contenteditable="true"]')) return;
+            var raw = node.nodeValue;
+            if (!raw) return;
+            var splitFa = lookupInlineSplitFa(raw, parent);
+            if (splitFa) {
+                var sRec = st.origText.get(node);
+                if (!sRec || raw !== sRec.translated) {
+                    st.origText.set(node, { orig: raw, translated: splitFa });
+                }
+                if (node.nodeValue !== splitFa) {
+                    node.nodeValue = splitFa;
+                }
+                var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+                if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
+                    markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
+                }
+                return;
+            }
+            var norm = raw.replace(/\s+/g, ' ').trim();
+            if (!norm) return;
+            if (LTR_VALUE_RE.test(norm)) {
+                markChromeDir(parent, 'ltr', 'data-agy-kbd');
+                return;
+            }
+            var fa = lookupPersian(norm);
+            if (!fa) return;
+            var lead = raw.match(/^\s*/)[0];
+            var trail = raw.match(/\s*$/)[0];
+            var nextVal = lead + fa + trail;
+            var rec = st.origText.get(node);
+            if (!rec || raw !== rec.translated) {
+                st.origText.set(node, { orig: raw, translated: nextVal });
+            }
+            if (node.nodeValue !== nextVal) {
+                node.nodeValue = nextVal;
+            }
+            var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+            if (!rtlHost.closest('[data-agy-kbd="1"]')) {
+                markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
+            }
+        } else {
+            var saved = st.origText.get(node);
+            if (saved) {
+                if (node.nodeValue === saved.translated) {
+                    node.nodeValue = saved.orig;
+                }
+                st.origText.delete(node);
+            }
+        }
+    }
+
+    function translateTextNodes(root, translate) {
+        if (!root) return;
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        var node;
+        while ((node = walker.nextNode())) {
+            translateSingleTextNode(node, translate);
+        }
+    }
+
+    function translateElementAttributes(el, translate) {
+        if (!el || el.nodeType !== 1) return;
+        var attrs = ['placeholder', 'aria-label', 'title'];
+        if (translate) {
+            if (isExcludedChrome(el)) return;
+            for (var a = 0; a < attrs.length; a++) {
+                var attr = attrs[a];
+                var val = el.getAttribute(attr);
+                if (!val) continue;
+                var norm = val.replace(/\s+/g, ' ').trim();
+                var fa = lookupPersian(norm);
+                if (!fa) continue;
+                var map = st.origAttr.get(el) || {};
+                var prev = map[attr];
+                if (!prev || val !== prev.translated) {
+                    map[attr] = { orig: val, translated: fa };
+                    st.origAttr.set(el, map);
+                }
+                if (val !== fa) {
+                    el.setAttribute(attr, fa);
+                }
+                if (attr === 'placeholder' && el.tagName !== 'TEXTAREA' && !(el.closest && el.closest('[contenteditable="true"]'))) {
+                    markChromeDir(el, 'rtl', 'data-agy-fa-rtl');
+                }
+            }
+        } else {
+            var savedMap = st.origAttr.get(el);
+            if (savedMap) {
+                for (var k = 0; k < attrs.length; k++) {
+                    var key = attrs[k];
+                    if (savedMap[key] && el.getAttribute(key) === savedMap[key].translated) {
+                        el.setAttribute(key, savedMap[key].orig);
+                    }
+                }
+                st.origAttr.delete(el);
+            }
+        }
+    }
+
+    function translateAttributes(root, translate) {
+        if (!root || !root.querySelectorAll) return;
+        translateElementAttributes(root, translate);
+        var els = root.querySelectorAll('[placeholder], [aria-label], [title]');
+        for (var i = 0; i < els.length; i++) {
+            translateElementAttributes(els[i], translate);
+        }
+    }
+
+    function applyAll() {
+        var cfg = window.__agyBidiCfg || { enableBidi: true, enablePersianUi: false };
+        if (cfg.enablePersianUi && !st.faDict) {
+            ensureFaDictLoaded();
+        }
+        if (st.applying) return;
+        st.applying = true;
+        try {
+            syncStyle(cfg);
+            if (document.body) {
+                applyBidi(cfg, document.body);
+                if (cfg.enablePersianUi) {
+                    applyPanelRtl(document.body);
+                }
+                translateTextNodes(document.body, !!cfg.enablePersianUi);
+                translateAttributes(document.body, !!cfg.enablePersianUi);
+                if (cfg.enablePersianUi) {
+                    lockLtrValues(document.body);
+                } else {
+                    restoreChromeDirs(document.body);
+                }
+            }
+        } catch (e) {} finally {
+            if (st.observer && typeof st.observer.takeRecords === 'function') {
+                try { st.observer.takeRecords(); } catch (e) {}
+            }
+            st.applying = false;
+        }
+    }
+
+    function handleMutations(mutations) {
+        if (st.applying) return;
+        var cfg = window.__agyBidiCfg || { enableBidi: true, enablePersianUi: false };
+        if (!cfg.enableBidi && !cfg.enablePersianUi) return;
+        if (cfg.enablePersianUi && !st.faDict) {
+            ensureFaDictLoaded();
+        }
+        st.applying = true;
+        try {
+            if (!document.getElementById(STYLE_ID)) {
+                syncStyle(cfg);
+            }
+            var addedEls = new Set();
+            var textNodes = cfg.enablePersianUi ? new Set() : null;
+            var attrEls = cfg.enablePersianUi ? new Set() : null;
+
+            for (var i = 0; i < mutations.length; i++) {
+                var m = mutations[i];
+                if (m.type === 'characterData') {
+                    if (textNodes && m.target && !isFastSkipProseNode(m.target)) {
+                        textNodes.add(m.target);
+                    }
+                } else if (m.type === 'attributes') {
+                    if (attrEls && m.target && m.target.nodeType === 1 && !isFastSkipProseNode(m.target)) {
+                        attrEls.add(m.target);
+                    }
+                } else if (m.type === 'childList' && m.addedNodes) {
+                    for (var j = 0; j < m.addedNodes.length; j++) {
+                        var node = m.addedNodes[j];
+                        if (node.nodeType === 3) {
+                            if (textNodes && !isFastSkipProseNode(node)) {
+                                textNodes.add(node);
+                            }
+                        } else if (node.nodeType === 1) {
+                            addedEls.add(node);
+                        }
+                    }
+                }
+            }
+
+            if (textNodes) {
+                textNodes.forEach(function(tn) {
+                    if (tn.isConnected !== false) {
+                        translateSingleTextNode(tn, true);
+                    }
+                });
+            }
+            if (attrEls) {
+                attrEls.forEach(function(ae) {
+                    if (ae.isConnected !== false) {
+                        translateElementAttributes(ae, true);
+                    }
+                });
+            }
+
+            // Deduplicate added subtrees per batch (skip elements whose ancestor is also in this batch)
+            var dedupedRoots = [];
+            addedEls.forEach(function(el) {
+                if (el.isConnected === false) return;
+                var p = el.parentElement;
+                while (p) {
+                    if (addedEls.has(p)) return;
+                    p = p.parentElement;
+                }
+                dedupedRoots.push(el);
+            });
+
+            for (var k = 0; k < dedupedRoots.length; k++) {
+                var rootNode = dedupedRoots[k];
+                if (isFastSkipProseNode(rootNode)) {
+                    if (cfg.enableBidi) {
+                        applyBidi(cfg, rootNode);
+                    }
+                } else {
+                    if (cfg.enableBidi) {
+                        applyBidi(cfg, rootNode);
+                    }
+                    if (cfg.enablePersianUi) {
+                        applyPanelRtl(rootNode);
+                        translateTextNodes(rootNode, true);
+                        translateAttributes(rootNode, true);
+                        lockLtrValues(rootNode);
+                    }
+                }
+            }
+        } catch (e) {} finally {
+            if (st.observer && typeof st.observer.takeRecords === 'function') {
+                try { st.observer.takeRecords(); } catch (e) {}
+            }
+            st.applying = false;
+        }
+    }
+
+    var pendingMutations = [];
+    var flushScheduled = false;
+    function flushPendingMutations() {
+        flushScheduled = false;
+        if (!pendingMutations.length) return;
+        var batch = pendingMutations;
+        pendingMutations = [];
+        handleMutations(batch);
+    }
+    function queueMutations(mutations) {
+        if (!mutations || !mutations.length) return;
+        for (var i = 0; i < mutations.length; i++) {
+            pendingMutations.push(mutations[i]);
+        }
+        if (flushScheduled) return;
+        flushScheduled = true;
+        if (typeof window.requestAnimationFrame === 'function' && !document.hidden) {
+            window.requestAnimationFrame(flushPendingMutations);
+        } else {
+            setTimeout(flushPendingMutations, 32);
+        }
+    }
+
+    function ensureObserver() {
+        if (st.observerInstalled) return;
+        var observeRoot = document.documentElement || document.body;
+        if (!observeRoot) return;
+        st.observerInstalled = true;
+        st.observer = new MutationObserver(queueMutations);
+        st.observer.observe(observeRoot, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ['placeholder', 'aria-label', 'title']
+        });
+    }
+
+    applyAll();
+    ensureObserver();
+})();

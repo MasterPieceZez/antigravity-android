@@ -18,6 +18,9 @@ android {
         implementation "androidx.annotation:annotation:1.9.0"
         implementation "androidx.browser:browser:1.8.0"
         implementation "androidx.webkit:webkit:1.12.1"
+        implementation "androidx.swiperefreshlayout:swiperefreshlayout:1.1.0"
+        implementation "androidx.profileinstaller:profileinstaller:1.4.1"
+        implementation "com.journeyapps:zxing-android-embedded:4.3.0"
         implementation "androidx.core:core:1.13.1"
         implementation "androidx.core:core-ktx:1.13.1"
         implementation "androidx.activity:activity-ktx:1.9.3"
@@ -44,8 +47,8 @@ android {
         applicationId "com.agy.os"
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 128
-        versionName "1.2.3"
+        versionCode 129
+        versionName "1.2.4"
 
         buildConfigField "String", "TERMUX_PACKAGE_VARIANT", "\"" + project.ext.packageVariant + "\""
         buildConfigField "boolean", "AGY_LITE_UPDATE", project.ext.liteUpdate.toString()

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- Strictly enforce HTTPS for Google Remote Control, OAuth, and GitHub release/update endpoints. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">antigravity.google.com</domain>
+        <domain includeSubdomains="true">antigravity.google</domain>
+        <domain includeSubdomains="true">accounts.google.com</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">api.github.com</domain>
+    </domain-config>
     <!-- Allows localhost/127.0.0.1 and user-configured LAN/Tailscale/SSH-tunnel Hub endpoints over HTTP while keeping system TLS verification for HTTPS. -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>

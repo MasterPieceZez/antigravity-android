@@ -41,7 +41,7 @@ Then open Antigravity and choose **Import Backup / Port Termux (.tar.zst)**. Pat
 
 ## Security notes
 - Local bridge requests on `127.0.0.1:4401` validate `Origin` headers and require a per-install random token stored at `~/.agy_bridge/bridge.token` (`0600`).
-- Cleartext HTTP in the WebView is restricted to `localhost` and `127.0.0.1` via `network_security_config.xml`, and `file://` WebView access is disabled.
+- `network_security_config.xml` strictly enforces HTTPS for Google Remote Control, OAuth, and GitHub domains, while allowing cleartext HTTP for `localhost`/`127.0.0.1` and user-configured LAN/Tailscale/SSH-tunnel Hubs (with an in-app warning for non-HTTPS remote endpoints). `file://` WebView access is disabled.
 
 ## License
 - **GPL-3.0**, forked from [termux/termux-app](https://github.com/termux/termux-app).

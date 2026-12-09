@@ -221,6 +221,15 @@ object AntigravityEngine {
 
     fun isRemoteControlMode(context: Context): Boolean = isRemoteControlUrl(getCustomHubUrl(context))
 
+    fun isCleartextRemoteHub(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(java.util.Locale.US) ?: return false
+        if (scheme != "http") return false
+        val host = uri.host?.trim()?.lowercase(java.util.Locale.US)?.trim('[', ']') ?: return false
+        return host != "localhost" && host != "127.0.0.1" && host != "::1"
+    }
+
     fun isGoogleAuthWebViewUrl(url: String?): Boolean {
         if (isRemoteControlUrl(url)) return true
         if (url.isNullOrBlank()) return false

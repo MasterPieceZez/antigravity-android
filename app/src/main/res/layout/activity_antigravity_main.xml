@@ -6,13 +6,19 @@
     android:background="@color/agy_bg"
     android:fitsSystemWindows="true">
 
-    <!-- Main Fullscreen Antigravity WebView -->
-    <com.termux.app.AntigravityWebView
-        android:id="@+id/agy_webview"
+    <!-- Main Fullscreen Antigravity WebView (wrapped in SwipeRefreshLayout) -->
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/agy_swipe_refresh"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/agy_bg"
-        android:visibility="gone" />
+        android:layout_height="match_parent">
+
+        <com.termux.app.AntigravityWebView
+            android:id="@+id/agy_webview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/agy_bg"
+            android:visibility="gone" />
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <!-- Non-Intrusive Top Reconnect Banner -->
     <LinearLayout
