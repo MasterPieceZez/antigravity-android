@@ -2,10 +2,12 @@ package com.termux.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -748,12 +750,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         webView.isVerticalScrollBarEnabled = false
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, isLowRamDevice())
         }
         val settings = webView.settings
         settings.cacheMode = WebSettings.LOAD_DEFAULT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            settings.offscreenPreRaster = true
+            settings.offscreenPreRaster = !isLowRamDevice()
         }
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -1691,6 +1693,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) {
+            runCatching { webView.onResume() }
+        }
         val backgroundMs = if (lastPausedAtMs > 0L) (System.currentTimeMillis() - lastPausedAtMs).coerceAtLeast(0L) else 0L
         lastPausedAtMs = 0L
         isActivityForeground = true
@@ -1795,9 +1800,32 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onPause() {
         super.onPause()
+        if (::webView.isInitialized) {
+            runCatching { webView.onPause() }
+        }
         lastPausedAtMs = System.currentTimeMillis()
         isActivityForeground = false
         AntigravityNotifier.isActivityForeground = false
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!::webView.isInitialized) return
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            @Suppress("DEPRECATION")
+            runCatching { webView.freeMemory() }
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            runCatching { webView.clearCache(false) }
+        }
+    }
+
+    private fun isLowRamDevice(): Boolean {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (am?.isLowRamDevice == true) return true
+        val memInfo = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+        return memInfo.totalMem in 1L..(3L * 1024L * 1024L * 1024L)
     }
 
     private fun requestAllFilesPermission() {
