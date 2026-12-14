@@ -312,6 +312,7 @@
     <string name="agy_last_backup_today">آخرین پشتیبان: امروز</string>
     <string name="agy_last_backup_days">آخرین پشتیبان: %1$d روز پیش</string>
     <string name="agy_toast_backup_reminder">یادآوری: بیش از ۷ روز از آخرین پشتیبان‌گیری آنتی‌گرویتی گذشته است.</string>
+    <string name="agy_reinstall_cancelled">نصب مجدد CLI لغو شد</string>
     <string name="agy_toast_auto_backup_running">در حال تهیه پشتیبان سبک از تنظیمات پیش از نصب مجدد CLI…</string>
     <string name="agy_remote_profile_name_hint">نام پروفایل (اختیاری، مثلاً کامپیوتر خانه)</string>
     <string name="agy_btn_scan_qr">اسکن QR</string>

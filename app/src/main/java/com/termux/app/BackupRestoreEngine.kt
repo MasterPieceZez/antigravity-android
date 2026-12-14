@@ -204,8 +204,8 @@ object BackupRestoreEngine {
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            runCatching { zstdProc?.destroyForcibly() }
-            runCatching { checkProc?.destroyForcibly() }
+            zstdProc?.stopIfRunning()
+            checkProc?.stopIfRunning()
         }
     }
 
@@ -264,27 +264,37 @@ object BackupRestoreEngine {
         }
     }
 
+    private suspend fun <T> runOperation(
+        onProgress: (Int, String) -> Unit,
+        operation: suspend ((Int, String) -> Unit) -> Result<T>
+    ): Result<T> = appScope.async {
+        if (!operationInProgress.compareAndSet(false, true)) {
+            return@async Result.failure<T>(IllegalStateException("Another backup or restore is already running"))
+        }
+        try {
+            operation { pct, msg ->
+                _progressFlow.value = pct to msg
+                onProgress(pct, msg)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            _progressFlow.value = null
+            operationInProgress.set(false)
+        }
+    }.await()
+
     suspend fun restoreBackup(
         context: Context,
         archiveFile: File,
         onProgress: (percent: Int, status: String) -> Unit
     ): Result<Unit> {
         val appCtx = context.applicationContext
-        return appScope.async {
-            if (!operationInProgress.compareAndSet(false, true)) {
-                return@async Result.failure(IllegalStateException("Another backup or restore is already running"))
-            }
-            val report: (Int, String) -> Unit = { pct, msg ->
-                _progressFlow.value = pct to msg
-                onProgress(pct, msg)
-            }
-            try {
-                restoreBackupInternal(appCtx, archiveFile, report)
-            } finally {
-                _progressFlow.value = null
-                operationInProgress.set(false)
-            }
-        }.await()
+        return runOperation(onProgress) { report ->
+            restoreBackupInternal(appCtx, archiveFile, report)
+        }
     }
 
     private suspend fun restoreBackupInternal(
@@ -488,9 +498,9 @@ object BackupRestoreEngine {
                     return swapRes
                 }
             } finally {
-                runCatching { zstdProc?.destroyForcibly() }
-                runCatching { patchProc?.destroyForcibly() }
-                runCatching { tarProc?.destroyForcibly() }
+                zstdProc?.stopIfRunning()
+                patchProc?.stopIfRunning()
+                tarProc?.stopIfRunning()
                 runCatching { deleteRecursivelySafe(stagingDir) }
             }
 
@@ -511,28 +521,22 @@ object BackupRestoreEngine {
         onProgress: (percent: Int, status: String) -> Unit
     ): Result<Unit> {
         val appCtx = context.applicationContext
-        return appScope.async {
-            if (!operationInProgress.compareAndSet(false, true)) {
-                return@async Result.failure(IllegalStateException("Another backup or restore is already running"))
-            }
-            val report: (Int, String) -> Unit = { pct, msg ->
-                _progressFlow.value = pct to msg
-                onProgress(pct, msg)
-            }
+        return runOperation(onProgress) { report ->
             val tempFile = File(appCtx.cacheDir, "import_backup.tar.zst")
             try {
                 val neededCache = if (expectedBytes > 0L) expectedBytes + MIN_RESTORE_FREE_BYTES else MIN_RESTORE_FREE_BYTES
                 val cacheAvail = runCatching { StatFs(appCtx.cacheDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
                 if (cacheAvail < neededCache) {
-                    return@async Result.failure(
+                    return@runOperation Result.failure(
                         IllegalStateException("Not enough free internal storage in cache to stage backup")
                     )
                 }
                 report(2, "Copying $displayName...")
-                val input = inputStreamProvider() ?: return@async Result.failure(
+                val input = inputStreamProvider() ?: return@runOperation Result.failure(
                     IllegalStateException("Unable to open selected file")
                 )
                 var copied = 0L
+                var lastUpdate = System.nanoTime()
                 input.use { src ->
                     tempFile.outputStream().use { dst ->
                         val buf = ByteArray(128 * 1024)
@@ -542,18 +546,20 @@ object BackupRestoreEngine {
                             if (n <= 0) break
                             dst.write(buf, 0, n)
                             copied += n
-                            val mb = copied / (1024.0 * 1024.0)
-                            report(5, String.format(Locale.US, "Staging backup (%.1f MB)...", mb))
+                            val now = System.nanoTime()
+                            if (now - lastUpdate >= 150_000_000L) {
+                                lastUpdate = now
+                                val mb = copied / (1024.0 * 1024.0)
+                                report(3, String.format(Locale.US, "Staging backup (%.1f MB)...", mb))
+                            }
                         }
                     }
                 }
                 restoreBackupInternal(appCtx, tempFile, report)
             } finally {
                 runCatching { tempFile.delete() }
-                _progressFlow.value = null
-                operationInProgress.set(false)
             }
-        }.await()
+        }
     }
 
     private val BACKUP_EXCLUDED_REL_PREFIXES = listOf(
@@ -571,7 +577,7 @@ object BackupRestoreEngine {
         return (rawSourceBytes / 3L).coerceAtLeast(MIN_RESTORE_FREE_BYTES)
     }
 
-    internal fun estimateBackupSourceBytes(filesRoot: File, targets: List<String>): Long {
+    internal fun estimateBackupSourceBytes(filesRoot: File, targets: List<String>, mode: BackupMode): Long {
         val rootPrefix = filesRoot.absolutePath.trimEnd('/') + "/"
         var total = 0L
         for (rel in targets) {
@@ -581,15 +587,17 @@ object BackupRestoreEngine {
             stack.add(dir)
             while (stack.isNotEmpty()) {
                 val current = stack.removeLast()
-                val isLink = runCatching {
-                    val st = Os.lstat(current.absolutePath)
-                    (st.st_mode and 0b1111000000000000) == 0b1010000000000000 // S_IFLNK
-                }.getOrDefault(false)
-                if (isLink) continue
                 val relPath = current.absolutePath.removePrefix(rootPrefix)
                 if (BACKUP_EXCLUDED_REL_PREFIXES.any { relPath == it || relPath.startsWith("$it/") }) {
                     continue
                 }
+                if (mode == BackupMode.CONFIG_PROJECTS && relPath.startsWith("home/")) {
+                    // Match tar's ./home/<name> and ./home/**/<name> exclusions.
+                    val nested = relPath.indexOf('/', "home/".length) >= 0
+                    val excluded = if (nested) WORKSPACE_PROJECT_EXCLUDES else WORKSPACE_PRESERVED_HOME_SUBDIRS
+                    if (current.name in excluded) continue
+                }
+                if (isSymlinkFile(current)) continue
                 if (current.isDirectory) {
                     current.listFiles()?.forEach { stack.add(it) }
                 } else if (current.isFile) {
@@ -600,11 +608,17 @@ object BackupRestoreEngine {
         return total
     }
 
+    private val WORKSPACE_PROJECT_EXCLUDES = setOf("node_modules", ".venv", "build", ".gradle")
     private val PACKAGES_ONLY_HOME_SUBDIRS = setOf(".local", ".agents")
     private val WORKSPACE_PRESERVED_HOME_SUBDIRS = setOf(".local", ".agents", ".agy_bridge", "storage")
 
+    // Local JVM tests have the full JDK and use the Android stub value of zero.
+    @androidx.annotation.ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
+    private fun supportsNio(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O || Build.VERSION.SDK_INT == 0
+
     private fun isSymlinkFile(file: File): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O || Build.VERSION.SDK_INT == 0) {
+        if (supportsNio()) {
             val nio = runCatching { Files.isSymbolicLink(file.toPath()) }.getOrNull()
             if (nio != null) return nio
         }
@@ -669,14 +683,16 @@ object BackupRestoreEngine {
         val swapped = mutableListOf<Pair<File, File>>()
         val created = mutableListOf<File>()
         try {
-            val children = stagingDir.listFiles() ?: emptyArray()
+            val children = stagingDir.listFiles() ?: throw IllegalStateException("Cannot read staged backup")
+            // A previous iteration may already have moved usr out of staging.
+            val includesUsr = children.any { it.name == "usr" }
             for (stagedChild in children) {
                 val target = File(filesRoot, stagedChild.name)
                 if (stagedChild.name == "home" && stagedChild.isDirectory && target.isDirectory) {
                     val homeEntries = stagedChild.listFiles() ?: emptyArray()
                     val isPackagesOnlyHome = homeEntries.isNotEmpty() &&
                         homeEntries.all { it.name in PACKAGES_ONLY_HOME_SUBDIRS }
-                    val isWorkspaceOnlyRestore = !File(stagingDir, "usr").exists() &&
+                    val isWorkspaceOnlyRestore = !includesUsr &&
                         !File(stagedChild, ".local").exists()
                     if (isPackagesOnlyHome) {
                         for (sub in homeEntries) {
@@ -772,24 +788,16 @@ object BackupRestoreEngine {
         onProgress: (percent: Int, status: String) -> Unit
     ): Result<BackupResult> {
         val appCtx = context.applicationContext
-        return appScope.async {
-            createBackupInternal(appCtx, mode) { pct, msg ->
-                _progressFlow.value = pct to msg
-                onProgress(pct, msg)
-            }.also {
-                _progressFlow.value = null
-            }
-        }.await()
+        return runOperation(onProgress) { report ->
+            createBackupInternal(appCtx, mode, report)
+        }
     }
 
     private suspend fun createBackupInternal(
         context: Context,
         mode: BackupMode,
         onProgress: (percent: Int, status: String) -> Unit
-    ): Result<BackupResult> = withContext(Dispatchers.IO) {
-        if (!operationInProgress.compareAndSet(false, true)) {
-            return@withContext Result.failure(IllegalStateException("Another backup or restore is already running"))
-        }
+    ): Result<BackupResult> {
         val filesRoot = File(AntigravityEngine.FILES_DIR)
         val candidates = when (mode) {
             BackupMode.FULL -> listOf("./usr", "./home")
@@ -800,11 +808,10 @@ object BackupRestoreEngine {
             File(filesRoot, rel.removePrefix("./")).exists()
         }
         if (targets.isEmpty()) {
-            operationInProgress.set(false)
-            return@withContext Result.failure(IllegalStateException("No environment directories found to back up"))
+            return Result.failure(IllegalStateException("No environment directories found to back up"))
         }
 
-        val estimatedRawBytes = estimateBackupSourceBytes(filesRoot, targets)
+        val estimatedRawBytes = estimateBackupSourceBytes(filesRoot, targets, mode)
         val requiredBackupBytes = estimateRequiredBackupBytes(estimatedRawBytes)
 
         val canDirectDownloads = AntigravityFileHelper.hasPublicDownloadsWriteAccess(context)
@@ -816,10 +823,9 @@ object BackupRestoreEngine {
             val dlAvail = runCatching { StatFs(downloads.absolutePath).availableBytes }
                 .getOrDefault(Long.MAX_VALUE)
             if (dlAvail < requiredBackupBytes) {
-                operationInProgress.set(false)
                 val availMb = dlAvail / (1024.0 * 1024.0)
                 val reqMb = requiredBackupBytes / (1024.0 * 1024.0)
-                return@withContext Result.failure(
+                return Result.failure(
                     IllegalStateException(String.format(Locale.US, "Not enough free storage in Downloads (%.0f MB free, need >= %.0f MB)", availMb, reqMb))
                 )
             }
@@ -828,10 +834,9 @@ object BackupRestoreEngine {
             val cacheAvail = runCatching { StatFs(context.cacheDir.absolutePath).availableBytes }
                 .getOrDefault(Long.MAX_VALUE)
             if (cacheAvail < requiredBackupBytes) {
-                operationInProgress.set(false)
                 val availMb = cacheAvail / (1024.0 * 1024.0)
                 val reqMb = requiredBackupBytes / (1024.0 * 1024.0)
-                return@withContext Result.failure(
+                return Result.failure(
                     IllegalStateException(String.format(Locale.US, "Not enough free internal storage in cache (%.0f MB free, need >= %.0f MB)", availMb, reqMb))
                 )
             }
@@ -839,7 +844,7 @@ object BackupRestoreEngine {
         }
         var tarProc: Process? = null
         var zstdProc: Process? = null
-        try {
+        return try {
             val zstd = resolveZstdBinary(context)
             val tar = resolveTarBinary()
             val env = AntigravityEngine.buildTermuxEnv()
@@ -866,17 +871,9 @@ object BackupRestoreEngine {
                 "--exclude=./home/storage"
             )
             if (mode == BackupMode.CONFIG_PROJECTS) {
-                tarCmd.addAll(
-                    listOf(
-                        "--exclude=./home/.local",
-                        "--exclude=./home/.agents",
-                        "--exclude=./home/.agy_bridge",
-                        "--exclude=./home/**/node_modules",
-                        "--exclude=./home/**/.venv",
-                        "--exclude=./home/**/build",
-                        "--exclude=./home/**/.gradle"
-                    )
-                )
+                WORKSPACE_PRESERVED_HOME_SUBDIRS.filterNot { it == "storage" }
+                    .forEach { tarCmd.add("--exclude=./home/$it") }
+                WORKSPACE_PROJECT_EXCLUDES.forEach { tarCmd.add("--exclude=./home/**/$it") }
             }
             tarCmd.addAll(targets)
 
@@ -947,7 +944,7 @@ object BackupRestoreEngine {
             val zstdExit = zp.waitFor()
             if (zstdExit != 0 || (tarExit != 0 && tarExit != 1)) {
                 runCatching { outFile.delete() }
-                return@withContext Result.failure(
+                return Result.failure(
                     IllegalStateException("Backup failed (tar=$tarExit, zstd=$zstdExit): $tarErr $zstdOut".trim())
                 )
             }
@@ -956,7 +953,7 @@ object BackupRestoreEngine {
             val verify = verifyArchive(context, outFile)
             if (verify.isFailure) {
                 runCatching { outFile.delete() }
-                return@withContext Result.failure(verify.exceptionOrNull() ?: IllegalStateException("Verification failed"))
+                return Result.failure(verify.exceptionOrNull() ?: IllegalStateException("Verification failed"))
             }
 
             val finalBytes = outFile.length()
@@ -972,7 +969,7 @@ object BackupRestoreEngine {
                     FileInputStream(outFile).use { src -> src.copyTo(dst) }
                 }
                 runCatching { outFile.delete() }
-                saved.getOrElse { return@withContext Result.failure(it) }
+                saved.getOrElse { return Result.failure(it) }
             }
             recordBackupTimestamp(context)
             onProgress(100, String.format(Locale.US, "Verified: %s (%.1f MB)", displayLoc, finalMb))
@@ -984,9 +981,8 @@ object BackupRestoreEngine {
             runCatching { outFile.delete() }
             Result.failure(e)
         } finally {
-            runCatching { tarProc?.destroyForcibly() }
-            runCatching { zstdProc?.destroyForcibly() }
-            operationInProgress.set(false)
+            tarProc?.stopIfRunning()
+            zstdProc?.stopIfRunning()
         }
     }
 }

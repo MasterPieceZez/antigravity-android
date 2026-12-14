@@ -64,18 +64,21 @@
         });
     } catch (e) {}
 
-    function __agyIsUserTyping() {
+    function __agyHasDraft() {
         try {
-            var el = document.activeElement;
-            if (!el) return false;
-            var tag = (el.tagName || '').toLowerCase();
-            if (tag === 'textarea' || tag === 'input') {
-                return String(el.value || '').trim().length > 0;
+            // The keyboard or the app switcher may blur the composer before resume.
+            var active = document.activeElement;
+            if (active && active.tagName === 'INPUT' && active.value.trim()) return true;
+            var editors = document.querySelectorAll(
+                'textarea, input[role="textbox"], [contenteditable]:not([contenteditable="false"])'
+            );
+            for (var i = 0; i < editors.length; i++) {
+                var editor = editors[i];
+                if (editor.readOnly || editor.disabled) continue;
+                var value = editor.isContentEditable ? editor.textContent : editor.value;
+                if (String(value || '').trim()) return true;
             }
-            if (el.isContentEditable) {
-                return String(el.textContent || '').trim().length > 0;
-            }
-        } catch (e) {}
+        } catch (e) { return true; }
         return false;
     }
 
@@ -94,9 +97,8 @@
             setTimeout(function() {
                 try {
                     if (document.hidden) return;
-                    if (__agyIsUserTyping()) return;
                     if (Date.now() - __agyLastResumeReloadAt < 20000) return;
-                    if (isAgentBusy() && __agyLastDomActivityAt < resumeAt) {
+                    if (__agyLastDomActivityAt < resumeAt && isAgentBusy() && !__agyHasDraft()) {
                         __agyLastResumeReloadAt = Date.now();
                         window.location.reload();
                     }
@@ -155,7 +157,6 @@
     }
 
     function scheduleCheck() {
-        __agyLastDomActivityAt = Date.now();
         if (document.hidden && busySince === 0) return;
         if (!checkScheduled) {
             checkScheduled = true;
@@ -971,14 +972,22 @@
             setTimeout(runUiInjections, 250);
         }
     }
-    var sharedObs = new MutationObserver(function() {
-        scheduleCheck();
-        scheduleUiInjections();
+    var sharedObs = new MutationObserver(function(records) {
+        // Text nodes can stream in place. Count that activity without rescanning
+        // every button or reinjecting controls for each token.
+        __agyLastDomActivityAt = Date.now();
+        for (var i = 0; i < records.length; i++) {
+            if (records[i].type === 'characterData') continue;
+            scheduleCheck();
+            scheduleUiInjections();
+            break;
+        }
     });
     function attachSharedObserver() {
         if (document.body) {
             sharedObs.observe(document.body, {
                 childList: true,
+                characterData: true,
                 subtree: true,
                 attributes: true,
                 attributeFilter: ['aria-busy', 'aria-label', 'title', 'disabled']

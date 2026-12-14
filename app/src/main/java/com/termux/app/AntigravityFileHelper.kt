@@ -72,7 +72,9 @@ object AntigravityFileHelper {
         var candidate = File(dir, safeName)
         if (!candidate.exists()) return candidate
 
-        val dotIdx = safeName.lastIndexOf('.')
+        val dotIdx = if (safeName.endsWith(".tar.zst", ignoreCase = true)) {
+            safeName.length - ".tar.zst".length
+        } else safeName.lastIndexOf('.')
         val stem = if (dotIdx > 0) safeName.substring(0, dotIdx) else safeName
         val ext = if (dotIdx > 0) safeName.substring(dotIdx) else ""
         var counter = 1

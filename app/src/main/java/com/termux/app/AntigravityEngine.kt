@@ -327,7 +327,7 @@ object AntigravityEngine {
             runCatching { Os.kill(-pgid, 15) }
             runCatching { Os.kill(-pgid, 9) }
         }
-        activeInstallProcess.getAndSet(null)?.destroyForcibly()
+        activeInstallProcess.getAndSet(null)?.stopIfRunning()
     }
 
     @JvmStatic
@@ -1374,9 +1374,7 @@ EOF
                 runCatching { Os.kill(-pgid, 15) }
                 runCatching { Os.kill(-pgid, 9) }
             }
-            activeInstallProcess.getAndSet(null)?.let { p ->
-                if (p.isAlive) runCatching { p.destroyForcibly() }
-            }
+            activeInstallProcess.getAndSet(null)?.stopIfRunning()
             installInProgress.set(false)
         }
     }

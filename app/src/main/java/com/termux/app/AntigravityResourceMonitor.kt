@@ -2,10 +2,12 @@ package com.termux.app
 
 import android.content.Context
 import android.os.Debug
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 data class ResourceSnapshot(
     val appPssMb: Int,
@@ -69,26 +71,46 @@ object AntigravityResourceMonitor {
         return kb / 1024
     }
 
-    private fun readCliVersionIfInstalled(): String? {
+    private suspend fun readCliVersionIfInstalled(): String? {
         cachedCliVersion?.let { return it }
         if (!AntigravityEngine.isAgyInstalled()) return null
-        val ver = runCatching {
+        val ver = try {
             val pb = ProcessBuilder(AntigravityEngine.AGY_BIN, "--version").apply {
                 environment().putAll(AntigravityEngine.buildTermuxEnv())
                 redirectErrorStream(true)
             }
-            val proc = pb.start()
-            val out = proc.inputStream.bufferedReader().use { it.readText().trim() }
-            if (proc.waitFor(2, TimeUnit.SECONDS) && proc.exitValue() == 0) {
-                out.lineSequence().firstOrNull()?.trim()?.take(32)?.takeIf { it.isNotEmpty() }
-            } else {
-                runCatching { proc.destroyForcibly() }
-                null
-            }
-        }.getOrNull()
+            readVersionOutput(pb.start())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (ver != null) {
             cachedCliVersion = ver
         }
         return ver
+    }
+
+    internal suspend fun readVersionOutput(proc: Process, timeoutMs: Long = 2_000L): String? {
+        try {
+            proc.outputStream.close()
+            // --version is a short response. Wait before reading so a stalled
+            // process cannot block on readText() before the timeout starts.
+            val exit = withTimeoutOrNull(timeoutMs) {
+                runInterruptible(Dispatchers.IO) { proc.waitFor() }
+            }
+            if (exit != 0) return null
+            val input = proc.inputStream
+            val buf = ByteArray(input.available().coerceAtMost(512))
+            if (buf.isEmpty()) return null
+            val n = input.read(buf)
+            if (n <= 0) return null
+            return String(buf, 0, n, Charsets.UTF_8).trim().lineSequence()
+                .firstOrNull()?.trim()?.take(32)?.takeIf { it.isNotEmpty() }
+        } finally {
+            proc.stopIfRunning()
+            runCatching { proc.inputStream.close() }
+            runCatching { proc.errorStream.close() }
+        }
     }
 }

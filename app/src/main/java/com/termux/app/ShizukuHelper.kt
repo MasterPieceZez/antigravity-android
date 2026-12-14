@@ -46,6 +46,7 @@ object ShizukuHelper {
      * Streams [apkFile] into `pm install -r -S <size>` via Shizuku's `rish` shell so
      * in-app updates complete in 1 tap without leaving app cache or triggering SELinux denials.
      */
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.O)
     suspend fun installApkSilently(context: Context, apkFile: File): Result<String> = withContext(Dispatchers.IO) {
         if (!apkFile.isFile || apkFile.length() <= 0L) {
             return@withContext Result.failure(IllegalArgumentException("Invalid APK file"))

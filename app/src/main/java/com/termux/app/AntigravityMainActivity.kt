@@ -174,6 +174,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private var addAccountJob: kotlinx.coroutines.Job? = null
     private var installJob: Job? = null
     private var installStallJob: Job? = null
+    private var backupBannerJob: Job? = null
+    private var restorePickerJob: Job? = null
     @Volatile
     private var lastInstallProgressAt = 0L
     @Volatile
@@ -986,6 +988,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
             }
 
+            @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 val didCrash = detail?.didCrash() ?: false
                 Logger.logError(LOG_TAG, "WebView render process gone. Crashed: $didCrash")
@@ -1309,6 +1312,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 releasePermission?.invoke()
             }
             val finalMime = resolvedMime ?: "image/png"
+            val pasteScript = if (bytes != null && bytes.isNotEmpty()) {
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                AntigravityJsBridge.buildPasteImageJs(safeName, finalMime, b64)
+            } else null
             withContext(Dispatchers.Main) {
                 if (isFinishing || isDestroyed) return@withContext
                 if (tooLarge) {
@@ -1319,7 +1326,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     ).show()
                     return@withContext
                 }
-                if (bytes == null || bytes.isEmpty()) {
+                if (pasteScript == null) {
                     Toast.makeText(
                         this@AntigravityMainActivity,
                         getString(R.string.agy_toast_pasted_image_failed),
@@ -1328,11 +1335,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     return@withContext
                 }
                 if (AntigravityFileHelper.isTrustedHubUri(webView.url)) {
-                    val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                    webView.evaluateJavascript(
-                        AntigravityJsBridge.buildPasteImageJs(safeName, finalMime, b64),
-                        null
-                    )
+                    webView.evaluateJavascript(pasteScript, null)
                 }
             }
         }
@@ -1562,7 +1565,6 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onConfigureRemoteHub() = showRemoteHubDialog()
                 override fun onReinstallCliConfirmed() {
                     lifecycleScope.launch {
-                        AntigravityResourceMonitor.invalidateCliVersionCache()
                         if (BackupRestoreEngine.isAutoBackupBeforeReinstallEnabled(this@AntigravityMainActivity)) {
                             Toast.makeText(
                                 this@AntigravityMainActivity,
@@ -1572,8 +1574,18 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                             BackupRestoreEngine.createBackup(
                                 this@AntigravityMainActivity,
                                 BackupMode.CONFIG_PROJECTS
-                            ) { _, _ -> }
+                            ) { _, _ -> }.onFailure { err ->
+                                if (!isFinishing && !isDestroyed) {
+                                    AlertDialog.Builder(this@AntigravityMainActivity)
+                                        .setTitle(R.string.agy_reinstall_cancelled)
+                                        .setMessage(getString(R.string.agy_toast_backup_failed, err.message.orEmpty()))
+                                        .setPositiveButton(android.R.string.ok, null)
+                                        .show()
+                                }
+                                return@launch
+                            }
                         }
+                        AntigravityResourceMonitor.invalidateCliVersionCache()
                         AntigravityEngine.stopBackgroundProcessesSuspend()
                         if (isFinishing || isDestroyed) return@launch
                         showOnboardingScreen()
@@ -1670,7 +1682,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
             installStallJob?.cancel()
             installStallJob = lifecycleScope.launch {
-                while (isActive && AntigravityEngine.isInstallRunning() && !installCancelledByUser) {
+                // This job starts before the installer sets its running flag.
+                while (isActive && !installCancelledByUser) {
                     delay(2000L)
                     if (isFinishing || isDestroyed || installCancelledByUser) break
                     if (AntigravityEngine.isInstallRunning() &&
@@ -2097,21 +2110,17 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun refreshDetectedBackupBanner() {
-        val master = BackupRestoreEngine.getDefaultMasterBackupFile()
-        if (master.isFile) {
-            val mb = master.length() / (1024.0 * 1024.0)
-            txtDetectedBackup.visibility = View.VISIBLE
-            txtDetectedBackup.text = getString(R.string.agy_detected_master_backup, master.name, mb)
-        } else {
-            val others = BackupRestoreEngine.findDownloadBackups()
-            if (others.isNotEmpty()) {
-                val f = others.first()
-                val mb = f.length() / (1024.0 * 1024.0)
-                txtDetectedBackup.visibility = View.VISIBLE
-                txtDetectedBackup.text = getString(R.string.agy_detected_backup, f.name, mb)
-            } else {
-                txtDetectedBackup.visibility = View.GONE
+        backupBannerJob?.cancel()
+        backupBannerJob = lifecycleScope.launch {
+            val message = withContext(Dispatchers.IO) {
+                val master = BackupRestoreEngine.getDefaultMasterBackupFile()
+                val file = master.takeIf { it.isFile } ?: BackupRestoreEngine.findDownloadBackups().firstOrNull()
+                    ?: return@withContext null
+                val label = if (file == master) R.string.agy_detected_master_backup else R.string.agy_detected_backup
+                getString(label, file.name, file.length() / (1024.0 * 1024.0))
             }
+            txtDetectedBackup.visibility = if (message == null) View.GONE else View.VISIBLE
+            txtDetectedBackup.text = message
         }
     }
 
@@ -2631,7 +2640,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun launchApkInstallerOrRequestPermission(apkFile: File) {
-        if (ShizukuHelper.isRishAvailable(this)) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && ShizukuHelper.isRishAvailable(this)) {
             Toast.makeText(this, getString(R.string.agy_toast_shizuku_installing), Toast.LENGTH_SHORT).show()
             lifecycleScope.launch {
                 val res = ShizukuHelper.installApkSilently(this@AntigravityMainActivity, apkFile)
@@ -2777,27 +2786,33 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         statusView: TextView,
         sheetToDismiss: BottomSheetDialog?
     ) {
-        val found = BackupRestoreEngine.findDownloadBackups()
-        val labels = found.map { f ->
-            val mb = f.length() / (1024.0 * 1024.0)
-            String.format(Locale.US, "%s (%.1f MB)", f.name, mb)
-        }.toMutableList()
-        labels.add(getString(R.string.agy_restore_browse_picker))
-
-        AlertDialog.Builder(this)
-            .setTitle(R.string.agy_dialog_restore_title)
-            .setItems(labels.toTypedArray()) { _, which ->
-                if (which < found.size) {
-                    executeRestoreFile(found[which], progressBar, statusView, sheetToDismiss)
-                } else {
-                    pendingRestoreSheetProgress = progressBar
-                    pendingRestoreSheetStatus = statusView
-                    pendingRestoreDialog = sheetToDismiss
-                    backupFilePickerLauncher.launch(arrayOf("*/*"))
-                }
+        if (restorePickerJob?.isActive == true) return
+        restorePickerJob = lifecycleScope.launch {
+            val (found, labels) = withContext(Dispatchers.IO) {
+                val files = BackupRestoreEngine.findDownloadBackups()
+                files to files.map { f ->
+                    val mb = f.length() / (1024.0 * 1024.0)
+                    String.format(Locale.US, "%s (%.1f MB)", f.name, mb)
+                }.toMutableList()
             }
-            .setNegativeButton(R.string.agy_btn_cancel, null)
-            .show()
+            if (isFinishing || isDestroyed || sheetToDismiss?.isShowing == false) return@launch
+            labels.add(getString(R.string.agy_restore_browse_picker))
+
+            AlertDialog.Builder(this@AntigravityMainActivity)
+                .setTitle(R.string.agy_dialog_restore_title)
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which < found.size) {
+                        executeRestoreFile(found[which], progressBar, statusView, sheetToDismiss)
+                    } else {
+                        pendingRestoreSheetProgress = progressBar
+                        pendingRestoreSheetStatus = statusView
+                        pendingRestoreDialog = sheetToDismiss
+                        backupFilePickerLauncher.launch(arrayOf("*/*"))
+                    }
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+                .show()
+        }
     }
 
     private fun executeRestoreFile(
@@ -2850,28 +2865,33 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val statusView = pendingRestoreSheetStatus ?: txtOnboardingProgress
         val sheet = pendingRestoreDialog
 
-        var displayName = "backup.tar.zst"
-        var expectedSize = -1L
-        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (cursor.moveToFirst()) {
-                if (idx >= 0) displayName = cursor.getString(idx) ?: displayName
-                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) expectedSize = cursor.getLong(sizeIdx)
-            }
-        }
-
         progressBar.visibility = View.VISIBLE
         statusView.visibility = View.VISIBLE
         progressBar.progress = 1
-        statusView.text = getString(R.string.agy_restore_reading, displayName)
+        statusView.text = getString(R.string.agy_restore_preparing)
 
         lifecycleScope.launch {
+            val metadata = withContext(Dispatchers.IO) {
+                // Providers may offer the stream even when metadata is unavailable.
+                runCatching {
+                    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                    contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+                        if (!cursor.moveToFirst()) return@use null
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        val name = if (idx >= 0) cursor.getString(idx) else null
+                        val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+                        name to size
+                    }
+                }.getOrNull()
+            }
+            val displayName = metadata?.first ?: "backup.tar.zst"
+            statusView.text = getString(R.string.agy_restore_reading, displayName)
             val result = BackupRestoreEngine.restoreFromInputStream(
                 context = this@AntigravityMainActivity,
                 inputStreamProvider = { contentResolver.openInputStream(uri) },
                 displayName = displayName,
-                expectedBytes = expectedSize
+                expectedBytes = metadata?.second ?: -1L
             ) { pct, msg ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
