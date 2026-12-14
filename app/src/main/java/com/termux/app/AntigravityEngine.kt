@@ -1052,7 +1052,6 @@ object AntigravityEngine {
 
     suspend fun pollForHubUrl(
         timeoutMs: Long = 20000L,
-        requireFreshAuth: Boolean = false,
         onExternalUrl: ((String) -> Unit)? = null
     ): String? = withContext(Dispatchers.IO) {
         var deadline = System.currentTimeMillis() + timeoutMs
@@ -1079,16 +1078,11 @@ object AntigravityEngine {
                     return@withContext url
                 }
                 if (httpReady) {
-                    val authPresent = !requireFreshAuth || AntigravityAccountManager().getActiveEmail() != null
-                    if (authPresent) {
-                        val now = System.currentTimeMillis()
-                        if (httpReadyWithoutTokenSince == 0L) {
-                            httpReadyWithoutTokenSince = now
-                        } else if (now - httpReadyWithoutTokenSince >= 4000L) {
-                            return@withContext parseAnyHubUrlFromLog() ?: "http://localhost:$HUB_PORT/"
-                        }
-                    } else {
-                        httpReadyWithoutTokenSince = 0L
+                    val now = System.currentTimeMillis()
+                    if (httpReadyWithoutTokenSince == 0L) {
+                        httpReadyWithoutTokenSince = now
+                    } else if (now - httpReadyWithoutTokenSince >= 4000L) {
+                        return@withContext parseAnyHubUrlFromLog() ?: "http://localhost:$HUB_PORT/"
                     }
                 } else {
                     httpReadyWithoutTokenSince = 0L
@@ -1111,7 +1105,6 @@ object AntigravityEngine {
     suspend fun restartHub(
         context: Context,
         skipStop: Boolean = false,
-        requireFreshAuth: Boolean = false,
         onExternalUrl: ((String) -> Unit)? = null
     ): String? = withContext(Dispatchers.IO) {
         hubTransitionCount.incrementAndGet()
@@ -1130,7 +1123,7 @@ object AntigravityEngine {
                     writeText("")
                 }
                 startHubAndBridge(context, forceProvision = false, forceRestart = true)
-                pollForHubUrl(35000L, onExternalUrl = onExternalUrl, requireFreshAuth = requireFreshAuth)
+                pollForHubUrl(35000L, onExternalUrl = onExternalUrl)
             }
         } finally {
             hubTransitionCount.decrementAndGet()

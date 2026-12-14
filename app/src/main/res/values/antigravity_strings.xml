@@ -205,4 +205,16 @@
     <string name="agy_notif_auto_switched_title">Account Auto-Switched</string>
     <string name="agy_notif_signin_title">Antigravity Sign-In</string>
     <string name="agy_notif_signin_body">Tap to open browser and complete authentication</string>
+    <string name="agy_account_waiting">Waiting for sign-in… Tap to cancel</string>
+    <string name="agy_account_saving">Saving account…</string>
+    <string name="agy_account_added">Added %1$s</string>
+    <string name="agy_account_existing">%1$s is already saved and is now active.</string>
+    <string name="agy_account_save_failed">Could not save the account. Check available storage and try again.</string>
+    <string name="agy_account_retry">Sign-in did not finish. Open Control Center to try again.</string>
+    <string name="agy_account_recovery_failed">Could not reopen the previous account. Check Accounts in Control Center.</string>
+    <string name="agy_account_busy">Wait for the current operation to finish, then try again.</string>
+    <string name="agy_account_local_only">Switch to the local Hub to manage accounts.</string>
+    <string name="agy_confirm_restore_title">Replace files from this backup?</string>
+    <string name="agy_confirm_restore_body">Restoring can replace entire project folders. A full restore replaces your home folder and environment. Newer files may be lost. Keep a separate copy before continuing.</string>
+    <string name="agy_confirm_restore_action">Restore and replace</string>
 </resources>

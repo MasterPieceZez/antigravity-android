@@ -64,7 +64,8 @@ class AntigravityHubViewModel : ViewModel() {
     }
 
     fun tryBeginBoot(): Boolean = synchronized(stateLock) {
-        if (_uiState.value.isBootInFlight) return false
+        val s = _uiState.value
+        if (s.isBootInFlight || s.isSwitchingAccount) return false
         _uiState.update { it.copy(isBootInFlight = true, phase = HubPhase.Booting) }
         true
     }
@@ -110,14 +111,17 @@ class AntigravityHubViewModel : ViewModel() {
     }
 
     fun tryBeginAccountSwitch(): Boolean = synchronized(stateLock) {
-        if (_uiState.value.isSwitchingAccount) return false
+        val s = _uiState.value
+        if (s.isSwitchingAccount || s.isBootInFlight || s.isHubReconnectInFlight) return false
         _uiState.update { it.copy(isSwitchingAccount = true) }
         true
     }
 
     fun tryBeginQuotaFailover(nowMs: Long, minIntervalMs: Long = 15_000L): Boolean = synchronized(stateLock) {
         val s = _uiState.value
-        if (s.isSwitchingAccount || nowMs - s.lastQuotaTriggerAt < minIntervalMs) {
+        if (s.isSwitchingAccount || s.isBootInFlight || s.isHubReconnectInFlight ||
+            nowMs - s.lastQuotaTriggerAt < minIntervalMs
+        ) {
             return false
         }
         _uiState.update { it.copy(isSwitchingAccount = true, lastQuotaTriggerAt = nowMs) }

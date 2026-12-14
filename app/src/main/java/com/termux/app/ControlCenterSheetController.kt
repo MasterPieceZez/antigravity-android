@@ -232,6 +232,7 @@ class ControlCenterSheetController(
             val customHubUrl = AntigravityEngine.getCustomHubUrl(activity)
             val health = AntigravityEngine.getHealth()
             val remoteReachable = if (customHubUrl != null) AntigravityEngine.probeHubUrl(customHubUrl) else false
+            if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return@launch
             val accounts = withContext(Dispatchers.IO) { accountManager.listAccounts() }
             if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return@launch
             dotEngine.setBackgroundResource(if (health.engineReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)

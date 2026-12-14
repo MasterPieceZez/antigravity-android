@@ -322,4 +322,16 @@
     <string name="agy_dialog_lan_qr_title">اسکن برای اتصال به هاب محلی</string>
     <string name="agy_toast_no_lan_ip">آدرس IPv4 فعال در شبکه محلی/وای‌فای یافت نشد</string>
     <string name="agy_toast_remote_hub_cleartext_warn">هشدار: اتصال از طریق HTTP بدون رمزنگاری انجام می‌شود. در شبکه‌های عمومی از Tailscale یا HTTPS استفاده کنید.</string>
+    <string name="agy_account_waiting">در انتظار ورود… برای لغو ضربه بزنید</string>
+    <string name="agy_account_saving">در حال ذخیرهٔ حساب…</string>
+    <string name="agy_account_added">حساب %1$s اضافه شد</string>
+    <string name="agy_account_existing">حساب %1$s از قبل ذخیره شده و اکنون فعال است.</string>
+    <string name="agy_account_save_failed">ذخیرهٔ حساب ممکن نشد. فضای خالی را بررسی و دوباره تلاش کنید.</string>
+    <string name="agy_account_retry">ورود کامل نشد. برای تلاش دوباره مرکز کنترل را باز کنید.</string>
+    <string name="agy_account_recovery_failed">باز کردن حساب قبلی ممکن نشد. بخش حساب‌ها را در مرکز کنترل بررسی کنید.</string>
+    <string name="agy_account_busy">صبر کنید تا عملیات فعلی تمام شود و دوباره تلاش کنید.</string>
+    <string name="agy_account_local_only">برای مدیریت حساب‌ها به هاب محلی برگردید.</string>
+    <string name="agy_confirm_restore_title">فایل‌ها با نسخهٔ پشتیبان جایگزین شوند؟</string>
+    <string name="agy_confirm_restore_body">بازیابی ممکن است پوشه‌های پروژه را به‌طور کامل جایگزین کند. بازیابی کامل، پوشهٔ خانه و محیط شما را جایگزین می‌کند. ممکن است فایل‌های جدیدتر از دست بروند. پیش از ادامه یک کپی جداگانه نگه دارید.</string>
+    <string name="agy_confirm_restore_action">بازیابی و جایگزینی</string>
 </resources>

@@ -137,34 +137,11 @@ class AntigravityAccountManager(
      * Returns the captured AccountProfile, or null if no active account is signed in.
      */
     fun captureActiveAccount(): AccountProfile? = synchronized(lock) {
-        val email = getActiveEmail() ?: return null
-        val id = accountIdForEmail(email)
-        val dir = File(accountsRoot, id)
-        ensureSecureDir(accountsRoot)
-        ensureSecureDir(dir)
-
-        val okPrimary = copyCredentialIfPresent(primaryTokenFile, File(dir, FILE_PRIMARY_TOKEN))
-        val okJetski = copyCredentialIfPresent(jetskiTokenFile, File(dir, FILE_JETSKI_TOKEN))
-        val okScope = copyCredentialIfPresent(userScopeFile, File(dir, FILE_USER_SCOPE))
-        if (!okPrimary || !okJetski || !okScope) return null
-
-        val now = System.currentTimeMillis()
-        val existing = readMeta(dir, id, email)
-        val updated = AccountProfile(
-            id = id,
-            email = email,
-            addedAt = existing?.addedAt ?: now,
-            lastUsedAt = now,
-            quotaExhaustedAt = existing?.quotaExhaustedAt ?: 0L,
-            cooldownUntil = existing?.cooldownUntil ?: 0L,
-            isActive = true
-        )
-        writeMeta(dir, updated)
-        return updated
+        captureActiveAccountLockedIfPresent(markUsed = true)
     }
 
-    fun listAccounts(): List<AccountProfile> = synchronized(lock) {
-        captureActiveAccountLockedIfPresent()
+    fun listAccounts(refreshActive: Boolean = true): List<AccountProfile> = synchronized(lock) {
+        if (refreshActive) captureActiveAccountLockedIfPresent()
         val activeEmail = getActiveEmail()?.lowercase()
         val dirs = accountsRoot.listFiles()?.filter { it.isDirectory } ?: return emptyList()
         val list = ArrayList<AccountProfile>(dirs.size)
@@ -187,7 +164,12 @@ class AntigravityAccountManager(
      * Caller should restart Antigravity Hub and reload the WebView afterward.
      */
     fun switchToAccount(accountId: String, clearCooldown: Boolean = true): AccountProfile? = synchronized(lock) {
-        captureActiveAccountLockedIfPresent()
+        if (hasActiveFiles() && captureActiveAccountLockedIfPresent() == null) return null
+        restoreSavedAccount(accountId, clearCooldown)
+    }
+
+    // Rollback must not save the incomplete sign-in over an existing profile.
+    internal fun restoreSavedAccount(accountId: String, clearCooldown: Boolean = false): AccountProfile? = synchronized(lock) {
         val targetDir = File(accountsRoot, accountId)
         if (!targetDir.isDirectory) return null
         val targetMeta = readMeta(targetDir, accountId, null) ?: return null
@@ -218,16 +200,24 @@ class AntigravityAccountManager(
         return updated
     }
 
-    /**
-     * Saves the current account and clears active OAuth files so the Hub prompts
-     * for a fresh Google sign-in for a new account.
-     */
+    private fun hasActiveFiles() = primaryTokenFile.exists() || jetskiTokenFile.exists() || userScopeFile.exists()
+
+    /** Null means first sign-in. Failure to preserve an existing account aborts the operation. */
     fun prepareForNewAccountLogin(): AccountProfile? = synchronized(lock) {
-        val saved = captureActiveAccountLockedIfPresent()
-        runCatching { primaryTokenFile.delete() }
-        runCatching { jetskiTokenFile.delete() }
-        runCatching { userScopeFile.delete() }
-        return saved
+        if (!hasActiveFiles()) return null
+        val saved = checkNotNull(captureActiveAccountLockedIfPresent()) { "Cannot save the current account" }
+        check(listAccounts(refreshActive = false).any { it.id == saved.id && it.isActive }) {
+            "Current profile was not saved"
+        }
+        try {
+            for (file in listOf(primaryTokenFile, jetskiTokenFile, userScopeFile)) {
+                check(!file.exists() || file.delete()) { "Cannot prepare a new sign-in" }
+            }
+        } catch (e: Exception) {
+            restoreSavedAccount(saved.id)
+            throw e
+        }
+        saved
     }
 
     fun removeAccount(accountId: String): Boolean = synchronized(lock) {
@@ -290,7 +280,17 @@ class AntigravityAccountManager(
         return switchToAccount(chosen.id, clearCooldown = false)
     }
 
-    private fun captureActiveAccountLockedIfPresent(): AccountProfile? {
+    private fun captureActiveAccountLockedIfPresent(markUsed: Boolean = false): AccountProfile? {
+        return try {
+            saveActiveProfile(markUsed)
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    private fun saveActiveProfile(markUsed: Boolean): AccountProfile? {
         val email = getActiveEmail() ?: return null
         val id = accountIdForEmail(email)
         val dir = File(accountsRoot, id)
@@ -308,7 +308,7 @@ class AntigravityAccountManager(
             id = id,
             email = email,
             addedAt = existing?.addedAt ?: now,
-            lastUsedAt = existing?.lastUsedAt ?: now,
+            lastUsedAt = if (markUsed) now else existing?.lastUsedAt ?: now,
             quotaExhaustedAt = existing?.quotaExhaustedAt ?: 0L,
             cooldownUntil = existing?.cooldownUntil ?: 0L,
             isActive = true
