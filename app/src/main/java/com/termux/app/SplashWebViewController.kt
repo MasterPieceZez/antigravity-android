@@ -2,8 +2,8 @@ package com.termux.app
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
@@ -11,21 +11,25 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.graphics.toColorInt
+import androidx.core.view.isVisible
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Hosts the offline WebView loading animation inside [agy_splash_container],
- * serving bundled assets exclusively via [WebViewAssetLoader] and stopping
+ * Hosts the cached, offline WebView loading animation inside [agy_splash_container],
+ * serving bundled assets exclusively via RAM cache + [WebViewAssetLoader] and stopping
  * rendering/audio immediately when the splash overlay is hidden.
  */
 class SplashWebViewController(
-    context: Context,
+    private val context: Context,
     private val splashContainer: View,
     private val splashWebView: WebView?
 ) {
+    private val appContext = context.applicationContext
     private val assetLoader = WebViewAssetLoader.Builder()
-        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context.applicationContext))
+        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(appContext))
         .build()
 
     private var isActive = false
@@ -33,9 +37,9 @@ class SplashWebViewController(
     private var isDestroyed = false
 
     init {
+        preloadAssets(appContext)
         configureWebView()
-        val initiallyVisible = splashContainer.visibility == View.VISIBLE
-        if (initiallyVisible) {
+        if (splashContainer.isVisible) {
             onVisibilityChanged(true)
         }
     }
@@ -43,7 +47,8 @@ class SplashWebViewController(
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
         val wv = splashWebView ?: return
-        wv.setBackgroundColor(Color.parseColor("#0B0D10"))
+        wv.setBackgroundColor("#0B0D10".toColorInt())
+        wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         wv.isVerticalScrollBarEnabled = false
         wv.isHorizontalScrollBarEnabled = false
         wv.overScrollMode = View.OVER_SCROLL_NEVER
@@ -53,7 +58,10 @@ class SplashWebViewController(
             domStorageEnabled = false
             allowFileAccess = false
             allowContentAccess = false
-            cacheMode = WebSettings.LOAD_NO_CACHE
+            cacheMode = WebSettings.LOAD_DEFAULT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                offscreenPreRaster = !AntigravityMemoryHelper.isLowRamDevice(appContext)
+            }
             mediaPlaybackRequiresUserGesture = false
             builtInZoomControls = false
             displayZoomControls = false
@@ -69,11 +77,28 @@ class SplashWebViewController(
                 if (!isAllowedAssetUri(url)) {
                     return emptyResponse()
                 }
-                val res = assetLoader.shouldInterceptRequest(url) ?: return emptyResponse()
-                val mime = mimeTypeForPath(url.path)
-                if (mime != null) {
-                    res.mimeType = mime
+                val assetPath = url.path?.removePrefix("/assets/")
+                val mime = mimeTypeForPath(url.path) ?: "application/octet-stream"
+                val cachedBytes = assetPath?.let { readCachedAssetBytes(appContext, it) }
+                if (cachedBytes != null) {
+                    val encoding = if (mime.startsWith("text/")) "utf-8" else null
+                    val headers = mapOf(
+                        "Cache-Control" to "public, max-age=31536000, immutable"
+                    )
+                    return WebResourceResponse(
+                        mime,
+                        encoding,
+                        200,
+                        "OK",
+                        headers,
+                        ByteArrayInputStream(cachedBytes)
+                    )
                 }
+                val res = assetLoader.shouldInterceptRequest(url) ?: return emptyResponse()
+                mimeTypeForPath(url.path)?.let { res.mimeType = it }
+                val headers = HashMap(res.responseHeaders ?: emptyMap())
+                headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                res.responseHeaders = headers
                 return res
             }
 
@@ -134,6 +159,40 @@ class SplashWebViewController(
     companion object {
         const val SPLASH_ASSET_HOST = "appassets.androidplatform.net"
         const val SPLASH_ASSET_URL = "https://$SPLASH_ASSET_HOST/assets/splash/loading.html"
+
+        private val PRELOADED_ASSET_PATHS = listOf(
+            "splash/loading.html",
+            "splash/gemini.svg",
+            "splash/antigravity.svg",
+            "fonts/DMSans-latin.woff2",
+            "fonts/DMSans-latin-ext.woff2"
+        )
+        private val assetByteCache = ConcurrentHashMap<String, ByteArray>()
+
+        @JvmStatic
+        fun preloadAssets(context: Context) {
+            val am = context.assets ?: return
+            for (path in PRELOADED_ASSET_PATHS) {
+                if (assetByteCache.containsKey(path)) continue
+                runCatching {
+                    am.open(path).use { it.readBytes() }
+                }.getOrNull()?.let { bytes ->
+                    assetByteCache.putIfAbsent(path, bytes)
+                }
+            }
+        }
+
+        private fun readCachedAssetBytes(context: Context, assetPath: String): ByteArray? {
+            if (assetPath.contains("..") || assetPath.startsWith("/")) return null
+            assetByteCache[assetPath]?.let { return it }
+            val loaded = runCatching {
+                context.assets.open(assetPath).use { it.readBytes() }
+            }.getOrNull() ?: return null
+            if (loaded.size <= 512 * 1024) {
+                assetByteCache.putIfAbsent(assetPath, loaded)
+            }
+            return loaded
+        }
 
         @JvmStatic
         fun isAllowedAssetUri(uri: Uri?): Boolean {

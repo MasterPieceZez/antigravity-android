@@ -256,7 +256,8 @@
                 android:layout_height="6dp"
                 android:indeterminate="true"
                 android:indeterminateTint="@color/agy_accent"
-                android:progressTint="@color/agy_accent" />
+                android:progressTint="@color/agy_accent"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/agy_splash_status"
@@ -266,7 +267,8 @@
                 android:gravity="center"
                 android:text="@string/agy_splash_starting_engine"
                 android:textColor="@color/agy_text_secondary"
-                android:textSize="13sp" />
+                android:textSize="13sp"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/agy_splash_actions"

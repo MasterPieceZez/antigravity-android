@@ -9,7 +9,7 @@
       font-family: "DM Sans";
       font-style: normal;
       font-weight: 400 500;
-      font-display: swap;
+      font-display: block;
       src: url("../fonts/DMSans-latin-ext.woff2") format("woff2");
       unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
     }
@@ -18,7 +18,7 @@
       font-family: "DM Sans";
       font-style: normal;
       font-weight: 400 500;
-      font-display: swap;
+      font-display: block;
       src: url("../fonts/DMSans-latin.woff2") format("woff2");
       unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
     }
@@ -28,8 +28,6 @@
       --fg: #f3f4f6;
       --muted: #9aa0a6;
       --hairline: rgba(255, 255, 255, 0.16);
-      --ctrl-fg: rgba(255, 255, 255, 0.35);
-      --ctrl-hover: rgba(255, 255, 255, 0.88);
     }
 
     * {
@@ -50,22 +48,12 @@
       user-select: none;
     }
 
-    .svg-filters {
-      position: absolute;
-      width: 0;
-      height: 0;
-      overflow: hidden;
-      pointer-events: none;
-    }
-
     .stage {
       position: relative;
       width: 100%;
       height: 100%;
-      padding-bottom: 112px;
       display: grid;
       place-items: center;
-      cursor: pointer;
     }
 
     .rig {
@@ -81,6 +69,7 @@
       top: 0;
       will-change: transform, opacity;
       transform-origin: center center;
+      backface-visibility: hidden;
     }
 
     .mark {
@@ -113,6 +102,7 @@
       transform-origin: center center;
       opacity: 0;
       will-change: transform, opacity;
+      backface-visibility: hidden;
     }
 
     .lockup-mask {
@@ -135,6 +125,7 @@
       line-height: 1;
       opacity: 0;
       will-change: transform, opacity;
+      backface-visibility: hidden;
     }
 
     .powered-label {
@@ -157,63 +148,17 @@
       transform: translateY(-0.02em);
       pointer-events: none;
     }
-
-    .controls {
-      position: fixed;
-      top: 14px;
-      right: 16px;
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 12px;
-      letter-spacing: 0.02em;
-      color: var(--ctrl-fg);
-      z-index: 2;
-    }
-
-    .ctrl-btn {
-      background: none;
-      border: none;
-      font: inherit;
-      color: inherit;
-      cursor: pointer;
-      padding: 6px 8px;
-      transition: color 0.2s ease, opacity 0.35s ease;
-    }
-
-    .ctrl-btn:hover,
-    .ctrl-btn:active {
-      color: var(--ctrl-hover);
-    }
-
-    .ctrl-btn.hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
   </style>
 </head>
 <body>
-  <svg class="svg-filters" aria-hidden="true">
-    <defs>
-      <filter id="mb-gemini" filterUnits="objectBoundingBox" x="-80%" y="-120%" width="260%" height="340%">
-        <feGaussianBlur id="fe-gemini" in="SourceGraphic" stdDeviation="0 0" />
-      </filter>
-      <filter id="mb-ag" filterUnits="objectBoundingBox" x="-120%" y="-120%" width="340%" height="340%">
-        <feGaussianBlur id="fe-ag" in="SourceGraphic" stdDeviation="0 0" />
-      </filter>
-      <filter id="mb-lockup" filterUnits="objectBoundingBox" x="-80%" y="-60%" width="260%" height="220%">
-        <feGaussianBlur id="fe-lockup" in="SourceGraphic" stdDeviation="0 0" />
-      </filter>
-    </defs>
-  </svg>
-
-  <main class="stage" id="stage" aria-label="Google Antigravity Powered by Gemini animation">
+  <main class="stage" id="stage" aria-label="Google Antigravity Powered by Gemini loading animation">
     <div class="rig" id="rig">
       <div class="actor mark" id="geminiMark">
         <img
           id="geminiImg"
           src="gemini.svg"
           data-fallback="gemini-fallback.svg"
+          decoding="sync"
           alt="Google Gemini"
           draggable="false"
         />
@@ -223,6 +168,7 @@
         <img
           id="agImg"
           src="antigravity.svg"
+          decoding="sync"
           alt="Google Antigravity"
           draggable="false"
         />
@@ -238,6 +184,7 @@
               id="geminiSmallImg"
               src="gemini.svg"
               data-fallback="gemini-fallback.svg"
+              decoding="sync"
               alt=""
               draggable="false"
             />
@@ -248,40 +195,23 @@
     </div>
   </main>
 
-  <div class="controls">
-    <button class="ctrl-btn" id="soundBtn" type="button" aria-label="Toggle sound">Sound On</button>
-    <button class="ctrl-btn hidden" id="replayBtn" type="button" aria-label="Replay animation">Replay</button>
-  </div>
-
   <script>
     (() => {
-      const stage = document.getElementById("stage");
       const rig = document.getElementById("rig");
       const geminiMark = document.getElementById("geminiMark");
       const agMark = document.getElementById("agMark");
       const divider = document.getElementById("divider");
       const lockupMask = document.getElementById("lockupMask");
       const lockupInner = document.getElementById("lockupInner");
-      const replayBtn = document.getElementById("replayBtn");
-      const soundBtn = document.getElementById("soundBtn");
 
-      const feGemini = document.getElementById("fe-gemini");
-      const feAg = document.getElementById("fe-ag");
-      const feLockup = document.getElementById("fe-lockup");
-
-      /* =====================================================================
-         PROCEDURAL SOUND ENGINE — Subtle, smooth, unified in Fmaj9
-         ===================================================================== */
+      /* Lightweight zero-stall procedural Fmaj9 Web Audio cues */
       class SoundEngine {
         constructor() {
           this.ctx = null;
           this.master = null;
           this.dryBus = null;
-          this.wetBus = null;
+          this.delayBus = null;
           this.noiseBuf = null;
-          this.runDry = null;
-          this.runWet = null;
-          this.muted = false;
         }
 
         ensureContext() {
@@ -297,93 +227,56 @@
           tone.frequency.value = 3200;
           tone.Q.value = 0.5;
 
-          const comp = ctx.createDynamicsCompressor();
-          comp.threshold.value = -16;
-          comp.knee.value = 24;
-          comp.ratio.value = 2.5;
-          comp.attack.value = 0.01;
-          comp.release.value = 0.22;
-
           const master = ctx.createGain();
-          master.gain.value = this.muted ? 0 : 0.54;
+          master.gain.value = 0.52;
 
           const dryBus = ctx.createGain();
           dryBus.gain.value = 0.88;
 
-          const convolver = ctx.createConvolver();
-          convolver.buffer = this.buildImpulse(ctx, 1.8, 3.2);
-
-          const reverbFilter = ctx.createBiquadFilter();
-          reverbFilter.type = "lowpass";
-          reverbFilter.frequency.value = 2100;
-
+          const delay = ctx.createDelay(0.5);
+          delay.delayTime.value = 0.085;
+          const feedback = ctx.createGain();
+          feedback.gain.value = 0.24;
+          const delayFilter = ctx.createBiquadFilter();
+          delayFilter.type = "lowpass";
+          delayFilter.frequency.value = 1800;
           const wetBus = ctx.createGain();
-          wetBus.gain.value = 0.34;
+          wetBus.gain.value = 0.22;
 
           dryBus.connect(tone);
-          wetBus.connect(convolver);
-          convolver.connect(reverbFilter);
-          reverbFilter.connect(tone);
+          wetBus.connect(delay);
+          delay.connect(delayFilter);
+          delayFilter.connect(feedback);
+          feedback.connect(delay);
+          delayFilter.connect(tone);
 
-          tone.connect(comp);
-          comp.connect(master);
+          tone.connect(master);
           master.connect(ctx.destination);
 
           this.master = master;
           this.dryBus = dryBus;
-          this.wetBus = wetBus;
-          this.noiseBuf = this.buildSilkyNoise(ctx, 1.4);
+          this.delayBus = wetBus;
+          this.noiseBuf = this.buildNoise(ctx, 0.38);
           return ctx;
         }
 
-        buildImpulse(ctx, duration, decay) {
-          const sr = ctx.sampleRate;
-          const length = Math.floor(sr * duration);
-          const fadeIn = Math.floor(sr * 0.014);
-          const impulse = ctx.createBuffer(2, length, sr);
-
-          for (let ch = 0; ch < 2; ch++) {
-            const data = impulse.getChannelData(ch);
-            let lp = 0;
-            for (let i = 0; i < length; i++) {
-              const attack = i < fadeIn ? i / fadeIn : 1;
-              const env = Math.pow(1 - i / length, decay) * attack;
-              const white = Math.random() * 2 - 1;
-              lp = lp * 0.76 + white * 0.24;
-              data[i] = lp * env;
-            }
-          }
-          return impulse;
-        }
-
-        buildSilkyNoise(ctx, duration) {
+        buildNoise(ctx, duration) {
           const length = Math.floor(ctx.sampleRate * duration);
           const buf = ctx.createBuffer(1, length, ctx.sampleRate);
           const data = buf.getChannelData(0);
-          let b0 = 0, b1 = 0, b2 = 0, lp = 0;
+          let lp = 0;
           for (let i = 0; i < length; i++) {
-            const w = Math.random() * 2 - 1;
-            b0 = 0.997 * b0 + w * 0.025;
-            b1 = 0.985 * b1 + w * 0.028;
-            b2 = 0.950 * b2 + w * 0.036;
-            const pink = b0 + b1 + b2 + w * 0.06;
-            lp = lp * 0.72 + pink * 0.28;
-            data[i] = lp * 0.55;
+            lp = lp * 0.78 + (Math.random() * 2 - 1) * 0.22;
+            data[i] = lp * 0.5;
           }
           return buf;
         }
 
-        async unlock() {
+        unlockNonBlocking() {
           const ctx = this.ensureContext();
-          if (!ctx) return false;
-          if (ctx.state === "suspended") {
-            try {
-              await ctx.resume();
-            } catch (_) {
-              return false;
-            }
+          if (ctx && ctx.state === "suspended") {
+            try { ctx.resume(); } catch (_) {}
           }
-          return ctx.state === "running";
         }
 
         close() {
@@ -392,288 +285,99 @@
           this.ctx = null;
           this.master = null;
           this.dryBus = null;
-          this.wetBus = null;
-          this.runDry = null;
-          this.runWet = null;
+          this.delayBus = null;
           this.noiseBuf = null;
-          try {
-            ctx.close();
-          } catch (_) {}
+          try { ctx.close(); } catch (_) {}
         }
 
         isReady() {
-          return !!this.ctx && this.ctx.state === "running" && !this.muted;
+          return !!this.ctx && this.ctx.state === "running";
         }
 
-        setMuted(muted) {
-          this.muted = muted;
-          if (this.master && this.ctx) {
-            const t = this.ctx.currentTime;
-            this.master.gain.cancelScheduledValues(t);
-            this.master.gain.setTargetAtTime(muted ? 0 : 0.54, t, 0.025);
-          }
-        }
-
-        startRun() {
-          const ctx = this.ctx;
-          if (!ctx) return;
-          const now = ctx.currentTime;
-
-          const fadeOut = (node) => {
-            if (!node) return;
-            node.gain.cancelScheduledValues(now);
-            node.gain.setValueAtTime(Math.max(node.gain.value, 0.0001), now);
-            node.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
-            setTimeout(() => {
-              try { node.disconnect(); } catch (_) {}
-            }, 110);
-          };
-
-          fadeOut(this.runDry);
-          fadeOut(this.runWet);
-
-          this.runDry = ctx.createGain();
-          this.runDry.gain.value = 1;
-          this.runDry.connect(this.dryBus);
-
-          this.runWet = ctx.createGain();
-          this.runWet.gain.value = 1;
-          this.runWet.connect(this.wetBus);
-        }
-
-        route(node, wetAmount = 0.25) {
-          if (!this.runDry) this.startRun();
-          node.connect(this.runDry);
-          if (wetAmount > 0 && this.runWet) {
+        route(node, wetAmount = 0.22) {
+          node.connect(this.dryBus);
+          if (wetAmount > 0 && this.delayBus) {
             const send = this.ctx.createGain();
             send.gain.value = wetAmount;
             node.connect(send);
-            send.connect(this.runWet);
+            send.connect(this.delayBus);
           }
         }
 
-        panner(panVal = 0) {
-          if (typeof this.ctx.createStereoPanner === "function") {
-            const p = this.ctx.createStereoPanner();
-            p.pan.value = panVal;
-            return p;
-          }
-          return this.ctx.createGain();
-        }
-
-        playLaunchLift() {
-          if (!this.isReady()) return;
+        playAir(fromHz, toHz, peakVol, dur) {
+          if (!this.isReady() || !this.noiseBuf) return;
           const ctx = this.ctx;
           const t = ctx.currentTime;
-
           const src = ctx.createBufferSource();
           src.buffer = this.noiseBuf;
-
           const bp = ctx.createBiquadFilter();
           bp.type = "bandpass";
-          bp.Q.value = 1.05;
-          bp.frequency.setValueAtTime(240, t);
-          bp.frequency.exponentialRampToValueAtTime(980, t + 0.19);
-          bp.frequency.exponentialRampToValueAtTime(520, t + 0.36);
-
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.linearRampToValueAtTime(0.062, t + 0.09);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.37);
-
+          bp.Q.value = 1.0;
+          bp.frequency.setValueAtTime(fromHz, t);
+          bp.frequency.exponentialRampToValueAtTime(toHz, t + dur);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(peakVol, t + dur * 0.35);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
           src.connect(bp);
-          bp.connect(gain);
-          this.route(gain, 0.28);
+          bp.connect(g);
+          this.route(g, 0.2);
           src.start(t);
-          src.stop(t + 0.4);
-
-          const osc = ctx.createOscillator();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(196, t);
-          osc.frequency.exponentialRampToValueAtTime(349.23, t + 0.28);
-
-          const oGain = ctx.createGain();
-          oGain.gain.setValueAtTime(0.0001, t);
-          oGain.gain.linearRampToValueAtTime(0.015, t + 0.08);
-          oGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-
-          osc.connect(oGain);
-          this.route(oGain, 0.35);
-          osc.start(t);
-          osc.stop(t + 0.35);
-        }
-
-        playPunchSlip() {
-          if (!this.isReady()) return;
-          const ctx = this.ctx;
-          const t = ctx.currentTime;
-
-          const src = ctx.createBufferSource();
-          src.buffer = this.noiseBuf;
-
-          const bp = ctx.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.Q.value = 1.15;
-          bp.frequency.setValueAtTime(920, t);
-          bp.frequency.exponentialRampToValueAtTime(220, t + 0.21);
-
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.linearRampToValueAtTime(0.068, t + 0.11);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-
-          src.connect(bp);
-          bp.connect(gain);
-          this.route(gain, 0.22);
-          src.start(t);
-          src.stop(t + 0.26);
+          src.stop(t + dur + 0.02);
         }
 
         playTunedWaterDrop() {
           if (!this.isReady()) return;
           const ctx = this.ctx;
           const t = ctx.currentTime;
-
-          const sub = ctx.createOscillator();
-          sub.type = "sine";
-          sub.frequency.setValueAtTime(98, t);
-          sub.frequency.exponentialRampToValueAtTime(48, t + 0.11);
-
-          const subGain = ctx.createGain();
-          subGain.gain.setValueAtTime(0.0001, t);
-          subGain.gain.linearRampToValueAtTime(0.085, t + 0.014);
-          subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-
-          sub.connect(subGain);
-          this.route(subGain, 0.1);
-          sub.start(t);
-          sub.stop(t + 0.16);
-
           const drop = ctx.createOscillator();
           drop.type = "sine";
-          drop.frequency.setValueAtTime(320, t + 0.008);
-          drop.frequency.exponentialRampToValueAtTime(698.46, t + 0.082);
-
-          const dropGain = ctx.createGain();
-          dropGain.gain.setValueAtTime(0.0001, t + 0.008);
-          dropGain.gain.linearRampToValueAtTime(0.095, t + 0.024);
-          dropGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-
-          drop.connect(dropGain);
-          this.route(dropGain, 0.55);
-          drop.start(t + 0.008);
+          drop.frequency.setValueAtTime(320, t);
+          drop.frequency.exponentialRampToValueAtTime(698.46, t + 0.08);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(0.085, t + 0.018);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+          drop.connect(g);
+          this.route(g, 0.45);
+          drop.start(t);
           drop.stop(t + 0.18);
-
-          const sheen = ctx.createOscillator();
-          sheen.type = "sine";
-          sheen.frequency.setValueAtTime(960, t + 0.014);
-          sheen.frequency.exponentialRampToValueAtTime(1046.5, t + 0.07);
-
-          const sheenGain = ctx.createGain();
-          sheenGain.gain.setValueAtTime(0.0001, t + 0.014);
-          sheenGain.gain.linearRampToValueAtTime(0.018, t + 0.028);
-          sheenGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
-
-          sheen.connect(sheenGain);
-          this.route(sheenGain, 0.6);
-          sheen.start(t + 0.014);
-          sheen.stop(t + 0.13);
         }
 
-        playChimeNote(freq, vol = 0.085, decay = 1.35, panVal = 0) {
+        playChimeNote(freq, vol = 0.075, decay = 1.2) {
           if (!this.isReady()) return;
           const ctx = this.ctx;
           const t = ctx.currentTime;
-          const pan = this.panner(panVal);
-
           const f1 = ctx.createOscillator();
           f1.type = "sine";
           f1.frequency.setValueAtTime(freq, t);
-
           const g1 = ctx.createGain();
           g1.gain.setValueAtTime(0.0001, t);
-          g1.gain.linearRampToValueAtTime(vol, t + 0.032);
+          g1.gain.linearRampToValueAtTime(vol, t + 0.028);
           g1.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-
           f1.connect(g1);
-          g1.connect(pan);
-
-          const f2 = ctx.createOscillator();
-          f2.type = "sine";
-          f2.frequency.setValueAtTime(freq * 2, t);
-
-          const g2 = ctx.createGain();
-          g2.gain.setValueAtTime(0.0001, t);
-          g2.gain.linearRampToValueAtTime(vol * 0.16, t + 0.024);
-          g2.gain.exponentialRampToValueAtTime(0.0001, t + decay * 0.55);
-
-          f2.connect(g2);
-          g2.connect(pan);
-
-          this.route(pan, 0.65);
-
+          this.route(g1, 0.48);
           f1.start(t);
-          f2.start(t);
-          f1.stop(t + decay + 0.06);
-          f2.stop(t + decay * 0.62);
+          f1.stop(t + decay + 0.04);
         }
 
         playWeightlessPad() {
           if (!this.isReady()) return;
           const ctx = this.ctx;
           const t = ctx.currentTime;
-          const voices = [
-            { freq: 174.61, vol: 0.038, pan: -0.08 },
-            { freq: 261.63, vol: 0.032, pan: 0.08 }
-          ];
-
-          voices.forEach(({ freq, vol, pan: panVal }) => {
+          [174.61, 261.63].forEach((freq, idx) => {
             const osc = ctx.createOscillator();
             osc.type = "sine";
             osc.frequency.setValueAtTime(freq, t);
-
             const gain = ctx.createGain();
             gain.gain.setValueAtTime(0.0001, t);
-            gain.gain.linearRampToValueAtTime(vol, t + 0.36);
-            gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
-
-            const pan = this.panner(panVal);
+            gain.gain.linearRampToValueAtTime(idx === 0 ? 0.032 : 0.026, t + 0.3);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.45);
             osc.connect(gain);
-            gain.connect(pan);
-            this.route(pan, 0.72);
-
+            this.route(gain, 0.5);
             osc.start(t);
-            osc.stop(t + 1.72);
+            osc.stop(t + 1.5);
           });
-        }
-
-        playGlideAir() {
-          if (!this.isReady()) return;
-          const ctx = this.ctx;
-          const t = ctx.currentTime;
-
-          const src = ctx.createBufferSource();
-          src.buffer = this.noiseBuf;
-
-          const bp = ctx.createBiquadFilter();
-          bp.type = "bandpass";
-          bp.Q.value = 0.95;
-          bp.frequency.setValueAtTime(580, t);
-          bp.frequency.exponentialRampToValueAtTime(1250, t + 0.32);
-
-          const gain = ctx.createGain();
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.linearRampToValueAtTime(0.026, t + 0.14);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-
-          const pan = this.panner(0.14);
-          src.connect(bp);
-          bp.connect(gain);
-          gain.connect(pan);
-          this.route(pan, 0.32);
-
-          src.start(t);
-          src.stop(t + 0.45);
         }
       }
 
@@ -686,11 +390,9 @@
         const cy = 3 * y1;
         const by = 3 * (y2 - y1) - cy;
         const ay = 1 - cy - by;
-
         const sampleX = (t) => ((ax * t + bx) * t + cx) * t;
         const sampleY = (t) => ((ay * t + by) * t + cy) * t;
         const derivX = (t) => (3 * ax * t + 2 * bx) * t + cx;
-
         return (x) => {
           if (x <= 0) return 0;
           if (x >= 1) return 1;
@@ -742,90 +444,25 @@
         lockupMask.style.left = `${layout.maskX}px`;
       }
 
-      function createBlurTracker(el, feNode, filterUrl, gainX, gainY, maxBlur) {
-        let prevX = null;
-        let prevY = null;
-        let smoothX = 0;
-        let smoothY = 0;
-        let active = false;
-
-        return {
-          reset() {
-            prevX = null;
-            prevY = null;
-            smoothX = 0;
-            smoothY = 0;
-            if (active) {
-              el.style.filter = "none";
-              feNode.setAttribute("stdDeviation", "0 0");
-              active = false;
-            }
-          },
-          update(x, y, dt, enabled = true) {
-            if (!enabled || prevX === null) {
-              prevX = x;
-              prevY = y;
-              if (!enabled && active) {
-                el.style.filter = "none";
-                feNode.setAttribute("stdDeviation", "0 0");
-                active = false;
-              }
-              return;
-            }
-            const vx = (x - prevX) / dt;
-            const vy = (y - prevY) / dt;
-            prevX = x;
-            prevY = y;
-
-            const rawBX = Math.min(Math.abs(vx) * gainX, maxBlur);
-            const rawBY = Math.min(Math.abs(vy) * gainY, maxBlur);
-
-            smoothX = smoothX * 0.35 + rawBX * 0.65;
-            smoothY = smoothY * 0.35 + rawBY * 0.65;
-
-            if (smoothX > 0.12 || smoothY > 0.12) {
-              feNode.setAttribute("stdDeviation", `${smoothX.toFixed(2)} ${smoothY.toFixed(2)}`);
-              if (!active) {
-                el.style.filter = filterUrl;
-                active = true;
-              }
-            } else if (active) {
-              el.style.filter = "none";
-              feNode.setAttribute("stdDeviation", "0 0");
-              active = false;
-            }
-          }
-        };
-      }
-
-      const blurGemini = createBlurTracker(geminiMark, feGemini, "url(#mb-gemini)", 0.012, 0.014, 24);
-      const blurAg = createBlurTracker(agMark, feAg, "url(#mb-ag)", 0.013, 0.014, 20);
-      const blurLockup = createBlurTracker(lockupInner, feLockup, "url(#mb-lockup)", 0.014, 0.01, 14);
-
       const audioCues = [
-        { at: 0.47, fired: false, fn: () => sfx.playLaunchLift() },
-        { at: 0.96, fired: false, fn: () => sfx.playPunchSlip() },
+        { at: 0.47, fired: false, fn: () => sfx.playAir(260, 960, 0.055, 0.32) },
+        { at: 0.96, fired: false, fn: () => sfx.playAir(900, 220, 0.06, 0.22) },
         { at: 1.16, fired: false, fn: () => sfx.playTunedWaterDrop() },
-        { at: 1.20, fired: false, fn: () => {
-            sfx.playWeightlessPad();
-            sfx.playChimeNote(349.23, 0.088, 1.45, -0.06);
-          }
-        },
-        { at: 1.35, fired: false, fn: () => sfx.playChimeNote(523.25, 0.078, 1.35, 0.0) },
-        { at: 1.50, fired: false, fn: () => sfx.playChimeNote(783.99, 0.068, 1.35, 0.08) },
-        { at: 1.74, fired: false, fn: () => sfx.playGlideAir() },
-        { at: 1.90, fired: false, fn: () => sfx.playChimeNote(880.00, 0.052, 1.55, 0.16) }
+        { at: 1.20, fired: false, fn: () => { sfx.playWeightlessPad(); sfx.playChimeNote(349.23, 0.08, 1.3); } },
+        { at: 1.35, fired: false, fn: () => sfx.playChimeNote(523.25, 0.072, 1.25) },
+        { at: 1.50, fired: false, fn: () => sfx.playChimeNote(783.99, 0.062, 1.25) },
+        { at: 1.74, fired: false, fn: () => sfx.playAir(580, 1220, 0.024, 0.32) },
+        { at: 1.90, fired: false, fn: () => sfx.playChimeNote(880.00, 0.048, 1.4) }
       ];
 
       const DURATION = 2.6;
       let rafId = null;
       let startTime = 0;
-      let lastTime = 0;
       let finished = false;
       let stopped = false;
 
-      function render(t, dt) {
-        const launchHeight = Math.min(window.innerHeight * 0.23, 180);
+      function render(t) {
+        const launchHeight = Math.min(window.innerHeight * 0.24, 180);
 
         for (const cue of audioCues) {
           if (!cue.fired && t >= cue.at) {
@@ -877,7 +514,6 @@
           }
         }
 
-        blurGemini.update(gx, gy, dt, gOp > 0.01);
         geminiMark.style.opacity = gOp.toFixed(3);
         geminiMark.style.transform = `translate3d(${gx.toFixed(2)}px, ${gy.toFixed(2)}px, 0) scale(${gsx.toFixed(4)}, ${gsy.toFixed(4)})`;
 
@@ -903,7 +539,6 @@
           }
         }
 
-        blurAg.update(ax, ay, dt, aOp > 0.01 && t < 2.45);
         agMark.style.opacity = aOp.toFixed(3);
         agMark.style.transform = `translate3d(${ax.toFixed(2)}px, ${ay.toFixed(2)}px, 0) scale(${ascale.toFixed(4)})`;
 
@@ -915,7 +550,6 @@
         const lx = lerp(-34, 0, lockP);
         const lOp = clamp01(seg(t, 1.92, 2.12));
 
-        blurLockup.update(lx, 0, dt, lOp > 0.01 && t < 2.55);
         lockupInner.style.opacity = lOp.toFixed(3);
         lockupInner.style.transform = `translate3d(${lx.toFixed(2)}px, 0, 0)`;
       }
@@ -925,45 +559,30 @@
           rafId = null;
           return;
         }
-        const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
-        lastTime = now;
         const elapsed = (now - startTime) / 1000;
 
         if (elapsed >= DURATION) {
-          render(DURATION, dt);
-          blurGemini.reset();
-          blurAg.reset();
-          blurLockup.reset();
+          render(DURATION);
           finished = true;
-          replayBtn.classList.remove("hidden");
           rafId = null;
           return;
         }
 
-        render(elapsed, dt);
+        render(elapsed);
         rafId = requestAnimationFrame(tick);
       }
 
-      async function play() {
+      function play() {
         stopped = false;
         if (rafId) cancelAnimationFrame(rafId);
 
-        await sfx.unlock();
-        if (stopped) return;
-
-        sfx.startRun();
+        measureLayout();
+        sfx.unlockNonBlocking();
         for (const cue of audioCues) cue.fired = false;
 
-        measureLayout();
-        blurGemini.reset();
-        blurAg.reset();
-        blurLockup.reset();
         finished = false;
-        replayBtn.classList.add("hidden");
-
         startTime = performance.now();
-        lastTime = startTime;
-        render(0, 1 / 60);
+        render(0);
         rafId = requestAnimationFrame(tick);
       }
 
@@ -993,32 +612,18 @@
           img.addEventListener("error", onErr);
         });
 
-      Promise.all([
-        ...imgs.map(loadImage),
-        document.fonts ? document.fonts.ready : Promise.resolve()
-      ]).then(() => {
+      Promise.all(imgs.map(loadImage)).then(() => {
         if (stopped) return;
+        if (document.fonts && document.fonts.load) {
+          document.fonts.load('500 18px "DM Sans"').catch(() => {});
+        }
         measureLayout();
         play();
       });
 
       window.addEventListener("resize", () => {
         measureLayout();
-        if (finished) render(DURATION, 1 / 60);
-      });
-
-      stage.addEventListener("click", () => play());
-
-      replayBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        play();
-      });
-
-      soundBtn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        await sfx.unlock();
-        sfx.setMuted(!sfx.muted);
-        soundBtn.textContent = sfx.muted ? "Muted" : "Sound On";
+        if (finished) render(DURATION);
       });
     })();
   </script>

@@ -34,6 +34,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
@@ -421,7 +423,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                             val title = (if (usePersian && ann.titleFa.isNotBlank()) ann.titleFa else ann.title)
                                 .ifBlank { getString(R.string.agy_dialog_announcement_title) }
                             val body = if (usePersian && ann.messageFa.isNotBlank()) ann.messageFa else ann.message
-                            val builder = AlertDialog.Builder(this@AntigravityMainActivity)
+                            val builder = AntigravityDialogHelper.builder(this@AntigravityMainActivity)
                                 .setTitle(title)
                                 .setMessage(body)
                                 .setNegativeButton(R.string.agy_btn_dismiss) { _, _ ->
@@ -435,7 +437,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                                     }
                                 }
                             }
-                            builder.show()
+                            AntigravityDialogHelper.showThemed(builder, this@AntigravityMainActivity)
                             return@launch
                         }
                     }
@@ -458,38 +460,24 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             if (!isHotfix && dismissedTag == info.tagName) return@launch
             if (isFinishing || isDestroyed) return@launch
 
-            val title = if (isHotfix) {
-                getString(R.string.agy_dialog_hotfix_title, info.tagName)
-            } else {
-                getString(R.string.agy_dialog_update_title, info.tagName)
-            }
-            val baseMsg = getString(
-                if (info.isLiteApk) R.string.agy_dialog_update_msg_lite else R.string.agy_dialog_update_msg_full,
-                currentTag,
-                info.tagName
-            )
-            val notes = AntigravityEngine.formatReleaseNotes(info.releaseBody)
-            val msg = if (notes.isNotBlank()) {
-                "$baseMsg\n\n${getString(R.string.agy_dialog_release_notes_header)}\n$notes"
-            } else {
-                baseMsg
-            }
-            AlertDialog.Builder(this@AntigravityMainActivity)
-                .setTitle(title)
-                .setMessage(msg)
-                .setPositiveButton(R.string.agy_dialog_update_btn) { _, _ ->
+            AntigravityDialogHelper.showReleaseUpdateDialog(
+                context = this@AntigravityMainActivity,
+                info = info,
+                isHotfix = isHotfix,
+                currentTag = currentTag,
+                onDownload = {
                     if (info.downloadApkUrl != null) {
                         startInAppUpdateFlow(info)
                     } else {
                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.releaseUrl))) }
                     }
-                }
-                .setNegativeButton(R.string.agy_btn_later) { _, _ ->
+                },
+                onLater = {
                     if (!isHotfix) {
                         prefs.edit().putString("dismissed_update_tag", info.tagName).apply()
                     }
                 }
-                .show()
+            )
         }
     }
 
@@ -625,7 +613,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         runCatching {
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
-            cm.setAcceptThirdPartyCookies(webView, isRemoteControl)
+            cm.setAcceptThirdPartyCookies(webView, true)
         }
         runCatching {
             val settings = webView.settings
@@ -776,12 +764,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 isHeaderControlsMounted = false
                 setSplashVisible(true)
                 splashActions.visibility = View.VISIBLE
+                splashStatus.visibility = View.VISIBLE
                 splashStatus.text = getString(R.string.agy_splash_hub_timeout)
                 pillController.setVisible(true)
             }
             is HubPhase.Booting -> {
                 isHeaderControlsMounted = false
                 setSplashVisible(true)
+                splashActions.visibility = View.GONE
+                splashStatus.visibility = View.GONE
                 splashStatus.text = getString(R.string.agy_splash_starting_hub)
                 pillController.setVisible(true)
             }
@@ -1012,7 +1003,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val url = uri.toString()
-                if (AntigravityFileHelper.isTrustedHubUri(url)) {
+                if (AntigravityFileHelper.isTrustedHubUri(url) || AntigravityFileHelper.isLocalhostUri(url)) {
                     return false
                 }
                 if (AntigravityEngine.isRemoteControlMode(this@AntigravityMainActivity) &&
@@ -1021,16 +1012,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     return false
                 }
                 if (request != null && !request.isForMainFrame) {
-                    val scheme = uri.scheme?.lowercase(Locale.US)
-                    val host = uri.host?.lowercase(Locale.US)
-                    val isAllowedSubframe = scheme == "https" && host != null && (
-                        host == "accounts.google.com" ||
-                        host == "apis.google.com" ||
-                        host.endsWith(".google.com") ||
-                        host.endsWith(".gstatic.com") ||
-                        host.endsWith(".googleusercontent.com")
-                    )
-                    return !isAllowedSubframe
+                    return !WebViewPopupHelper.isAllowedHttpsSubframe(uri)
                 }
                 openExternalUri(uri)
                 return true
@@ -1086,6 +1068,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     webView.visibility = View.GONE
                     setSplashVisible(true)
                     splashActions.visibility = View.VISIBLE
+                    splashStatus.visibility = View.VISIBLE
                     splashStatus.text = getString(R.string.agy_splash_render_crash)
                     return true
                 }
@@ -1133,51 +1116,35 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 isDialog: Boolean,
                 isUserGesture: Boolean,
                 resultMsg: Message?
-            ): Boolean {
-                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val tempWebView = WebView(this@AntigravityMainActivity).apply {
-                    settings.javaScriptEnabled = false
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.domStorageEnabled = false
-                }
-                var destroyed = false
-                fun cleanupTemp() {
-                    if (!destroyed) {
-                        destroyed = true
-                        runCatching {
-                            tempWebView.stopLoading()
-                            tempWebView.destroy()
-                        }
-                    }
-                }
-                tempWebView.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
-                        val uri = request?.url ?: run { v?.post { cleanupTemp() }; return true }
-                        val url = uri.toString()
-                        if (AntigravityFileHelper.isTrustedHubUri(url) ||
-                            (AntigravityEngine.isRemoteControlMode(this@AntigravityMainActivity) &&
-                                AntigravityEngine.isGoogleAuthWebViewUrl(url))
-                        ) {
-                            webView.loadUrl(url)
-                        } else {
-                            openExternalUri(uri)
-                        }
-                        v?.post { cleanupTemp() }
-                        return true
-                    }
+            ): Boolean = WebViewPopupHelper.handleCreateWindow(
+                activity = this@AntigravityMainActivity,
+                mainWebView = webView,
+                isDialog = isDialog,
+                resultMsg = resultMsg,
+                onOpenExternal = ::openExternalUri
+            )
 
-                    override fun onPageFinished(v: WebView?, url: String?) {
-                        if (!url.isNullOrBlank() && url != "about:blank") {
-                            v?.post { cleanupTemp() }
-                        }
-                    }
-                }
-                tempWebView.postDelayed({ cleanupTemp() }, 8000L)
-                transport.webView = tempWebView
-                resultMsg.sendToTarget()
-                return true
-            }
+            override fun onJsAlert(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean = WebViewPopupHelper.handleJsAlert(this@AntigravityMainActivity, message, result)
+
+            override fun onJsConfirm(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean = WebViewPopupHelper.handleJsConfirm(this@AntigravityMainActivity, message, result)
+
+            override fun onJsPrompt(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult?
+            ): Boolean = WebViewPopupHelper.handleJsPrompt(this@AntigravityMainActivity, message, defaultValue, result)
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
                 runOnUiThread {
@@ -1706,6 +1673,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onBrowseFiles() = openSystemFilesApp()
                 override fun isWakeLockHeld(): Boolean = termuxService?.isWakeLockHeld() == true
                 override fun onAppLanguageChanged(localeTag: String) {
+                    if (localeTag == AntigravityLocaleHelper.LOCALE_FA) {
+                        AntigravityJsBridge.setPersianUiEnabled(this@AntigravityMainActivity, true)
+                    } else if (localeTag == AntigravityLocaleHelper.LOCALE_EN) {
+                        AntigravityJsBridge.setPersianUiEnabled(this@AntigravityMainActivity, false)
+                    }
                     if (webView.visibility == View.VISIBLE) {
                         injectPersianBidiBridge()
                     }
@@ -1723,11 +1695,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                                 BackupMode.CONFIG_PROJECTS
                             ) { _, _ -> }.onFailure { err ->
                                 if (!isFinishing && !isDestroyed) {
-                                    AlertDialog.Builder(this@AntigravityMainActivity)
+                                    val errDlg = AntigravityDialogHelper.builder(this@AntigravityMainActivity)
                                         .setTitle(R.string.agy_reinstall_cancelled)
                                         .setMessage(getString(R.string.agy_toast_backup_failed, err.message.orEmpty()))
                                         .setPositiveButton(android.R.string.ok, null)
-                                        .show()
+                                    AntigravityDialogHelper.showThemed(errDlg, this@AntigravityMainActivity)
                                 }
                                 return@launch
                             }
@@ -1769,6 +1741,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private fun openOAuthUrlOnUi(oauthUrl: String, statusTarget: TextView? = null) {
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
+                statusTarget?.visibility = View.VISIBLE
                 statusTarget?.text = getString(R.string.agy_banner_oauth_browser)
                 openExternalUri(Uri.parse(oauthUrl))
             }
@@ -1944,9 +1917,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private fun runBootstrapSequence() {
         if (BuildConfig.AGY_LITE_UPDATE && !AntigravityEngine.isBootstrapReady()) {
             findViewById<View>(R.id.agy_splash_progress).visibility = View.GONE
+            splashStatus.visibility = View.VISIBLE
             splashStatus.text = getString(R.string.agy_splash_lite_error)
             return
         }
+        splashStatus.visibility = View.GONE
         splashStatus.text = getString(R.string.agy_splash_preparing_engine)
         TermuxInstaller.setupBootstrapIfNeeded(this) {
             if (isFinishing || isDestroyed) return@setupBootstrapIfNeeded
@@ -2317,6 +2292,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         setupContainer.visibility = View.GONE
         setSplashVisible(true)
         splashActions.visibility = View.GONE
+        splashStatus.visibility = View.GONE
         splashStatus.text = getString(R.string.agy_splash_starting_hub)
 
         lifecycleScope.launch {
@@ -2362,6 +2338,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     } else {
                         getString(R.string.agy_splash_hub_timeout)
                     }
+                    splashStatus.visibility = View.VISIBLE
                     splashActions.visibility = View.VISIBLE
                     pillController.setVisible(true)
                     maybeCheckLaunchUpdatesAfterReady()
@@ -2447,18 +2424,19 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
             }
             if (isFinishing || isDestroyed) return@launch
+            val palette = AntigravityDialogHelper.resolvePalette(this@AntigravityMainActivity)
             val tv = TextView(this@AntigravityMainActivity).apply {
                 text = logContent
                 typeface = Typeface.MONOSPACE
                 textSize = 11f
-                setTextColor(Color.parseColor("#E6EAF0"))
-                setBackgroundColor(Color.parseColor("#0B0D10"))
+                setTextColor(palette.textPrimary)
+                setBackgroundColor(palette.cardBg)
                 setPadding(32, 24, 32, 24)
                 setTextIsSelectable(true)
             }
             val scroll = ScrollView(this@AntigravityMainActivity).apply { addView(tv) }
             val redactedLogs = AntigravityLogRedactor.redact(logContent)
-            AlertDialog.Builder(this@AntigravityMainActivity)
+            val logsBuilder = AntigravityDialogHelper.builder(this@AntigravityMainActivity)
                 .setTitle(R.string.agy_dialog_logs_title)
                 .setView(scroll)
                 .setPositiveButton(R.string.agy_btn_copy_redacted) { _, _ ->
@@ -2480,7 +2458,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     }
                 }
                 .setNegativeButton(R.string.agy_btn_close, null)
-                .show()
+            AntigravityDialogHelper.showThemed(logsBuilder, this@AntigravityMainActivity)
         }
     }
 
@@ -2713,7 +2691,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun showRegionBypassDisclaimerDialog(onCancel: () -> Unit) {
-        AlertDialog.Builder(this)
+        val b = AntigravityDialogHelper.builder(this)
             .setTitle(R.string.agy_dialog_region_bypass_title)
             .setMessage(R.string.agy_dialog_region_bypass_msg)
             .setPositiveButton(R.string.agy_dialog_region_bypass_btn) { _, _ ->
@@ -2725,7 +2703,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             .setOnCancelListener {
                 onCancel()
             }
-            .show()
+        AntigravityDialogHelper.showThemed(b, this)
     }
 
     private fun toggleRegionBypassAndRestart(enabled: Boolean) {
@@ -2776,7 +2754,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         isRegionDialogShowing = true
 
         val alreadyEnabled = AntigravityEngine.isRegionBypassEnabled(this)
-        val builder = AlertDialog.Builder(this)
+        val builder = AntigravityDialogHelper.builder(this)
             .setOnDismissListener { isRegionDialogShowing = false }
 
         if (!alreadyEnabled && !isIpBlock) {
@@ -2798,10 +2776,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 .setMessage(R.string.agy_dialog_region_unsupported_msg)
                 .setPositiveButton(R.string.agy_btn_ok, null)
         }
-        builder.show()
+        AntigravityDialogHelper.showThemed(builder, this)
     }
 
     private fun startInAppUpdateFlow(info: UpdateReleaseInfo) {
+        val palette = AntigravityDialogHelper.resolvePalette(this)
         val pad = (20 * resources.displayMetrics.density).toInt()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2810,12 +2789,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val statusView = TextView(this).apply {
             text = getString(R.string.agy_updating_preparing)
             textSize = 13f
-            setTextColor(Color.parseColor("#D1D5DB"))
+            setTextColor(palette.textSecondary)
         }
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
             isIndeterminate = false
+            progressTintList = android.content.res.ColorStateList.valueOf(palette.accentColor)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2828,7 +2808,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         container.addView(progressBar)
 
         var downloadJob: kotlinx.coroutines.Job? = null
-        val dlg = AlertDialog.Builder(this)
+        val dlg = AntigravityDialogHelper.builder(this)
             .setTitle(getString(R.string.agy_dialog_updating_title, info.tagName))
             .setView(container)
             .setNegativeButton(R.string.agy_btn_cancel) { _, _ ->
@@ -2839,6 +2819,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         dlg.setOnCancelListener {
             downloadJob?.cancel()
         }
+        dlg.setOnShowListener { AntigravityDialogHelper.applyTheme(dlg, this) }
         dlg.show()
 
         downloadJob = lifecycleScope.launch {
@@ -2896,7 +2877,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private fun launchStandardApkInstaller(apkFile: File) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
             pendingUpdateApkFile = apkFile
-            AlertDialog.Builder(this)
+            val permBuilder = AntigravityDialogHelper.builder(this)
                 .setTitle(R.string.agy_dialog_install_perm_title)
                 .setMessage(R.string.agy_dialog_install_perm_msg)
                 .setPositiveButton(R.string.agy_dialog_install_perm_btn) { _, _ ->
@@ -2916,7 +2897,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 .setNegativeButton(R.string.agy_btn_cancel) { _, _ ->
                     pendingUpdateApkFile = null
                 }
-                .show()
+            AntigravityDialogHelper.showThemed(permBuilder, this)
             return
         }
         runCatching { startActivity(InAppUpdater.buildInstallIntent(this, apkFile)) }
@@ -3102,7 +3083,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             if (isFinishing || isDestroyed || sheetToDismiss?.isShowing == false) return@launch
             labels.add(getString(R.string.agy_restore_browse_picker))
 
-            AlertDialog.Builder(this@AntigravityMainActivity)
+            val restoreBuilder = AntigravityDialogHelper.builder(this@AntigravityMainActivity)
                 .setTitle(R.string.agy_dialog_restore_title)
                 .setItems(labels.toTypedArray()) { _, which ->
                     if (which < found.size) {
@@ -3117,18 +3098,18 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     }
                 }
                 .setNegativeButton(R.string.agy_btn_cancel, null)
-                .show()
+            AntigravityDialogHelper.showThemed(restoreBuilder, this@AntigravityMainActivity)
         }
     }
 
     private fun confirmRestore(onConfirm: () -> Unit) {
         if (isFinishing || isDestroyed) return
-        AlertDialog.Builder(this)
+        val confirmBuilder = AntigravityDialogHelper.builder(this)
             .setTitle(R.string.agy_confirm_restore_title)
             .setMessage(R.string.agy_confirm_restore_body)
             .setPositiveButton(R.string.agy_confirm_restore_action) { _, _ -> onConfirm() }
             .setNegativeButton(R.string.agy_btn_cancel, null)
-            .show()
+        AntigravityDialogHelper.showThemed(confirmBuilder, this)
     }
 
     private fun executeRestoreFile(

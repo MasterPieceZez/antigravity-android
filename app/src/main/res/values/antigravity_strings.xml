@@ -251,4 +251,19 @@
     <string name="agy_dialog_release_notes_header">What\'s New:</string>
     <string name="agy_terminal_new_tab_cd">New Terminal Tab</string>
     <string name="agy_terminal_close_tab_cd">Close Terminal Tab</string>
+    <string name="agy_state_on">ON</string>
+    <string name="agy_state_off">OFF</string>
+    <string name="agy_unit_mb_fmt">%1$d MB</string>
+    <string name="agy_summary_none">None</string>
+    <string name="agy_summary_local">Local</string>
+    <string name="agy_summary_remote">Remote</string>
+    <string name="agy_summary_sleep_off">Sleep Off</string>
+    <string name="agy_summary_sleep_fmt">Sleep %1$dm</string>
+    <string name="agy_section_display_lang">Display &amp; Language</string>
+    <string name="agy_section_hub_updates">Hub, Logs &amp; Updates</string>
+    <string name="agy_btn_reload_short">Reload</string>
+    <string name="agy_btn_restart_short">Restart</string>
+    <string name="agy_btn_files_short">Files</string>
+    <string name="agy_popup_open_in_browser">Browser</string>
+    <string name="agy_update_version_row">Installed %1$s  →  Latest %2$s</string>
 </resources>

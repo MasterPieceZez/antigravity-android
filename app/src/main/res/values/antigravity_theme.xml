@@ -40,4 +40,24 @@
     <style name="Widget.Antigravity.BottomSheet" parent="Widget.MaterialComponents.BottomSheet.Modal">
         <item name="android:background">@drawable/agy_sheet_bg</item>
     </style>
+
+    <style name="Theme.Antigravity.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog.Alert">
+        <item name="colorPrimary">@color/agy_accent</item>
+        <item name="colorSecondary">@color/agy_accent</item>
+        <item name="colorSurface">@color/agy_surface</item>
+        <item name="android:background">@color/agy_surface</item>
+        <item name="android:textColorPrimary">@color/agy_text_primary</item>
+        <item name="android:textColorSecondary">@color/agy_text_secondary</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.Antigravity.DialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.Antigravity.DialogButtonSecondary</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.Antigravity.DialogButtonSecondary</item>
+    </style>
+
+    <style name="Widget.Antigravity.DialogButton" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/agy_accent</item>
+    </style>
+
+    <style name="Widget.Antigravity.DialogButtonSecondary" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/agy_text_secondary</item>
+    </style>
 </resources>

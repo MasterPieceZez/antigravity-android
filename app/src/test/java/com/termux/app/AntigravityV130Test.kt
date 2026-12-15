@@ -436,5 +436,33 @@ class AntigravityV130RobolectricTest {
             val f = File(assetsRoot, path)
             assertTrue("Expected non-empty asset: $path", f.isFile && f.length() > 0L)
         }
+        assertFalse("Sound On button should be removed from splash HTML", html.contains("id=\"soundBtn\""))
+        assertFalse("Replay button should be removed from splash HTML", html.contains("id=\"replayBtn\""))
+        assertFalse("SVG feGaussianBlur filters should be removed for 60fps smoothness", html.contains("feGaussianBlur"))
+    }
+
+    @Test
+    fun webViewPopupHelper_classifiesInteractiveAuthAddonsAndSubframes() {
+        assertTrue(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("https://linear.app/oauth/authorize?client_id=123")))
+        assertTrue(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("https://accounts.google.com/o/oauth2/v2/auth")))
+        assertTrue(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("https://github.com/login/oauth/authorize")))
+        assertTrue(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("http://127.0.0.1:51234/callback")))
+        assertTrue(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("about:blank")))
+        assertFalse(WebViewPopupHelper.isInteractiveAuthOrAddonUri(android.net.Uri.parse("https://en.wikipedia.org/wiki/Kotlin")))
+
+        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("https://linear.app/embed/auth")))
+        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://localhost:4400/frame")))
+        assertFalse(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://evil.example.com/frame")))
+        assertFalse(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("file:///etc/passwd")))
+    }
+
+    @Test
+    fun dialogHelper_resolvesDarkDefaultPaletteWhenNoThemeSnapshot() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val palette = AntigravityDialogHelper.resolvePalette(context)
+        assertTrue(palette.isDark)
+        assertEquals(android.graphics.Color.parseColor("#14171D"), palette.surfaceBg)
+        assertEquals(android.graphics.Color.parseColor("#3B82F6"), palette.accentColor)
     }
 }

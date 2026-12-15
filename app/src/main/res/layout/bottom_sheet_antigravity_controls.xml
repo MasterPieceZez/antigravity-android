@@ -8,17 +8,18 @@
     android:overScrollMode="never">
 
     <LinearLayout
+        android:id="@+id/sheet_root_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="18dp">
 
         <!-- Drag handle -->
         <View
             android:layout_width="36dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="14dp"
+            android:layout_marginBottom="12dp"
             android:background="@color/agy_border" />
 
         <TextView
@@ -29,14 +30,14 @@
             android:textSize="17sp"
             android:textStyle="bold" />
 
-        <!-- Live Status Card -->
+        <!-- Compact Live Status Card -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/agy_card_bg"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -54,17 +55,19 @@
                     android:id="@+id/txt_status_engine"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="@string/agy_status_engine_checking"
                     android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -78,367 +81,70 @@
                     android:id="@+id/txt_status_hub"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="@string/agy_status_hub_checking"
                     android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <View
-                    android:id="@+id/dot_datasaver"
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
-                    android:background="@drawable/agy_dot_ok" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:text="@string/agy_status_data_saver"
-                    android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/txt_status_resources"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:text="@string/agy_status_resources_loading"
                 android:textColor="@color/agy_text_secondary"
-                android:textSize="11.5sp" />
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Multi-Account & Auto-Switch -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/agy_section_accounts"
-            android:textColor="@color/agy_text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
+        <!-- Clean 1-Row Quick Actions Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/agy_card_bg"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/txt_active_account"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="@string/agy_active_account_checking"
-                    android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/sheet_btn_add_account"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/agy_btn_primary"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="@string/agy_btn_add_account"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/sheet_accounts_list"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:orientation="vertical" />
-
-            <Switch
-                android:id="@+id/switch_auto_switch_quota"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:checked="true"
-                android:text="@string/agy_switch_auto_quota"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/switch_region_bypass"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_region_bypass"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- Language & BiDi / فارسی -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/agy_section_language_bidi"
-            android:textColor="@color/agy_text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/agy_card_bg"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <Switch
-                android:id="@+id/switch_bidi_rtl"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="@string/agy_switch_smart_bidi"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/switch_persian_ui"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_persian_ui"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:id="@+id/row_app_language"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/agy_btn_secondary"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/agy_label_app_language"
-                    android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/txt_app_language_value"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/agy_lang_system"
-                    android:textColor="@color/agy_accent"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <Switch
-                android:id="@+id/switch_floating_pill"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_floating_pill"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/switch_pull_to_refresh"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_pull_to_refresh"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/agy_label_webview_zoom"
-                    android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/txt_webview_zoom_value"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="100%"
-                    android:textColor="@color/agy_text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <SeekBar
-                android:id="@+id/seekbar_webview_zoom"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:max="15"
-                android:progress="5" />
-        </LinearLayout>
-
-        <!-- Quick Actions -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/agy_section_quick_actions"
-            android:textColor="@color/agy_text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/sheet_btn_reload"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
                 android:background="@drawable/agy_btn_secondary"
                 android:gravity="center"
-                android:text="@string/agy_btn_reload_ui"
+                android:maxLines="1"
+                android:text="@string/agy_btn_reload_short"
                 android:textColor="@color/agy_text_primary"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/sheet_btn_restart"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="8dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/agy_btn_secondary"
                 android:gravity="center"
-                android:text="@string/agy_btn_restart_hub"
+                android:maxLines="1"
+                android:text="@string/agy_btn_restart_short"
                 android:textColor="@color/agy_text_primary"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/sheet_btn_terminal"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/agy_btn_secondary"
                 android:gravity="center"
-                android:text="@string/agy_btn_builtin_terminal"
+                android:maxLines="1"
+                android:text="@string/agy_btn_terminal_short"
                 android:textColor="@color/agy_text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/sheet_btn_logs"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:background="@drawable/agy_btn_secondary"
-                android:gravity="center"
-                android:text="@string/agy_btn_view_logs"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/sheet_btn_clear_cache"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:background="@drawable/agy_btn_secondary"
-                android:gravity="center"
-                android:text="@string/agy_btn_clear_cache"
-                android:textColor="@color/agy_text_secondary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/sheet_btn_check_update"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:background="@drawable/agy_btn_secondary"
-                android:gravity="center"
-                android:text="@string/agy_btn_check_updates"
-                android:textColor="@color/agy_accent"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/sheet_btn_reinstall_cli"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:background="@drawable/agy_btn_secondary"
-                android:gravity="center"
-                android:text="@string/agy_btn_reinstall_cli"
-                android:textColor="@color/agy_text_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -446,305 +152,787 @@
                 android:id="@+id/sheet_btn_browse_files"
                 android:layout_width="0dp"
                 android:layout_height="38dp"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/agy_btn_secondary"
                 android:gravity="center"
-                android:text="@string/agy_btn_browse_files"
+                android:maxLines="1"
+                android:text="@string/agy_btn_files_short"
                 android:textColor="@color/agy_text_primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/sheet_btn_remote_hub"
-            android:layout_width="match_parent"
-            android:layout_height="38dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/agy_btn_secondary"
-            android:gravity="center"
-            android:text="@string/agy_btn_remote_hub"
-            android:textColor="@color/agy_accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <!-- Power & Notifications -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/agy_section_power_alerts"
-            android:textColor="@color/agy_text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
+        <!-- Dropdown 1: Accounts & Quota -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/agy_card_bg"
             android:orientation="vertical"
-            android:padding="14dp">
-
-            <Switch
-                android:id="@+id/switch_keep_screen_on"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="false"
-                android:text="@string/agy_switch_keep_screen_on"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/switch_cpu_wakelock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_cpu_wakelock"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/switch_auto_wakelock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="true"
-                android:text="@string/agy_switch_auto_wakelock"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
 
             <LinearLayout
-                android:id="@+id/row_idle_sleep"
+                android:id="@+id/header_accounts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/agy_btn_secondary"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp">
+                android:paddingVertical="2dp">
 
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="@string/agy_label_idle_sleep"
+                    android:text="@string/agy_section_accounts"
                     android:textColor="@color/agy_text_primary"
-                    android:textSize="12.5sp" />
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/txt_idle_sleep_value"
+                    android:id="@+id/summary_accounts"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="@string/agy_idle_sleep_off"
-                    android:textColor="@color/agy_accent"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:ellipsize="middle"
+                    android:maxWidth="140dp"
+                    android:maxLines="1"
+                    android:text="@string/agy_summary_none"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/chevron_accounts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="▾"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="14sp" />
             </LinearLayout>
 
-            <Switch
-                android:id="@+id/switch_notify_done"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="true"
-                android:text="@string/agy_switch_notify_done"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="13sp" />
-
-            <Switch
-                android:id="@+id/switch_notify_foreground"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_notify_foreground"
-                android:textColor="@color/agy_text_secondary"
-                android:textSize="12sp" />
-
             <LinearLayout
+                android:id="@+id/body_accounts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:visibility="gone">
 
-                <TextView
-                    android:id="@+id/sheet_btn_test_notif"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/agy_btn_secondary"
-                    android:gravity="center"
-                    android:text="@string/agy_btn_test_alert"
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/txt_active_account"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/agy_active_account_checking"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/sheet_btn_add_account"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/agy_btn_primary"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="@string/agy_btn_add_account"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/sheet_accounts_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <Switch
+                    android:id="@+id/switch_auto_switch_quota"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:checked="true"
+                    android:text="@string/agy_switch_auto_quota"
                     android:textColor="@color/agy_text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="12.5sp" />
 
-                <TextView
-                    android:id="@+id/sheet_btn_phantom_fix"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/agy_btn_secondary"
-                    android:gravity="center"
-                    android:text="@string/agy_btn_android12_fix"
-                    android:textColor="@color/agy_text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                <Switch
+                    android:id="@+id/switch_region_bypass"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_region_bypass"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Offline Backup & Restore -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/agy_section_backup"
-            android:textColor="@color/agy_text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
+        <!-- Dropdown 2: Display & Language -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="@drawable/agy_card_bg"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
 
             <LinearLayout
+                android:id="@+id/header_display"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
 
                 <TextView
-                    android:id="@+id/sheet_btn_backup_full"
                     android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:background="@drawable/agy_btn_secondary"
-                    android:gravity="center"
-                    android:text="@string/agy_btn_backup_full"
+                    android:text="@string/agy_section_display_lang"
                     android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/sheet_btn_backup_packages"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
+                    android:id="@+id/summary_display"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/agy_btn_secondary"
-                    android:gravity="center"
-                    android:text="@string/agy_btn_backup_packages"
-                    android:textColor="@color/agy_text_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:maxLines="1"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/chevron_display"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="▾"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/body_display"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/sheet_btn_backup_workspace"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/agy_btn_secondary"
-                    android:gravity="center"
-                    android:text="@string/agy_btn_backup_workspace"
-                    android:textColor="@color/agy_text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/sheet_btn_backup_save_as"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/agy_btn_secondary"
-                    android:gravity="center"
-                    android:text="@string/agy_btn_backup_save_as"
-                    android:textColor="@color/agy_accent"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <Switch
-                android:id="@+id/switch_auto_backup_reinstall"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:checked="false"
-                android:text="@string/agy_switch_auto_backup_reinstall"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="12.5sp" />
-
-            <TextView
-                android:id="@+id/txt_last_backup_info"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="@string/agy_last_backup_never"
-                android:textColor="@color/agy_text_secondary"
-                android:textSize="11.5sp" />
-
-            <TextView
-                android:id="@+id/sheet_btn_restore"
-                android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/agy_btn_primary"
-                android:gravity="center"
-                android:text="@string/agy_btn_restore_backup"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                android:id="@+id/sheet_backup_progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="8dp"
                 android:layout_marginTop="10dp"
-                android:max="100"
-                android:progress="0"
-                android:progressTint="@color/agy_accent"
-                android:visibility="gone" />
+                android:orientation="vertical"
+                android:visibility="gone">
 
-            <TextView
-                android:id="@+id/sheet_backup_status"
+                <LinearLayout
+                    android:id="@+id/row_app_language"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/agy_label_app_language"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/txt_app_language_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/agy_lang_system"
+                        android:textColor="@color/agy_accent"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_bidi_rtl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="true"
+                    android:text="@string/agy_switch_smart_bidi"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_persian_ui"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_persian_ui"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_floating_pill"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_floating_pill"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_pull_to_refresh"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_pull_to_refresh"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/agy_label_webview_zoom"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/txt_webview_zoom_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="100%"
+                        android:textColor="@color/agy_text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <SeekBar
+                    android:id="@+id/seekbar_webview_zoom"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="15"
+                    android:progress="5" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Dropdown 3: Power & Alerts -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/agy_card_bg"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:id="@+id/header_power"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="@color/agy_text_secondary"
-                android:textSize="12sp"
-                android:visibility="gone" />
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
 
-            <TextView
-                android:id="@+id/sheet_btn_cancel_backup_restore"
-                android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/agy_btn_secondary"
-                android:gravity="center"
-                android:paddingHorizontal="14dp"
-                android:text="@string/agy_btn_cancel_operation"
-                android:textColor="@color/agy_text_primary"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/agy_section_power_alerts"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/summary_power"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/chevron_power"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="▾"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/body_power"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Switch
+                    android:id="@+id/switch_auto_wakelock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/agy_switch_auto_wakelock"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_cpu_wakelock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_cpu_wakelock"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_keep_screen_on"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_keep_screen_on"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <LinearLayout
+                    android:id="@+id/row_idle_sleep"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/agy_label_idle_sleep"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/txt_idle_sleep_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/agy_idle_sleep_off"
+                        android:textColor="@color/agy_accent"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_notify_done"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="true"
+                    android:text="@string/agy_switch_notify_done"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_notify_foreground"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_notify_foreground"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/sheet_btn_test_notif"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_test_alert"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/sheet_btn_phantom_fix"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_android12_fix"
+                        android:textColor="@color/agy_text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Dropdown 4: Hub, Logs & Updates -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/agy_card_bg"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:id="@+id/header_hub_tools"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/agy_section_hub_updates"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/summary_hub_tools"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:text="@string/agy_summary_local"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/chevron_hub_tools"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="▾"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/body_hub_tools"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/sheet_btn_remote_hub"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:gravity="center"
+                    android:text="@string/agy_btn_remote_hub"
+                    android:textColor="@color/agy_accent"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/sheet_btn_logs"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_view_logs"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/sheet_btn_clear_cache"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_clear_cache"
+                        android:textColor="@color/agy_text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/sheet_btn_check_update"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_check_updates"
+                        android:textColor="@color/agy_accent"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/sheet_btn_reinstall_cli"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_reinstall_cli"
+                        android:textColor="@color/agy_text_secondary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Dropdown 5: Offline Backup & Restore -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/agy_card_bg"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:id="@+id/header_backup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/agy_section_backup"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/summary_backup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/chevron_backup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="▾"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/body_backup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/sheet_btn_backup_full"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_backup_full"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/sheet_btn_backup_packages"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_backup_packages"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/sheet_btn_backup_workspace"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_backup_workspace"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/sheet_btn_backup_save_as"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:text="@string/agy_btn_backup_save_as"
+                        android:textColor="@color/agy_accent"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_auto_backup_reinstall"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_auto_backup_reinstall"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/txt_last_backup_info"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/agy_last_backup_never"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/sheet_btn_restore"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/agy_btn_primary"
+                    android:gravity="center"
+                    android:text="@string/agy_btn_restore_backup"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/sheet_backup_progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="8dp"
+                    android:layout_marginTop="10dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressTint="@color/agy_accent"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/sheet_backup_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/sheet_btn_cancel_backup_restore"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:text="@string/agy_btn_cancel_operation"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
     </LinearLayout>

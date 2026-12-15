@@ -368,4 +368,19 @@
     <string name="agy_dialog_release_notes_header">تغییرات نسخه:</string>
     <string name="agy_terminal_new_tab_cd">تب جدید ترمینال</string>
     <string name="agy_terminal_close_tab_cd">بستن تب ترمینال</string>
+    <string name="agy_state_on">روشن</string>
+    <string name="agy_state_off">خاموش</string>
+    <string name="agy_unit_mb_fmt">%1$d مگابایت</string>
+    <string name="agy_summary_none">ندارد</string>
+    <string name="agy_summary_local">محلی</string>
+    <string name="agy_summary_remote">ریموت</string>
+    <string name="agy_summary_sleep_off">خواب خاموش</string>
+    <string name="agy_summary_sleep_fmt">خواب %1$d دقیقه</string>
+    <string name="agy_section_display_lang">نمایش و زبان</string>
+    <string name="agy_section_hub_updates">هاب، لاگ‌ها و آپدیت</string>
+    <string name="agy_btn_reload_short">بارگذاری</string>
+    <string name="agy_btn_restart_short">راه‌اندازی</string>
+    <string name="agy_btn_files_short">فایل‌ها</string>
+    <string name="agy_popup_open_in_browser">مرورگر</string>
+    <string name="agy_update_version_row">نصب‌شده %1$s  ←  جدیدترین %2$s</string>
 </resources>

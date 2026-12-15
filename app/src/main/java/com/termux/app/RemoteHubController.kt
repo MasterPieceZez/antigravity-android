@@ -268,7 +268,7 @@ class RemoteHubController(
         }
         val scroll = ScrollView(activity).apply { addView(container) }
 
-        val builder = AlertDialog.Builder(activity)
+        val builder = AntigravityDialogHelper.builder(activity)
             .setTitle(R.string.agy_dialog_remote_hub_title)
             .setMessage(R.string.agy_dialog_remote_hub_msg)
             .setView(scroll)
@@ -292,6 +292,7 @@ class RemoteHubController(
             }
         }
         dialog = builder.create()
+        dialog.setOnShowListener { AntigravityDialogHelper.applyTheme(dialog, activity) }
         dialog.setOnDismissListener {
             if (activeUrlInput === urlInput) activeUrlInput = null
         }
@@ -372,11 +373,11 @@ class RemoteHubController(
                 setPadding(0, (10 * density).toInt(), 0, 0)
             })
         }
-        AlertDialog.Builder(activity)
+        val qrBuilder = AntigravityDialogHelper.builder(activity)
             .setTitle(R.string.agy_dialog_lan_qr_title)
             .setView(container)
             .setPositiveButton(R.string.agy_btn_close, null)
-            .show()
+        AntigravityDialogHelper.showThemed(qrBuilder, activity)
     }
 
     private fun findLocalLanIpv4(): String? {

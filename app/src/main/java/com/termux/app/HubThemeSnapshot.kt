@@ -209,7 +209,9 @@ data class HubThemeSnapshot(
                 child is TextView && child.id in SECONDARY_BUTTON_IDS -> {
                     child.background = buildSecondaryButtonDrawable(dp, strokePx)
                     val btnTextColor = when (child.id) {
-                        R.id.sheet_btn_check_update -> accentColor
+                        R.id.sheet_btn_check_update,
+                        R.id.sheet_btn_remote_hub,
+                        R.id.sheet_btn_backup_save_as -> accentColor
                         R.id.sheet_btn_clear_cache,
                         R.id.sheet_btn_reinstall_cli,
                         R.id.sheet_btn_phantom_fix -> textSecondary
@@ -218,22 +220,26 @@ data class HubThemeSnapshot(
                     child.setTextColor(btnTextColor)
                 }
                 child is TextView -> {
-                    // Stable 1.2.0 fix: the old luminance test
-                    // (lum < 0.78 -> secondary) was not idempotent. The
-                    // layout's primary colour is a light colour, so it
-                    // classified correctly on first styling, but once a
-                    // light-theme snapshot had painted headings with the
-                    // dark primary #0F172A, any re-styling of the same view
-                    // reclassified them as secondary and washed them out.
-                    // Classify by identity instead: the layout's known
-                    // defaults keep their roles, and already-styled views
-                    // keep whichever snapshot colour they are closest to.
+                    if (child.id == R.id.txt_app_language_value || child.id == R.id.txt_idle_sleep_value) {
+                        child.setTextColor(accentColor)
+                        continue
+                    }
                     val current = child.currentTextColor
                     val isSecondary = when {
                         child.id == R.id.sheet_backup_status ||
                             child.id == R.id.txt_status_resources ||
                             child.id == R.id.txt_last_backup_info ||
-                            child.id == R.id.txt_webview_zoom_value -> true
+                            child.id == R.id.txt_webview_zoom_value ||
+                            child.id == R.id.summary_accounts ||
+                            child.id == R.id.summary_display ||
+                            child.id == R.id.summary_power ||
+                            child.id == R.id.summary_hub_tools ||
+                            child.id == R.id.summary_backup ||
+                            child.id == R.id.chevron_accounts ||
+                            child.id == R.id.chevron_display ||
+                            child.id == R.id.chevron_power ||
+                            child.id == R.id.chevron_hub_tools ||
+                            child.id == R.id.chevron_backup -> true
                         current == XML_TEXT_SECONDARY -> true
                         current == XML_TEXT_PRIMARY -> false
                         else -> colorDistance(current, textSecondary) < colorDistance(current, textPrimary)
@@ -264,6 +270,7 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_reload,
             R.id.sheet_btn_restart,
             R.id.sheet_btn_terminal,
+            R.id.sheet_btn_browse_files,
             R.id.sheet_btn_logs,
             R.id.sheet_btn_clear_cache,
             R.id.sheet_btn_check_update,
@@ -273,7 +280,9 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_remote_hub,
             R.id.sheet_btn_backup_full,
             R.id.sheet_btn_backup_packages,
-            R.id.sheet_btn_backup_workspace
+            R.id.sheet_btn_backup_workspace,
+            R.id.sheet_btn_backup_save_as,
+            R.id.sheet_btn_cancel_backup_restore
         )
 
         fun load(context: Context): HubThemeSnapshot? {

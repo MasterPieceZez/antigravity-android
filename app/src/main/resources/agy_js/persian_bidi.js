@@ -27,8 +27,8 @@
     var CODE_LOCK_SEL = 'pre, code, kbd, samp, .monaco-editor, .xterm, [class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], [class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"]';
     var HARD_SKIP_SEL = 'pre, code, kbd, samp, script, style, noscript, svg, .monaco-editor, .xterm, [class*="diff-"], [class*="-diff"], [class*="diffEditor"], [class*="DiffEditor"], [class*="bg-diffEditor"], [class*="terminal-"], [class*="-terminal"], .terminal, [data-testid*="terminal"]:not([data-testid*="shortcut"]):not([data-testid*="keybind"]):not([role="dialog"] [data-testid*="terminal"]), [data-testid*="diff"]';
     var CHAT_PROSE_SEL = '[data-testid="live-user-turn"], [data-testid="live-agent-turn"], [data-testid*="message-content"], [class*="message-content"], [class*="message-body"], .prose, [class*="prose "], [class*=" prose"], [class*="markdown"]';
-    var CHROME_CONTAINER_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], nav, aside, header, [class*="settings"], [data-testid*="settings"], [class*="sidebar"], [class*="toolbar"], [class*="popover"], [class*="sheet"]';
-    var PANEL_RTL_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper], [class*="popover"], [class*="sheet"], [class*="settings"]';
+    var CHROME_CONTAINER_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], [aria-modal="true"], [data-state="open"], [data-radix-popper-content-wrapper], [data-radix-menu-content], [data-radix-dropdown-menu-content], [data-radix-select-viewport], [data-radix-popover-content], nav, aside, header, [class*="settings"], [data-testid*="settings"], [class*="sidebar"], [class*="toolbar"], [class*="popover"], [class*="sheet"]';
+    var PANEL_RTL_SEL = '[role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], [data-radix-popper-content-wrapper], [data-radix-menu-content], [data-radix-dropdown-menu-content], [data-radix-select-viewport], [data-radix-popover-content], [class*="popover"], [class*="sheet"], [class*="settings"]';
     var KBD_BADGE_RE = /^(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+$/i;
     var LTR_VALUE_RE = /^(?:(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+|#[0-9a-fA-F]{3,8}|-?\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|ms|s))$/i;
 
@@ -228,7 +228,7 @@
             ' src: url(' + /*__VAZIRMATN_URL__*/"" + ') format("woff2 supports variations"), url(' + /*__VAZIRMATN_URL__*/"" + ') format("woff2");' +
             ' font-weight: 100 900;' +
             ' font-style: normal;' +
-            ' font-display: swap;' +
+            ' font-display: block;' +
             ' unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF;' +
             '}'
         );
@@ -730,28 +730,44 @@
         if (!mutations || !mutations.length) return;
         var cfg = window.__agyBidiCfg || { enableBidi: false, enablePersianUi: false };
         if (!cfg.enableBidi && !cfg.enablePersianUi) return;
+
+        var syncChromeMutations = [];
         for (var i = 0; i < mutations.length; i++) {
             var m = mutations[i];
-            if (!cfg.enablePersianUi) {
-                if (m.type !== 'childList' || !m.addedNodes || m.addedNodes.length === 0) continue;
-                var hasElem = false;
+            if (m.type === 'childList' && m.addedNodes && m.addedNodes.length > 0) {
+                var isChromeInsert = false;
+                var hasNonAscii = false;
                 for (var j = 0; j < m.addedNodes.length; j++) {
                     var n = m.addedNodes[j];
                     if (n.nodeType === 1) {
-                        hasElem = true;
-                        break;
-                    }
-                    if (n.nodeType === 3 && n.nodeValue && !ASCII_ONLY_RE.test(n.nodeValue)) {
-                        hasElem = true;
-                        break;
+                        if (!isFastSkipProseNode(n)) {
+                            isChromeInsert = true;
+                            break;
+                        }
+                        hasNonAscii = true;
+                    } else if (n.nodeType === 3 && n.nodeValue && !ASCII_ONLY_RE.test(n.nodeValue)) {
+                        hasNonAscii = true;
                     }
                 }
-                if (!hasElem) continue;
+                if (isChromeInsert) {
+                    // Translate newly mounted UI chrome & submenus synchronously in this
+                    // MutationObserver microtask before Chromium paints frame 1 (zero pop-in).
+                    syncChromeMutations.push(m);
+                    continue;
+                }
+                if (!cfg.enablePersianUi && !hasNonAscii) continue;
+            } else if (!cfg.enablePersianUi) {
+                continue;
             }
             pendingMutations.push(m);
         }
+
+        if (syncChromeMutations.length > 0) {
+            handleMutations(syncChromeMutations);
+        }
+
         if (!pendingMutations.length || flushTimer) return;
-        // Throttle mutation flushes (~110ms) during rapid AI streaming instead of every 16ms rAF
+        // Throttle streaming prose / text updates (~110ms) to keep AI streaming CPU low
         flushTimer = setTimeout(function() {
             flushTimer = 0;
             if (!document.hidden && typeof window.requestAnimationFrame === 'function') {
@@ -777,6 +793,9 @@
         });
     }
 
+    if ((enableBidi || enablePersianUi) && document.fonts && typeof document.fonts.load === 'function') {
+        try { document.fonts.load('400 14px "AgyVazirmatn"').catch(function(){}); } catch (e) {}
+    }
     applyAll();
     ensureObserver();
 })();
