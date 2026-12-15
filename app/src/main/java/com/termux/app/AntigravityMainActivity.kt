@@ -126,6 +126,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private lateinit var terminalView: TerminalView
     private lateinit var termExtraKeysRow: LinearLayout
     private lateinit var splashContainer: View
+    private var splashController: SplashWebViewController? = null
     private lateinit var splashStatus: TextView
     private lateinit var splashActions: View
     private lateinit var btnSplashRetry: View
@@ -757,7 +758,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             is HubPhase.SetupPermissions -> checkPermissionsOrProceed()
             is HubPhase.Onboarding -> showOnboardingScreen()
             is HubPhase.Running -> {
-                splashContainer.visibility = View.GONE
+                setSplashVisible(false)
                 splashActions.visibility = View.GONE
                 webView.visibility = View.VISIBLE
                 isHeaderControlsMounted = false
@@ -773,14 +774,14 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             }
             is HubPhase.Error -> {
                 isHeaderControlsMounted = false
-                splashContainer.visibility = View.VISIBLE
+                setSplashVisible(true)
                 splashActions.visibility = View.VISIBLE
                 splashStatus.text = getString(R.string.agy_splash_hub_timeout)
                 pillController.setVisible(true)
             }
             is HubPhase.Booting -> {
                 isHeaderControlsMounted = false
-                splashContainer.visibility = View.VISIBLE
+                setSplashVisible(true)
                 splashStatus.text = getString(R.string.agy_splash_starting_hub)
                 pillController.setVisible(true)
             }
@@ -788,7 +789,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 val url = state.currentHubUrl
                 if (url != null) {
                     isHeaderControlsMounted = false
-                    splashContainer.visibility = View.GONE
+                    setSplashVisible(false)
                     webView.visibility = View.VISIBLE
                     pillController.setVisible(true)
                     webView.loadUrl(url)
@@ -807,6 +808,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         terminalView = findViewById(R.id.agy_terminal_view)
         termExtraKeysRow = findViewById(R.id.term_extra_keys_row)
         splashContainer = findViewById(R.id.agy_splash_container)
+        splashController = SplashWebViewController(
+            context = this,
+            splashContainer = splashContainer,
+            splashWebView = findViewById(R.id.agy_splash_webview)
+        )
         splashStatus = findViewById(R.id.agy_splash_status)
         splashActions = findViewById(R.id.agy_splash_actions)
         btnSplashRetry = findViewById(R.id.btn_splash_retry)
@@ -1078,7 +1084,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 if (crashCount >= 3) {
                     reconnectBanner.visibility = View.GONE
                     webView.visibility = View.GONE
-                    splashContainer.visibility = View.VISIBLE
+                    setSplashVisible(true)
                     splashActions.visibility = View.VISIBLE
                     splashStatus.text = getString(R.string.agy_splash_render_crash)
                     return true
@@ -1535,7 +1541,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     hubViewModel.setCurrentHubUrl(url)
                     onboardingContainer.visibility = View.GONE
                     setupContainer.visibility = View.GONE
-                    splashContainer.visibility = View.GONE
+                    setSplashVisible(false)
                     reconnectBanner.visibility = View.GONE
                     webView.visibility = View.VISIBLE
                     if (!terminalController.isVisible()) pillController.setVisible(true)
@@ -1663,7 +1669,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                             if (newUrl != null) {
                                 hubViewModel.setCurrentHubUrl(newUrl)
                                 isHeaderControlsMounted = false
-                                splashContainer.visibility = View.GONE
+                                setSplashVisible(false)
                                 webView.visibility = View.VISIBLE
                                 if (!terminalController.isVisible()) {
                                     pillController.setVisible(true)
@@ -1975,7 +1981,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val batteryOk = isIgnoringBatteryOptimizations()
         if ((!storageOk || !batteryOk) && !hubViewModel.currentState.setupDismissed) {
             hubViewModel.showSetup()
-            splashContainer.visibility = View.GONE
+            setSplashVisible(false)
             onboardingContainer.visibility = View.GONE
             webView.visibility = View.GONE
             floatingPill.visibility = View.GONE
@@ -2012,6 +2018,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (::webView.isInitialized) {
             runCatching { webView.onResume() }
         }
+        splashController?.onHostResume()
         val backgroundMs = if (lastPausedAtMs > 0L) (System.currentTimeMillis() - lastPausedAtMs).coerceAtLeast(0L) else 0L
         lastPausedAtMs = 0L
         isActivityForeground = true
@@ -2121,6 +2128,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (::webView.isInitialized) {
             runCatching { webView.onPause() }
         }
+        splashController?.onHostPause()
         lastPausedAtMs = System.currentTimeMillis()
         isActivityForeground = false
         AntigravityNotifier.isActivityForeground = false
@@ -2261,10 +2269,17 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         }
     }
 
+    private fun setSplashVisible(visible: Boolean) {
+        if (::splashContainer.isInitialized) {
+            splashContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        }
+        splashController?.onVisibilityChanged(visible)
+    }
+
     private fun showOnboardingScreen() {
         hubViewModel.showOnboarding()
         isHeaderControlsMounted = false
-        splashContainer.visibility = View.GONE
+        setSplashVisible(false)
         setupContainer.visibility = View.GONE
         webView.visibility = View.GONE
         floatingPill.visibility = View.GONE
@@ -2300,7 +2315,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (!hubViewModel.tryBeginBoot()) return
         onboardingContainer.visibility = View.GONE
         setupContainer.visibility = View.GONE
-        splashContainer.visibility = View.VISIBLE
+        setSplashVisible(true)
         splashActions.visibility = View.GONE
         splashStatus.text = getString(R.string.agy_splash_starting_hub)
 
@@ -2327,7 +2342,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 resolvedHubUrl = hubUrl
                 if (hubUrl != null) {
                     isHeaderControlsMounted = false
-                    splashContainer.visibility = View.GONE
+                    setSplashVisible(false)
                     splashActions.visibility = View.GONE
                     webView.visibility = View.VISIBLE
                     if (!terminalController.isVisible()) {
@@ -2558,7 +2573,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (newUrl != null) {
             lastLoadedAccountEmail = switched.email
             isHeaderControlsMounted = false
-            splashContainer.visibility = View.GONE
+            setSplashVisible(false)
             webView.visibility = View.VISIBLE
             if (!terminalController.isVisible()) pillController.setVisible(true)
             hardResetAndLoadHubUrl(newUrl, clearSession = true)
@@ -2647,7 +2662,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         if (url != null && !isFinishing && !isDestroyed) {
                             openedBeforeSignIn = withContext(Dispatchers.IO) { accountManager.getActiveEmail() == null }
                             isHeaderControlsMounted = false
-                            splashContainer.visibility = View.GONE
+                            setSplashVisible(false)
                             webView.visibility = View.VISIBLE
                             if (!terminalController.isVisible()) pillController.setVisible(true)
                             hardResetAndLoadHubUrl(url, clearSession = true)
@@ -3282,6 +3297,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         pendingWebPermissionRequest = null
         pendingRestoreDialog?.let { if (it.isShowing) runCatching { it.dismiss() } }
         pendingRestoreDialog = null
+        splashController?.destroy()
+        splashController = null
         runCatching {
             webView.stopLoading()
             webView.webChromeClient = null

@@ -390,4 +390,51 @@ class AntigravityV130RobolectricTest {
         assertEquals("application/octet-stream", AntigravityFileHelper.resolveMediaStoreMime("noext", null))
         assertNotNull(AntigravityFileHelper.resolveMediaStoreMime("photo.png", "image/png"))
     }
+
+    @Test
+    fun splashWebViewController_allowsOnlyOfflineAppAssetsAndResolvesMimeTypes() {
+        assertTrue(SplashWebViewController.isAllowedAssetUri(android.net.Uri.parse(SplashWebViewController.SPLASH_ASSET_URL)))
+        assertTrue(
+            SplashWebViewController.isAllowedAssetUri(
+                android.net.Uri.parse("https://appassets.androidplatform.net/assets/fonts/DMSans-latin.woff2")
+            )
+        )
+        assertFalse(SplashWebViewController.isAllowedAssetUri(android.net.Uri.parse("https://fonts.googleapis.com/css2")))
+        assertFalse(SplashWebViewController.isAllowedAssetUri(android.net.Uri.parse("http://appassets.androidplatform.net/assets/splash/loading.html")))
+        assertFalse(SplashWebViewController.isAllowedAssetUri(android.net.Uri.parse("file:///android_asset/splash/loading.html")))
+        assertFalse(SplashWebViewController.isAllowedAssetUri(null))
+
+        assertEquals("text/html", SplashWebViewController.mimeTypeForPath("/assets/splash/loading.html"))
+        assertEquals("image/svg+xml", SplashWebViewController.mimeTypeForPath("/assets/splash/gemini.svg"))
+        assertEquals("font/woff2", SplashWebViewController.mimeTypeForPath("/assets/fonts/DMSans-latin.woff2"))
+    }
+
+    @Test
+    fun offlineSplashAssets_existAndContainNoExternalNetworkUrls() {
+        val assetsRoot = listOf(File("src/main/assets"), File("app/src/main/assets"))
+            .firstOrNull { it.isDirectory }
+        assertNotNull("src/main/assets directory must exist", assetsRoot)
+        val htmlFile = File(assetsRoot, "splash/loading.html")
+        assertTrue("splash/loading.html must exist", htmlFile.isFile)
+        val html = htmlFile.readText()
+        assertFalse("loading.html must not contain external http:// URLs", html.contains("http://"))
+        assertFalse("loading.html must not contain external https:// URLs", html.contains("https://"))
+        assertTrue(html.contains("../fonts/DMSans-latin.woff2"))
+        assertTrue(html.contains("../fonts/DMSans-latin-ext.woff2"))
+        assertTrue(html.contains("gemini.svg"))
+        assertTrue(html.contains("antigravity.svg"))
+
+        val requiredAssets = listOf(
+            "splash/loading.html",
+            "splash/gemini.svg",
+            "splash/gemini-fallback.svg",
+            "splash/antigravity.svg",
+            "fonts/DMSans-latin.woff2",
+            "fonts/DMSans-latin-ext.woff2"
+        )
+        for (path in requiredAssets) {
+            val f = File(assetsRoot, path)
+            assertTrue("Expected non-empty asset: $path", f.isFile && f.length() > 0L)
+        }
+    }
 }
