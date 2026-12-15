@@ -478,4 +478,48 @@ class AntigravityV130RobolectricTest {
         assertTrue(js.contains("باقی‌مانده"))
         assertTrue(js.contains("syncChromeMutations"))
     }
+
+    @Test
+    fun floatingPill_positionsSynchronouslyAtSavedCoordsAndMorphsIntoHeaderTarget() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val prefsName = "test_pill_prefs_${System.nanoTime()}"
+        val root = android.widget.FrameLayout(ctx)
+        root.layout(0, 0, 1080, 2400)
+
+        val pill = android.widget.LinearLayout(ctx)
+        val btnControls = android.widget.ImageButton(ctx)
+        val btnCollapse = android.widget.TextView(ctx)
+        pill.addView(btnControls)
+        pill.addView(btnCollapse)
+        pill.visibility = android.view.View.GONE
+        root.addView(pill)
+        pill.layout(0, 0, 140, 64)
+
+        val controller = FloatingPillController(
+            context = ctx,
+            prefsName = prefsName,
+            rootView = root,
+            floatingPill = pill,
+            pillControlsBtn = btnControls,
+            pillCollapseBtn = btnCollapse,
+            onOpenControls = {}
+        )
+
+        // Default position must be applied synchronously on show (right-edge center, no teleport).
+        controller.setVisible(true)
+        assertEquals(android.view.View.VISIBLE, pill.visibility)
+        assertTrue("Expected right-edge default X >= 900, got ${pill.x}", pill.x >= 900f)
+        assertTrue("Expected center default Y around 1200, got ${pill.y}", pill.y in 1100f..1300f)
+
+        // When docking into the Hub header button, pill stays visible during morph animation.
+        controller.setVisible(false, targetXFrac = 0.92f, targetYFrac = 0.05f)
+        assertEquals(android.view.View.VISIBLE, pill.visibility)
+        assertTrue(AntigravityJsBridge.AGENT_BRIDGE_JS.contains("xFrac"))
+        assertTrue(AntigravityJsBridge.AGENT_BRIDGE_JS.contains("yFrac"))
+
+        // Cancelling morph by showing again restores visibility smoothly at saved position.
+        controller.setVisible(true)
+        assertEquals(android.view.View.VISIBLE, pill.visibility)
+        assertTrue(pill.x >= 900f)
+    }
 }

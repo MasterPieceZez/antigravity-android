@@ -733,7 +733,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         }
                         "header_controls_state" -> {
                             val mounted = json.optBoolean("mounted", false)
-                            withContext(Dispatchers.Main) { updateHeaderControlsMounted(mounted) }
+                            val targetXFrac = if (json.has("xFrac") && !json.isNull("xFrac")) {
+                                json.optDouble("xFrac", Double.NaN).takeIf { !it.isNaN() }?.toFloat()?.coerceIn(0f, 1f)
+                            } else null
+                            val targetYFrac = if (json.has("yFrac") && !json.isNull("yFrac")) {
+                                json.optDouble("yFrac", Double.NaN).takeIf { !it.isNaN() }?.toFloat()?.coerceIn(0f, 1f)
+                            } else null
+                            withContext(Dispatchers.Main) { updateHeaderControlsMounted(mounted, targetXFrac, targetYFrac) }
                         }
                     }
                 }
@@ -1375,11 +1381,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         }
     }
 
-    private fun updateHeaderControlsMounted(mounted: Boolean) {
+    private fun updateHeaderControlsMounted(
+        mounted: Boolean,
+        targetXFrac: Float? = null,
+        targetYFrac: Float? = null
+    ) {
         isHeaderControlsMounted = mounted
         val forcePill = isFloatingPillModeEnabled()
         if (mounted && !forcePill) {
-            pillController.setVisible(false)
+            pillController.setVisible(false, targetXFrac, targetYFrac)
         } else if (!terminalController.isVisible() &&
             (webView.visibility == View.VISIBLE || splashContainer.visibility == View.VISIBLE)
         ) {

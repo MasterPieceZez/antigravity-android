@@ -3,19 +3,25 @@ package com.termux.app
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.termux.R
 import kotlin.math.abs
 
 /**
  * Manages the draggable, edge-snapping, collapsible floating capsule control pill.
+ * Positions synchronously before draw (never flashing in a default corner and teleporting),
+ * and smoothly morphs into/out of the Hub header button when docking.
  */
 class FloatingPillController(
     private val context: Context,
@@ -30,13 +36,17 @@ class FloatingPillController(
         private const val KEY_PILL_X_FRAC = "pill_x_frac"
         private const val KEY_PILL_Y_FRAC = "pill_y_frac"
         private const val KEY_PILL_COLLAPSED = "pill_collapsed"
+        private const val DEFAULT_X_FRAC = 1f
+        private const val DEFAULT_Y_FRAC = 0.5f
         private const val ALPHA_EXPANDED_REST = 0.92f
         private const val ALPHA_COLLAPSED_REST = 0.72f
     }
 
     private var pillCollapsed = false
-    private var pillRestored = false
     private var dockedOnLeft = false
+    private var isPositioned = false
+    private var animGeneration = 0
+    private var pendingPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var statusDotView: View? = null
     private var dividerView: View? = null
 
@@ -109,7 +119,7 @@ class FloatingPillController(
 
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         pillCollapsed = prefs.getBoolean(KEY_PILL_COLLAPSED, false)
-        dockedOnLeft = prefs.getFloat(KEY_PILL_X_FRAC, 1f) < 0.5f
+        dockedOnLeft = prefs.getFloat(KEY_PILL_X_FRAC, DEFAULT_X_FRAC) < 0.5f
         applyCollapsedVisualState()
 
         rootView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -118,14 +128,7 @@ class FloatingPillController(
             val newW = right - left
             val newH = bottom - top
             if ((oldW != newW || oldH != newH || oldW == 0) && newW > 0 && newH > 0 && floatingPill.visibility == View.VISIBLE) {
-                floatingPill.post {
-                    val margin = edgeMarginPx()
-                    val maxY = (rootView.height - floatingPill.height - margin).coerceAtLeast(margin)
-                    val curYFrac = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-                        .getFloat(KEY_PILL_Y_FRAC, 0.5f)
-                    floatingPill.y = (curYFrac * rootView.height).coerceIn(margin, maxY)
-                    snapToEdge(savePos = false)
-                }
+                applySavedCoordinatesImmediately()
             }
         }
         floatingPill.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
@@ -139,32 +142,145 @@ class FloatingPillController(
         snapshot.applyToFloatingPill(floatingPill, pillControlsBtn, pillCollapseBtn)
     }
 
-    fun setVisible(visible: Boolean) {
-        floatingPill.visibility = if (visible) View.VISIBLE else View.GONE
+    fun setVisible(visible: Boolean, targetXFrac: Float? = null, targetYFrac: Float? = null) {
         if (visible) {
-            restorePositionIfNeeded()
+            showWithMorph()
+        } else {
+            hideWithMorph(targetXFrac, targetYFrac)
         }
     }
 
     fun restorePositionIfNeeded() {
-        if (pillRestored) return
-        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-        if (!prefs.contains(KEY_PILL_Y_FRAC)) return
-        floatingPill.post {
-            val w = rootView.width
-            val h = rootView.height
-            if (w <= 0 || h <= 0) return@post
-            pillRestored = true
-            val xFrac = prefs.getFloat(KEY_PILL_X_FRAC, 1f)
-            val yFrac = prefs.getFloat(KEY_PILL_Y_FRAC, 0.5f)
-            dockedOnLeft = xFrac < 0.5f
-            val margin = edgeMarginPx()
-            val targetX = if (dockedOnLeft) margin else (w - floatingPill.width - margin).coerceAtLeast(margin)
-            val targetY = (yFrac * h).coerceIn(margin, (h - floatingPill.height - margin).coerceAtLeast(margin))
-            floatingPill.x = targetX
-            floatingPill.y = targetY
-            applyCollapsedVisualState()
+        applySavedCoordinatesImmediately()
+    }
+
+    private fun clearPendingPreDraw() {
+        pendingPreDrawListener?.let { l ->
+            runCatching { floatingPill.viewTreeObserver.removeOnPreDrawListener(l) }
         }
+        pendingPreDrawListener = null
+    }
+
+    private fun restingAlpha(): Float =
+        if (pillCollapsed) ALPHA_COLLAPSED_REST else ALPHA_EXPANDED_REST
+
+    private fun computeSavedCoordinates(): Pair<Float, Float>? {
+        val w = rootView.width
+        val h = rootView.height
+        val pw = floatingPill.width
+        val ph = floatingPill.height
+        if (w <= 0 || h <= 0 || pw <= 0 || ph <= 0) return null
+
+        val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val xFrac = prefs.getFloat(KEY_PILL_X_FRAC, DEFAULT_X_FRAC)
+        val yFrac = prefs.getFloat(KEY_PILL_Y_FRAC, DEFAULT_Y_FRAC)
+        dockedOnLeft = xFrac < 0.5f
+        applyCollapsedVisualState()
+        val margin = edgeMarginPx()
+        val targetX = if (dockedOnLeft) margin else (w - pw - margin).coerceAtLeast(margin)
+        val targetY = (yFrac * h).coerceIn(margin, (h - ph - margin).coerceAtLeast(margin))
+        return targetX to targetY
+    }
+
+    private fun applySavedCoordinatesImmediately(): Boolean {
+        val coords = computeSavedCoordinates() ?: return false
+        floatingPill.x = coords.first
+        floatingPill.y = coords.second
+        isPositioned = true
+        return true
+    }
+
+    private fun showWithMorph() {
+        val gen = ++animGeneration
+        clearPendingPreDraw()
+        floatingPill.animate().cancel()
+
+        val wasGone = floatingPill.visibility != View.VISIBLE
+        if (wasGone) {
+            floatingPill.scaleX = 0.84f
+            floatingPill.scaleY = 0.84f
+            floatingPill.alpha = 0f
+            floatingPill.visibility = View.VISIBLE
+        }
+
+        if (applySavedCoordinatesImmediately()) {
+            animateInAtCurrentPosition(gen)
+            return
+        }
+
+        // Wait synchronously in OnPreDraw so Android never renders frame 1 at (0, 0) / default corner
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (animGeneration != gen || floatingPill.visibility != View.VISIBLE) {
+                    clearPendingPreDraw()
+                    return true
+                }
+                if (applySavedCoordinatesImmediately()) {
+                    clearPendingPreDraw()
+                    floatingPill.post {
+                        if (animGeneration == gen && floatingPill.visibility == View.VISIBLE) {
+                            animateInAtCurrentPosition(gen)
+                        }
+                    }
+                    return true
+                }
+                return false
+            }
+        }
+        pendingPreDrawListener = listener
+        floatingPill.viewTreeObserver.addOnPreDrawListener(listener)
+    }
+
+    private fun animateInAtCurrentPosition(gen: Int) {
+        if (animGeneration != gen) return
+        floatingPill.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(restingAlpha())
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .setDuration(220L)
+            .start()
+    }
+
+    private fun hideWithMorph(targetXFrac: Float?, targetYFrac: Float?) {
+        val gen = ++animGeneration
+        clearPendingPreDraw()
+        floatingPill.animate().cancel()
+
+        if (floatingPill.visibility != View.VISIBLE) {
+            floatingPill.visibility = View.GONE
+            return
+        }
+
+        val rw = rootView.width
+        val rh = rootView.height
+        val pw = floatingPill.width
+        val ph = floatingPill.height
+
+        val anim = floatingPill.animate()
+            .scaleX(0.28f)
+            .scaleY(0.28f)
+            .alpha(0f)
+            .setInterpolator(FastOutSlowInInterpolator())
+            .setDuration(260L)
+
+        if (targetXFrac != null && targetYFrac != null && rw > 0 && rh > 0 && pw > 0 && ph > 0) {
+            val destX = (targetXFrac.coerceIn(0f, 1f) * rw - pw / 2f)
+                .coerceIn(0f, (rw - pw).coerceAtLeast(0).toFloat())
+            val destY = (targetYFrac.coerceIn(0f, 1f) * rh - ph / 2f)
+                .coerceIn(0f, (rh - ph).coerceAtLeast(0).toFloat())
+            anim.x(destX).y(destY)
+        }
+
+        anim.withEndAction {
+            if (animGeneration == gen) {
+                floatingPill.visibility = View.GONE
+                floatingPill.scaleX = 1f
+                floatingPill.scaleY = 1f
+                floatingPill.alpha = restingAlpha()
+                applySavedCoordinatesImmediately()
+            }
+        }.start()
     }
 
     private fun edgeMarginPx(): Float {
@@ -173,8 +289,7 @@ class FloatingPillController(
     }
 
     private fun restoreRestingAlpha() {
-        val targetAlpha = if (pillCollapsed) ALPHA_COLLAPSED_REST else ALPHA_EXPANDED_REST
-        floatingPill.animate().alpha(targetAlpha).setDuration(180).start()
+        floatingPill.animate().alpha(restingAlpha()).setDuration(180).start()
     }
 
     private fun applyCollapsedVisualState() {
@@ -197,7 +312,9 @@ class FloatingPillController(
             !dockedOnLeft && pillCollapsed -> "‹"
             else -> "›"
         }
-        floatingPill.alpha = if (pillCollapsed) ALPHA_COLLAPSED_REST else ALPHA_EXPANDED_REST
+        if (isPositioned) {
+            floatingPill.alpha = restingAlpha()
+        }
     }
 
     private fun snapToEdge(savePos: Boolean = false) {
@@ -216,7 +333,7 @@ class FloatingPillController(
         }
         floatingPill.animate()
             .x(targetX)
-            .alpha(if (pillCollapsed) ALPHA_COLLAPSED_REST else ALPHA_EXPANDED_REST)
+            .alpha(restingAlpha())
             .setInterpolator(DecelerateInterpolator(1.3f))
             .setDuration(200)
             .start()
@@ -230,6 +347,7 @@ class FloatingPillController(
 
     private fun toggleCollapsed() {
         pillCollapsed = !pillCollapsed
+        TransitionManager.beginDelayedTransition(floatingPill, ChangeBounds().setDuration(200L))
         applyCollapsedVisualState()
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_PILL_COLLAPSED, pillCollapsed)

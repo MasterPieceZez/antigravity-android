@@ -528,7 +528,20 @@
         }
         if (lastHeaderMounted === mounted) return;
         lastHeaderMounted = mounted;
-        sendNative('header_controls_state', { mounted: mounted });
+        var payload = { mounted: mounted };
+        if (mounted) {
+            try {
+                var btn = document.getElementById('agy-header-controls-btn');
+                if (btn && btn.getBoundingClientRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                    var r = btn.getBoundingClientRect();
+                    if (r.width > 0 && r.height > 0) {
+                        payload.xFrac = Math.max(0, Math.min(1, (r.left + r.width / 2) / window.innerWidth));
+                        payload.yFrac = Math.max(0, Math.min(1, (r.top + r.height / 2) / window.innerHeight));
+                    }
+                }
+            } catch (_) {}
+        }
+        sendNative('header_controls_state', payload);
     }
     function findHeaderActionButton() {
         var directSelectors = [
