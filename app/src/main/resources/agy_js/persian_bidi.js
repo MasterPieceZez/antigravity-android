@@ -52,13 +52,18 @@
     }
 
     function translateDurationFa(dur) {
-        return String(dur || '')
+        var s = String(dur || '').trim()
+            .replace(/(\d+)\s*d(?![a-z])/gi, '$1 روز')
+            .replace(/(\d+)\s*h(?![a-z])/gi, '$1 ساعت')
+            .replace(/(\d+)\s*m(?![a-z])/gi, '$1 دقیقه')
+            .replace(/(\d+)\s*s(?![a-z])/gi, '$1 ثانیه')
             .replace(/\b(\d+)\s*days?\b/gi, '$1 روز')
             .replace(/\b(\d+)\s*hours?\b/gi, '$1 ساعت')
             .replace(/\b(\d+)\s*minutes?\b/gi, '$1 دقیقه')
             .replace(/\b(\d+)\s*seconds?\b/gi, '$1 ثانیه')
             .replace(/\band\b/gi, 'و')
             .replace(/,\s*/g, '، ');
+        return s.replace(/(روز|ساعت|دقیقه|ثانیه)\s+(?=\d+\s*(?:روز|ساعت|دقیقه|ثانیه))/g, '$1 و ');
     }
 
     function lookupPersian(norm) {
@@ -117,7 +122,22 @@
             return 'طرح شما: ' + m[1].replace(/\bTrial\b/gi, 'آزمایشی');
         }
         if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+left$/i))) {
-            return m[1] + '% باقی‌مانده';
+            return '\u2066' + m[1] + '%\u2069 باقی‌مانده';
+        }
+        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+remaining$/i))) {
+            return '\u2066' + m[1] + '%\u2069 باقی‌مانده';
+        }
+        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+used$/i))) {
+            return '\u2066' + m[1] + '%\u2069 مصرف‌شده';
+        }
+        if ((m = norm.match(/^Resets?\s+in\s+(.+?)\.?$/i))) {
+            return 'بازنشانی در ' + translateDurationFa(m[1]);
+        }
+        if ((m = norm.match(/^Refreshes?\s+in\s+(.+?)\.?$/i))) {
+            return 'بازنشانی در ' + translateDurationFa(m[1]);
+        }
+        if ((m = norm.match(/^Expires?\s+in\s+(.+?)\.?$/i))) {
+            return 'انقضا در ' + translateDurationFa(m[1]);
         }
         if ((m = norm.match(/^(\d+)\s*h\s+limit$/i))) {
             return 'سقف ' + m[1] + ' ساعته';
@@ -426,6 +446,14 @@
 
     function lookupInlineSplitFa(raw, parent) {
         var full = (parent && parent.textContent) ? parent.textContent.replace(/\s+/g, ' ').trim() : '';
+        var grandParent = parent && parent.parentElement;
+        var grandFull = (grandParent && grandParent.textContent) ? grandParent.textContent.replace(/\s+/g, ' ').trim() : '';
+        var greatGrand = grandParent && grandParent.parentElement;
+        var greatFull = (greatGrand && greatGrand.textContent) ? greatGrand.textContent.replace(/\s+/g, ' ').trim() : '';
+        var scopeText = (grandFull && grandFull.length <= 140) ? grandFull : full;
+        if (greatFull && greatFull.length <= 140 && /\d+(?:\.\d+)?%\s*left\b|^(?:Resets?|Refreshes?|بازنشانی)\s+(?:in|در)/i.test(greatFull)) {
+            scopeText = greatFull;
+        }
         if (raw === "Yes, and always allow '") {
             if (/'\s+in this conversation$/i.test(full)) {
                 return 'بله، و در این گفت‌وگو همیشه به «';
@@ -465,7 +493,19 @@
         if (/^Your plan:\s*$/i.test(raw)) {
             return 'طرح شما: ';
         }
-        if (/^\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?%\s*left$/i.test(full)) {
+        if (/^\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?%\s*left\b/i.test(scopeText)) {
+            return ' باقی‌مانده';
+        }
+        if (/^\s*%\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?\s*%\s*left\b/i.test(scopeText)) {
+            return '% باقی‌مانده';
+        }
+        if (/^Resets?\s+in\s*:?\s*$/i.test(raw)) {
+            return 'بازنشانی در ';
+        }
+        if (/^\s*\d+\s*[dhms](?:\s+\d+\s*[dhms])*\s*$/i.test(raw) && /^(?:Resets?|Refreshes?|بازنشانی)\s+(?:in|در)/i.test(scopeText)) {
+            return translateDurationFa(raw);
+        }
+        if (/^\s*left\s*$/i.test(full) && parent && parent.previousElementSibling && /\d+(?:\.\d+)?%/.test(parent.previousElementSibling.textContent || '')) {
             return ' باقی‌مانده';
         }
         return null;

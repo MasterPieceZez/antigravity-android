@@ -465,4 +465,17 @@ class AntigravityV130RobolectricTest {
         assertEquals(android.graphics.Color.parseColor("#14171D"), palette.surfaceBg)
         assertEquals(android.graphics.Color.parseColor("#3B82F6"), palette.accentColor)
     }
+
+    @Test
+    fun persianBidiJs_supportsQuotaResetsAndCompactDurationsAndSyncChromeFlush() {
+        val js = AntigravityJsBridge.buildPersianBidiJs(
+            enableBidi = true,
+            enablePersianUi = true,
+            inlineFaJson = "{}"
+        )
+        assertTrue(js.contains("Resets?\\s+in"))
+        assertTrue(js.contains("بازنشانی در "))
+        assertTrue(js.contains("باقی‌مانده"))
+        assertTrue(js.contains("syncChromeMutations"))
+    }
 }
