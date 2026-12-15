@@ -6,6 +6,7 @@ import android.os.StatFs
 import android.system.Os
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,8 +18,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.text.SimpleDateFormat
+import java.util.Collections
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -210,12 +213,85 @@ object BackupRestoreEngine {
     }
 
     private val operationInProgress = AtomicBoolean(false)
+    private val inAtomicSwap = AtomicBoolean(false)
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _progressFlow = MutableStateFlow<Pair<Int, String>?>(null)
     val progressFlow: StateFlow<Pair<Int, String>?> = _progressFlow.asStateFlow()
+    private val _cancellableFlow = MutableStateFlow(false)
+    val cancellableFlow: StateFlow<Boolean> = _cancellableFlow.asStateFlow()
+    @Volatile
+    private var activeOperationJob: Job? = null
+    private val activeProcesses: MutableSet<Process> = Collections.synchronizedSet(HashSet())
 
     @JvmStatic
     fun isBusy(): Boolean = operationInProgress.get()
+
+    @JvmStatic
+    fun isInAtomicSwap(): Boolean = inAtomicSwap.get()
+
+    @JvmStatic
+    fun cancelActiveOperation(): Boolean {
+        if (!operationInProgress.get() || inAtomicSwap.get()) return false
+        _cancellableFlow.value = false
+        activeOperationJob?.cancel()
+        val snapshot = synchronized(activeProcesses) { activeProcesses.toList() }
+        for (proc in snapshot) {
+            runCatching { proc.stopIfRunning() }
+        }
+        return true
+    }
+
+    private fun trackProcess(proc: Process?): Process? {
+        if (proc != null) activeProcesses.add(proc)
+        return proc
+    }
+
+    private fun untrackProcess(proc: Process?) {
+        if (proc != null) activeProcesses.remove(proc)
+    }
+
+    /**
+     * Recovers from an interrupted restore on startup by rolling back or cleaning up
+     * leftover `*.restore-bak` and `restore-staging` directories.
+     */
+    @JvmStatic
+    fun recoverInterruptedRestoreIfNeeded(filesRoot: File = File(AntigravityEngine.FILES_DIR)): Boolean {
+        val stagingDir = File(filesRoot, "restore-staging")
+        val stagingHasItems = stagingDir.isDirectory && (stagingDir.listFiles()?.isNotEmpty() == true)
+        var recovered = false
+
+        fun recoverDir(dir: File) {
+            val entries = dir.listFiles() ?: return
+            for (entry in entries) {
+                if (!entry.name.endsWith(".restore-bak")) continue
+                val origName = entry.name.removeSuffix(".restore-bak")
+                if (origName.isEmpty()) continue
+                val target = File(dir, origName)
+                if (!pathExistsNoFollow(target)) {
+                    entry.renameTo(target)
+                } else if (stagingHasItems) {
+                    deleteRecursivelySafe(target)
+                    entry.renameTo(target)
+                } else {
+                    deleteRecursivelySafe(entry)
+                }
+                recovered = true
+            }
+        }
+
+        if (filesRoot.isDirectory) {
+            recoverDir(filesRoot)
+            val homeDir = File(filesRoot, "home")
+            if (homeDir.isDirectory) {
+                recoverDir(homeDir)
+            }
+        }
+        if (pathExistsNoFollow(stagingDir)) {
+            deleteRecursivelySafe(stagingDir)
+            recovered = true
+        }
+        return recovered
+    }
 
     fun resolveZstdBinary(context: Context): File {
         val nativeLib = File(context.applicationInfo.nativeLibraryDir, "libzstd_cli.so")
@@ -267,24 +343,32 @@ object BackupRestoreEngine {
     private suspend fun <T> runOperation(
         onProgress: (Int, String) -> Unit,
         operation: suspend ((Int, String) -> Unit) -> Result<T>
-    ): Result<T> = appScope.async {
-        if (!operationInProgress.compareAndSet(false, true)) {
-            return@async Result.failure<T>(IllegalStateException("Another backup or restore is already running"))
-        }
-        try {
-            operation { pct, msg ->
-                _progressFlow.value = pct to msg
-                onProgress(pct, msg)
+    ): Result<T> {
+        val job = appScope.async {
+            if (!operationInProgress.compareAndSet(false, true)) {
+                return@async Result.failure<T>(IllegalStateException("Another backup or restore is already running"))
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            _progressFlow.value = null
-            operationInProgress.set(false)
+            activeOperationJob = coroutineContext[Job]
+            _cancellableFlow.value = true
+            try {
+                operation { pct, msg ->
+                    _progressFlow.value = pct to msg
+                    onProgress(pct, msg)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                _cancellableFlow.value = false
+                _progressFlow.value = null
+                activeOperationJob = null
+                activeProcesses.clear()
+                operationInProgress.set(false)
+            }
         }
-    }.await()
+        return job.await()
+    }
 
     suspend fun restoreBackup(
         context: Context,
@@ -321,9 +405,11 @@ object BackupRestoreEngine {
             }
 
             onProgress(4, String.format(Locale.US, "Verifying & inspecting archive (%.1f MB)...", totalMb))
+            currentCoroutineContext().ensureActive()
             val checkResult = validateArchiveAndHash(context, archiveFile)
             val expectedSha = checkResult.getOrElse { return Result.failure(it) }
 
+            currentCoroutineContext().ensureActive()
             onProgress(8, "Stopping background processes...")
             AntigravityEngine.stopBackgroundProcessesSuspend()
 
@@ -345,17 +431,17 @@ object BackupRestoreEngine {
             var patchProc: Process? = null
             var tarProc: Process? = null
             try {
-                val zp = ProcessBuilder(zstd.absolutePath, "-dc").apply {
+                val zp = trackProcess(ProcessBuilder(zstd.absolutePath, "-dc").apply {
                     environment().putAll(env)
-                }.start()
+                }.start())!!
                 zstdProc = zp
 
-                val pp = ProcessBuilder(patchBin.absolutePath, "--tar").apply {
+                val pp = trackProcess(ProcessBuilder(patchBin.absolutePath, "--tar").apply {
                     environment().putAll(env)
-                }.start()
+                }.start())!!
                 patchProc = pp
 
-                val tp = ProcessBuilder(
+                val tp = trackProcess(ProcessBuilder(
                     tar.absolutePath,
                     "-xf", "-",
                     "-C", stagingDir.absolutePath,
@@ -363,7 +449,7 @@ object BackupRestoreEngine {
                 ).apply {
                     environment().putAll(env)
                     redirectErrorStream(true)
-                }.start()
+                }.start())!!
                 tarProc = tp
 
                 val pipe1Thread = Thread {
@@ -492,12 +578,17 @@ object BackupRestoreEngine {
                     )
                 }
 
+                currentCoroutineContext().ensureActive()
                 onProgress(92, "Swapping staged environment...")
+                _cancellableFlow.value = false
                 val swapRes = swapStagedDirs(filesRoot, stagingDir)
                 if (swapRes.isFailure) {
                     return swapRes
                 }
             } finally {
+                untrackProcess(zstdProc)
+                untrackProcess(patchProc)
+                untrackProcess(tarProc)
                 zstdProc?.stopIfRunning()
                 patchProc?.stopIfRunning()
                 tarProc?.stopIfRunning()
@@ -680,6 +771,8 @@ object BackupRestoreEngine {
     }
 
     internal fun swapStagedDirs(filesRoot: File, stagingDir: File): Result<Unit> {
+        inAtomicSwap.set(true)
+        _cancellableFlow.value = false
         val swapped = mutableListOf<Pair<File, File>>()
         val created = mutableListOf<File>()
         try {
@@ -763,6 +856,8 @@ object BackupRestoreEngine {
                 }
             }
             return Result.failure(e)
+        } finally {
+            inAtomicSwap.set(false)
         }
     }
 
@@ -793,10 +888,30 @@ object BackupRestoreEngine {
         }
     }
 
+    suspend fun createBackupToOutputStream(
+        context: Context,
+        mode: BackupMode,
+        displayName: String,
+        outputStreamProvider: () -> OutputStream?,
+        onProgress: (percent: Int, status: String) -> Unit
+    ): Result<BackupResult> {
+        val appCtx = context.applicationContext
+        return runOperation(onProgress) { report ->
+            createBackupInternal(appCtx, mode, report, displayName, outputStreamProvider)
+        }
+    }
+
+    fun suggestedBackupFileName(mode: BackupMode): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        return "antigravity-${mode.slug}-$stamp.tar.zst"
+    }
+
     private suspend fun createBackupInternal(
         context: Context,
         mode: BackupMode,
-        onProgress: (percent: Int, status: String) -> Unit
+        onProgress: (percent: Int, status: String) -> Unit,
+        customDisplayName: String? = null,
+        customOutputStreamProvider: (() -> OutputStream?)? = null
     ): Result<BackupResult> {
         val filesRoot = File(AntigravityEngine.FILES_DIR)
         val candidates = when (mode) {
@@ -814,9 +929,9 @@ object BackupRestoreEngine {
         val estimatedRawBytes = estimateBackupSourceBytes(filesRoot, targets, mode)
         val requiredBackupBytes = estimateRequiredBackupBytes(estimatedRawBytes)
 
-        val canDirectDownloads = AntigravityFileHelper.hasPublicDownloadsWriteAccess(context)
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-        val baseFileName = "antigravity-${mode.slug}-$stamp.tar.zst"
+        val useCustomOut = customOutputStreamProvider != null
+        val canDirectDownloads = !useCustomOut && AntigravityFileHelper.hasPublicDownloadsWriteAccess(context)
+        val baseFileName = customDisplayName?.takeIf { it.isNotBlank() } ?: suggestedBackupFileName(mode)
         val outFile = if (canDirectDownloads) {
             val downloads = getDownloadsDir()
             if (!downloads.exists()) downloads.mkdirs()
@@ -840,7 +955,7 @@ object BackupRestoreEngine {
                     IllegalStateException(String.format(Locale.US, "Not enough free internal storage in cache (%.0f MB free, need >= %.0f MB)", availMb, reqMb))
                 )
             }
-            File(context.cacheDir, baseFileName)
+            File(context.cacheDir, "export_${System.currentTimeMillis()}_$baseFileName")
         }
         var tarProc: Process? = null
         var zstdProc: Process? = null
@@ -877,19 +992,19 @@ object BackupRestoreEngine {
             }
             tarCmd.addAll(targets)
 
-            val tp = ProcessBuilder(tarCmd).apply {
+            val tp = trackProcess(ProcessBuilder(tarCmd).apply {
                 environment().putAll(env)
-            }.start()
+            }.start())!!
             tarProc = tp
 
-            val zp = ProcessBuilder(
+            val zp = trackProcess(ProcessBuilder(
                 zstd.absolutePath,
                 "-6", "-T2", "-f",
                 "-o", outFile.absolutePath
             ).apply {
                 environment().putAll(env)
                 redirectErrorStream(true)
-            }.start()
+            }.start())!!
             zstdProc = zp
 
             val tarErr = StringBuilder()
@@ -958,7 +1073,28 @@ object BackupRestoreEngine {
 
             val finalBytes = outFile.length()
             val finalMb = finalBytes / (1024.0 * 1024.0)
-            val displayLoc = if (canDirectDownloads) {
+            val displayLoc = if (customOutputStreamProvider != null) {
+                onProgress(95, "Saving backup to selected location...")
+                try {
+                    val dstStream = customOutputStreamProvider.invoke()
+                        ?: throw IllegalStateException("Unable to open destination document")
+                    dstStream.use { dst ->
+                        FileInputStream(outFile).use { src ->
+                            val buf = ByteArray(128 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val n = src.read(buf)
+                                if (n <= 0) break
+                                dst.write(buf, 0, n)
+                            }
+                            dst.flush()
+                        }
+                    }
+                } finally {
+                    runCatching { outFile.delete() }
+                }
+                baseFileName
+            } else if (canDirectDownloads) {
                 outFile.name
             } else {
                 val saved = AntigravityFileHelper.saveToDownloadsWithFallback(
@@ -981,6 +1117,8 @@ object BackupRestoreEngine {
             runCatching { outFile.delete() }
             Result.failure(e)
         } finally {
+            untrackProcess(tarProc)
+            untrackProcess(zstdProc)
             tarProc?.stopIfRunning()
             zstdProc?.stopIfRunning()
         }

@@ -509,6 +509,26 @@ class AntigravityAccountManager(
             return digest.take(12).joinToString("") { "%02x".format(it) }
         }
 
+        /**
+         * Formats remaining cooldown duration as human-readable text (e.g. "18m left", "1h 12m left"),
+         * or empty string when cooldown has expired.
+         */
+        fun formatCooldownRemaining(
+            cooldownUntilMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): String {
+            val remainingMs = cooldownUntilMs - nowMs
+            if (remainingMs <= 0L) return ""
+            val totalMinutes = ((remainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+            val hours = totalMinutes / 60
+            val minutes = totalMinutes % 60
+            return when {
+                hours > 0 && minutes > 0 -> "${hours}h ${minutes}m left"
+                hours > 0 -> "${hours}h left"
+                else -> "${minutes}m left"
+            }
+        }
+
         fun isQuotaExhaustedSignal(text: String?): Boolean {
             if (text.isNullOrBlank()) return false
             val lower = text.lowercase()

@@ -655,6 +655,16 @@ object AntigravityEngine {
         }.getOrDefault(false)
     }
 
+    fun formatReleaseNotes(body: String?, maxChars: Int = 1200): String {
+        val cleaned = body.orEmpty()
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+        if (cleaned.length <= maxChars) return cleaned
+        return cleaned.take(maxChars.coerceAtLeast(1)).trimEnd() + "…"
+    }
+
     private fun parseReleaseJson(json: JSONObject): UpdateReleaseInfo {
         val tag = json.optString("tag_name", "").trim()
         val htmlUrl = json.optString("html_url", "https://github.com/MasterPieceZez/antigravity-android/releases")
@@ -968,6 +978,7 @@ object AntigravityEngine {
             }
         } finally {
             hubTransitionCount.decrementAndGet()
+            AntigravityBackgroundController.wakeMonitor()
         }
     }
 
@@ -1127,6 +1138,7 @@ object AntigravityEngine {
             }
         } finally {
             hubTransitionCount.decrementAndGet()
+            AntigravityBackgroundController.wakeMonitor()
         }
     }
 
@@ -1671,5 +1683,6 @@ EOF
             Thread.sleep(100)
         }
         cachedHubListening = false
+        AntigravityBackgroundController.wakeMonitor()
     }
 }

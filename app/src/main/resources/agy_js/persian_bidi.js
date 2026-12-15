@@ -13,8 +13,10 @@
         faDictLoading: false,
         observerInstalled: false,
         observer: null,
-        applying: false
+        applying: false,
+        hasTranslated: false
     });
+    var ASCII_ONLY_RE = /^[\x00-\x7F]*$/;
 
     if (inlineDict && typeof inlineDict === 'object') {
         st.faDict = inlineDict;
@@ -288,6 +290,7 @@
 
     function applyBidiEl(cfg, el) {
         if (!el || el.nodeType !== 1) return;
+        if (el.getAttribute('data-agy-bidi') === '1' && el.getAttribute('dir') === 'auto') return;
         if (el.closest && el.closest(CODE_LOCK_SEL)) return;
         if (!st.origDir.has(el)) {
             st.origDir.set(el, el.hasAttribute('dir') ? el.getAttribute('dir') : null);
@@ -470,52 +473,11 @@
 
     function translateSingleTextNode(node, translate) {
         if (!node || node.nodeType !== 3) return;
-        var parent = node.parentElement;
-        if (!parent) return;
-        if (translate) {
-            var tag = parent.tagName;
-            if (tag === 'TEXTAREA' || tag === 'INPUT' || isExcludedChrome(parent)) return;
-            if (parent.closest && parent.closest('[contenteditable="true"]')) return;
-            var raw = node.nodeValue;
-            if (!raw) return;
-            var splitFa = lookupInlineSplitFa(raw, parent);
-            if (splitFa) {
-                var sRec = st.origText.get(node);
-                if (!sRec || raw !== sRec.translated) {
-                    st.origText.set(node, { orig: raw, translated: splitFa });
-                }
-                if (node.nodeValue !== splitFa) {
-                    node.nodeValue = splitFa;
-                }
-                var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
-                if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
-                    markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
-                }
-                return;
+        if (!translate) {
+            var rawOff = node.nodeValue;
+            if (!rawOff || ASCII_ONLY_RE.test(rawOff)) {
+                if (!st.origText.has(node)) return;
             }
-            var norm = raw.replace(/\s+/g, ' ').trim();
-            if (!norm) return;
-            if (LTR_VALUE_RE.test(norm)) {
-                markChromeDir(parent, 'ltr', 'data-agy-kbd');
-                return;
-            }
-            var fa = lookupPersian(norm);
-            if (!fa) return;
-            var lead = raw.match(/^\s*/)[0];
-            var trail = raw.match(/\s*$/)[0];
-            var nextVal = lead + fa + trail;
-            var rec = st.origText.get(node);
-            if (!rec || raw !== rec.translated) {
-                st.origText.set(node, { orig: raw, translated: nextVal });
-            }
-            if (node.nodeValue !== nextVal) {
-                node.nodeValue = nextVal;
-            }
-            var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
-            if (!rtlHost.closest('[data-agy-kbd="1"]')) {
-                markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
-            }
-        } else {
             var saved = st.origText.get(node);
             if (saved) {
                 if (node.nodeValue === saved.translated) {
@@ -523,6 +485,53 @@
                 }
                 st.origText.delete(node);
             }
+            return;
+        }
+        var parent = node.parentElement;
+        if (!parent) return;
+        var tag = parent.tagName;
+        if (tag === 'TEXTAREA' || tag === 'INPUT' || isExcludedChrome(parent)) return;
+        if (parent.closest && parent.closest('[contenteditable="true"]')) return;
+        var raw = node.nodeValue;
+        if (!raw) return;
+        var splitFa = lookupInlineSplitFa(raw, parent);
+        if (splitFa) {
+            st.hasTranslated = true;
+            var sRec = st.origText.get(node);
+            if (!sRec || raw !== sRec.translated) {
+                st.origText.set(node, { orig: raw, translated: splitFa });
+            }
+            if (node.nodeValue !== splitFa) {
+                node.nodeValue = splitFa;
+            }
+            var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+            if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
+                markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
+            }
+            return;
+        }
+        var norm = raw.replace(/\s+/g, ' ').trim();
+        if (!norm) return;
+        if (LTR_VALUE_RE.test(norm)) {
+            markChromeDir(parent, 'ltr', 'data-agy-kbd');
+            return;
+        }
+        var fa = lookupPersian(norm);
+        if (!fa) return;
+        st.hasTranslated = true;
+        var lead = raw.match(/^\s*/)[0];
+        var trail = raw.match(/\s*$/)[0];
+        var nextVal = lead + fa + trail;
+        var rec = st.origText.get(node);
+        if (!rec || raw !== rec.translated) {
+            st.origText.set(node, { orig: raw, translated: nextVal });
+        }
+        if (node.nodeValue !== nextVal) {
+            node.nodeValue = nextVal;
+        }
+        var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+        if (!rtlHost.closest('[data-agy-kbd="1"]')) {
+            markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
         }
     }
 
@@ -595,14 +604,16 @@
             if (document.body) {
                 applyBidi(cfg, document.body);
                 if (cfg.enablePersianUi) {
+                    st.hasTranslated = true;
                     applyPanelRtl(document.body);
-                }
-                translateTextNodes(document.body, !!cfg.enablePersianUi);
-                translateAttributes(document.body, !!cfg.enablePersianUi);
-                if (cfg.enablePersianUi) {
+                    translateTextNodes(document.body, true);
+                    translateAttributes(document.body, true);
                     lockLtrValues(document.body);
-                } else {
+                } else if (st.hasTranslated) {
+                    translateTextNodes(document.body, false);
+                    translateAttributes(document.body, false);
                     restoreChromeDirs(document.body);
+                    st.hasTranslated = false;
                 }
             }
         } catch (e) {} finally {
@@ -707,9 +718,9 @@
     }
 
     var pendingMutations = [];
-    var flushScheduled = false;
+    var flushTimer = 0;
     function flushPendingMutations() {
-        flushScheduled = false;
+        flushTimer = 0;
         if (!pendingMutations.length) return;
         var batch = pendingMutations;
         pendingMutations = [];
@@ -717,16 +728,38 @@
     }
     function queueMutations(mutations) {
         if (!mutations || !mutations.length) return;
+        var cfg = window.__agyBidiCfg || { enableBidi: false, enablePersianUi: false };
+        if (!cfg.enableBidi && !cfg.enablePersianUi) return;
         for (var i = 0; i < mutations.length; i++) {
-            pendingMutations.push(mutations[i]);
+            var m = mutations[i];
+            if (!cfg.enablePersianUi) {
+                if (m.type !== 'childList' || !m.addedNodes || m.addedNodes.length === 0) continue;
+                var hasElem = false;
+                for (var j = 0; j < m.addedNodes.length; j++) {
+                    var n = m.addedNodes[j];
+                    if (n.nodeType === 1) {
+                        hasElem = true;
+                        break;
+                    }
+                    if (n.nodeType === 3 && n.nodeValue && !ASCII_ONLY_RE.test(n.nodeValue)) {
+                        hasElem = true;
+                        break;
+                    }
+                }
+                if (!hasElem) continue;
+            }
+            pendingMutations.push(m);
         }
-        if (flushScheduled) return;
-        flushScheduled = true;
-        if (typeof window.requestAnimationFrame === 'function' && !document.hidden) {
-            window.requestAnimationFrame(flushPendingMutations);
-        } else {
-            setTimeout(flushPendingMutations, 32);
-        }
+        if (!pendingMutations.length || flushTimer) return;
+        // Throttle mutation flushes (~110ms) during rapid AI streaming instead of every 16ms rAF
+        flushTimer = setTimeout(function() {
+            flushTimer = 0;
+            if (!document.hidden && typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(flushPendingMutations);
+            } else {
+                flushPendingMutations();
+            }
+        }, 110);
     }
 
     function ensureObserver() {

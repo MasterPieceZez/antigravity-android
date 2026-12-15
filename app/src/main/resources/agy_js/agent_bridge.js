@@ -2,6 +2,97 @@
     if (window.__agyNotifBridgeInstalled) return;
     window.__agyNotifBridgeInstalled = true;
 
+    // Cache blob: URL MIME types & <a download> filenames before WebView DownloadListener fires
+    var __agyBlobMeta = Object.create(null);
+    var __agyBlobMetaCount = 0;
+    function __agyPruneBlobMeta() {
+        if (__agyBlobMetaCount < 64) return;
+        var cutoff = Date.now() - 300000;
+        var keys = Object.keys(__agyBlobMeta);
+        for (var i = 0; i < keys.length; i++) {
+            if ((__agyBlobMeta[keys[i]].createdAt || 0) < cutoff) {
+                delete __agyBlobMeta[keys[i]];
+                __agyBlobMetaCount--;
+            }
+        }
+    }
+    function __agyRecordBlobClick(anchor) {
+        if (!anchor || !anchor.getAttribute) return;
+        var href = anchor.href || anchor.getAttribute('href') || '';
+        if (typeof href !== 'string' || href.indexOf('blob:') !== 0) return;
+        if (!__agyBlobMeta[href]) __agyBlobMetaCount++;
+        var entry = __agyBlobMeta[href] || (__agyBlobMeta[href] = { createdAt: Date.now() });
+        entry.clickedAt = Date.now();
+        var dl = anchor.getAttribute('download');
+        if (dl && String(dl).trim()) {
+            entry.filename = String(dl).trim();
+        }
+    }
+    window.__agyGetBlobMeta = function(url) {
+        return (url && __agyBlobMeta[url]) ? __agyBlobMeta[url] : null;
+    };
+    try {
+        if (window.URL && typeof URL.createObjectURL === 'function' && !URL.__agyWrappedCreate) {
+            URL.__agyWrappedCreate = true;
+            var origCreateObjectURL = URL.createObjectURL.bind(URL);
+            URL.createObjectURL = function(obj) {
+                var url = origCreateObjectURL(obj);
+                try {
+                    if (typeof url === 'string' && url.indexOf('blob:') === 0) {
+                        __agyPruneBlobMeta();
+                        if (!__agyBlobMeta[url]) __agyBlobMetaCount++;
+                        __agyBlobMeta[url] = {
+                            mimeType: (obj && typeof obj.type === 'string') ? obj.type : '',
+                            createdAt: Date.now()
+                        };
+                    }
+                } catch (e) {}
+                return url;
+            };
+        }
+        if (window.URL && typeof URL.revokeObjectURL === 'function' && !URL.__agyWrappedRevoke) {
+            URL.__agyWrappedRevoke = true;
+            var origRevokeObjectURL = URL.revokeObjectURL.bind(URL);
+            URL.revokeObjectURL = function(url) {
+                try {
+                    var meta = (typeof url === 'string') ? __agyBlobMeta[url] : null;
+                    if (meta && meta.clickedAt && (Date.now() - meta.clickedAt) < 10000) {
+                        setTimeout(function() {
+                            try { origRevokeObjectURL(url); } catch (e) {}
+                            try {
+                                if (__agyBlobMeta[url]) {
+                                    delete __agyBlobMeta[url];
+                                    __agyBlobMetaCount = Math.max(0, __agyBlobMetaCount - 1);
+                                }
+                            } catch (e) {}
+                        }, 10000);
+                        return;
+                    }
+                    if (typeof url === 'string' && __agyBlobMeta[url]) {
+                        delete __agyBlobMeta[url];
+                        __agyBlobMetaCount = Math.max(0, __agyBlobMetaCount - 1);
+                    }
+                } catch (e) {}
+                return origRevokeObjectURL(url);
+            };
+        }
+        if (window.HTMLAnchorElement && HTMLAnchorElement.prototype && !HTMLAnchorElement.prototype.__agyClickWrapped) {
+            HTMLAnchorElement.prototype.__agyClickWrapped = true;
+            var origAnchorClick = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function() {
+                try { __agyRecordBlobClick(this); } catch (e) {}
+                return origAnchorClick.apply(this, arguments);
+            };
+        }
+        document.addEventListener('click', function(ev) {
+            try {
+                var target = ev && ev.target;
+                var anchor = target && target.closest ? target.closest('a[download], a[href^="blob:"]') : null;
+                if (anchor) __agyRecordBlobClick(anchor);
+            } catch (e) {}
+        }, true);
+    } catch (e) {}
+
     function sendNative(action, payload) {
         try {
             if (window.AntigravityBridge && typeof window.AntigravityBridge.postMessage === 'function') {
@@ -24,6 +115,8 @@
                 window.AntigravityAndroid.openControls();
             } else if (action === 'header_controls_state' && typeof window.AntigravityAndroid.onHeaderControlsState === 'function') {
                 window.AntigravityAndroid.onHeaderControlsState(Boolean(payload.mounted));
+            } else if (action === 'download_error' && typeof window.AntigravityAndroid.notifyDownloadError === 'function') {
+                window.AntigravityAndroid.notifyDownloadError(String(payload.message || 'Download failed'));
             }
         } catch (e) {}
     }
@@ -107,14 +200,37 @@
         } catch (e) {}
     };
 
+    var cachedStopBtn = null;
+    function matchesStopButton(b) {
+        if (!b) return false;
+        var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.textContent || '')).trim().toLowerCase();
+        return label === 'stop' || label === 'توقف' ||
+            label.indexOf('stop generating') !== -1 ||
+            label.indexOf('stop agent') !== -1 ||
+            label.indexOf('stop response') !== -1;
+    }
     function isAgentBusy() {
         if (document.querySelector('[aria-busy="true"]')) return true;
-        var btns = document.querySelectorAll('button, [role="button"]');
+        if (cachedStopBtn && cachedStopBtn.isConnected !== false && cachedStopBtn.offsetParent !== null && matchesStopButton(cachedStopBtn)) {
+            return true;
+        }
+        cachedStopBtn = null;
+        var directStop = document.querySelectorAll(
+            'button[aria-label*="Stop" i], button[aria-label*="توقف"], button[title*="Stop" i], [role="button"][aria-label*="Stop" i], [role="button"][aria-label*="توقف"]'
+        );
+        for (var d = 0; d < directStop.length; d++) {
+            var db = directStop[d];
+            if (matchesStopButton(db) && db.offsetParent !== null) {
+                cachedStopBtn = db;
+                return true;
+            }
+        }
+        var btns = document.querySelectorAll('form button, footer button, [class*="composer"] button, [class*="composer"] [role="button"]');
         for (var i = 0; i < btns.length; i++) {
             var b = btns[i];
-            var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.textContent || '')).trim().toLowerCase();
-            if (label === 'stop' || label === 'توقف' || label.indexOf('stop generating') !== -1 || label.indexOf('stop agent') !== -1 || label.indexOf('stop response') !== -1) {
-                if (b.offsetParent !== null) return true;
+            if (matchesStopButton(b) && b.offsetParent !== null) {
+                cachedStopBtn = b;
+                return true;
             }
         }
         return false;
@@ -160,10 +276,11 @@
         if (document.hidden && busySince === 0) return;
         if (!checkScheduled) {
             checkScheduled = true;
+            var delayMs = busySince > 0 ? 1000 : 600;
             if (typeof window.requestIdleCallback === 'function') {
-                window.requestIdleCallback(checkState, { timeout: 600 });
+                window.requestIdleCallback(checkState, { timeout: delayMs });
             } else {
-                setTimeout(checkState, 600);
+                setTimeout(checkState, delayMs);
             }
         }
     }
@@ -444,6 +561,15 @@
                 reportHeaderMounted(false);
                 return;
             }
+            var fa = isFaUi();
+            var aria = fa ? 'مرکز کنترل' : 'Control Center';
+            var title = fa ? 'مرکز کنترل آنتی‌گرویتی' : 'Antigravity Control Center';
+            if (existing && existing.isConnected !== false && existing.offsetParent !== null) {
+                if (existing.getAttribute('aria-label') !== aria) existing.setAttribute('aria-label', aria);
+                if (existing.getAttribute('title') !== title) existing.setAttribute('title', title);
+                reportHeaderMounted(true);
+                return;
+            }
             var refBtn = findHeaderActionButton();
             if (!refBtn || !refBtn.parentNode) {
                 if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -451,9 +577,6 @@
                 return;
             }
             var container = refBtn.parentNode;
-            var fa = isFaUi();
-            var aria = fa ? 'مرکز کنترل' : 'Control Center';
-            var title = fa ? 'مرکز کنترل آنتی‌گرویتی' : 'Antigravity Control Center';
             if (!existing) {
                 var btn = document.createElement('button');
                 btn.id = 'agy-header-controls-btn';
@@ -881,19 +1004,25 @@
             }
 
             // 2. Mobile "+" ("Add Context" / "افزودن زمینه") bottom sheet or popover menu
+            // Restricted strictly to newly added / open dialog/menu/popover containers (never full-DOM scan).
             var sheets = [];
-            var candidates = document.querySelectorAll('div, span, p, h1, h2, h3, [role="heading"]');
-            for (var h = 0; h < candidates.length; h++) {
-                var hdr = candidates[h];
-                if (!hdr || hdr.offsetParent === null || hdr.childElementCount > 1) continue;
-                var hTxt = (hdr.textContent || '').replace(/\s+/g, ' ').trim();
-                if (hTxt === 'Add Context' || hTxt === 'Add context' || hTxt === 'افزودن زمینه') {
-                    var container = hdr.parentElement;
-                    for (var up = 0; up < 3 && container; up++) {
-                        if (container.querySelectorAll('svg').length >= 3) break;
-                        container = container.parentElement;
+            var overlays = document.querySelectorAll('[role="dialog"], [role="menu"], [data-state="open"], [data-radix-popper-content-wrapper]');
+            for (var o = 0; o < overlays.length; o++) {
+                var overlay = overlays[o];
+                if (!overlay || overlay.offsetParent === null) continue;
+                var candidates = overlay.querySelectorAll('div, span, p, h1, h2, h3, [role="heading"]');
+                for (var h = 0; h < candidates.length; h++) {
+                    var hdr = candidates[h];
+                    if (!hdr || hdr.childElementCount > 1) continue;
+                    var hTxt = (hdr.textContent || '').replace(/\s+/g, ' ').trim();
+                    if (hTxt === 'Add Context' || hTxt === 'Add context' || hTxt === 'افزودن زمینه') {
+                        var container = hdr.parentElement;
+                        for (var up = 0; up < 3 && container && container !== overlay.parentElement; up++) {
+                            if (container.querySelectorAll('svg').length >= 3) break;
+                            container = container.parentElement;
+                        }
+                        if (container) sheets.push(container);
                     }
-                    if (container) sheets.push(container);
                 }
             }
             for (var i = 0; i < sheets.length; i++) {
@@ -972,16 +1101,40 @@
             setTimeout(runUiInjections, 250);
         }
     }
+    var OVERLAY_TRIGGER_SEL = '[role="dialog"], [role="menu"], [data-state="open"], [data-radix-popper-content-wrapper], [data-testid="voice-settings-mic"], input[data-testid="upload-project-files-input"], header';
+    function nodeMayNeedUiInjection(node) {
+        if (!node || node.nodeType !== 1) return false;
+        if (node.matches && node.matches(OVERLAY_TRIGGER_SEL)) return true;
+        return !!(node.querySelector && node.querySelector(OVERLAY_TRIGGER_SEL));
+    }
     var sharedObs = new MutationObserver(function(records) {
         // Text nodes can stream in place. Count that activity without rescanning
         // every button or reinjecting controls for each token.
         __agyLastDomActivityAt = Date.now();
+        var needsCheck = false;
+        var needsUi = false;
+        var headerBtn = document.getElementById('agy-header-controls-btn');
+        var headerMissing = !window.__agyUseFloatingPill && (!headerBtn || headerBtn.isConnected === false);
         for (var i = 0; i < records.length; i++) {
-            if (records[i].type === 'characterData') continue;
-            scheduleCheck();
-            scheduleUiInjections();
-            break;
+            var r = records[i];
+            if (r.type === 'characterData') continue;
+            needsCheck = true;
+            if (headerMissing) {
+                needsUi = true;
+            } else if (r.type === 'attributes' && r.target && r.target.nodeType === 1) {
+                if (r.target.matches && r.target.matches(OVERLAY_TRIGGER_SEL)) needsUi = true;
+            } else if (r.type === 'childList' && r.addedNodes && r.addedNodes.length > 0) {
+                for (var j = 0; j < r.addedNodes.length; j++) {
+                    if (nodeMayNeedUiInjection(r.addedNodes[j])) {
+                        needsUi = true;
+                        break;
+                    }
+                }
+            }
+            if (needsCheck && needsUi) break;
         }
+        if (needsCheck) scheduleCheck();
+        if (needsUi) scheduleUiInjections();
     });
     function attachSharedObserver() {
         if (document.body) {
@@ -990,7 +1143,7 @@
                 characterData: true,
                 subtree: true,
                 attributes: true,
-                attributeFilter: ['aria-busy', 'aria-label', 'title', 'disabled']
+                attributeFilter: ['aria-busy', 'aria-label', 'title', 'disabled', 'data-state']
             });
             runUiInjections();
         } else {

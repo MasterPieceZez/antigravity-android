@@ -44,6 +44,8 @@ class EmbeddedTerminalController(
     private var altArmed = false
     private var ctrlKeyBtn: TextView? = null
     private var altKeyBtn: TextView? = null
+    private var termTabsRow: LinearLayout? = null
+    private var activeSessionHandle: String? = null
 
     private val sessionClient = object : TermuxTerminalSessionClientBase() {
         override fun onTextChanged(changedSession: TerminalSession) {
@@ -52,15 +54,32 @@ class EmbeddedTerminalController(
             }
         }
 
+        override fun onTitleChanged(changedSession: TerminalSession) {
+            activity.runOnUiThread { refreshTabs() }
+        }
+
         override fun onSessionFinished(finishedSession: TerminalSession) {
             activity.runOnUiThread {
                 val exitStatus = finishedSession.exitStatus
+                val svc = serviceProvider()
                 if (exitStatus == 0 || exitStatus == 130) {
-                    serviceProvider()?.removeTermuxSession(finishedSession)
+                    svc?.removeTermuxSession(finishedSession)
                 }
-                if (terminalView.currentSession == finishedSession) {
+                if (activeSessionHandle == finishedSession.mHandle) {
+                    activeSessionHandle = null
+                }
+                val nextSession = svc?.let { service ->
+                    (0 until service.termuxSessionsSize)
+                        .asSequence()
+                        .mapNotNull { service.getTermuxSession(it)?.terminalSession }
+                        .lastOrNull { it != finishedSession && it.isRunning }
+                }
+                if (nextSession != null) {
+                    attachSession(nextSession)
+                } else if (terminalView.currentSession == finishedSession) {
                     terminalView.onScreenUpdated()
                 }
+                refreshTabs()
             }
         }
 
@@ -183,27 +202,113 @@ class EmbeddedTerminalController(
         activity.findViewById<View>(R.id.btn_close_terminal).setOnClickListener {
             onRequestClose()
         }
+        termTabsRow = activity.findViewById(R.id.term_tabs_row)
+        activity.findViewById<View>(R.id.btn_term_new_tab)?.setOnClickListener {
+            createNewTab()
+        }
 
         buildExtraKeys()
     }
 
+    private fun attachSession(session: TerminalSession) {
+        activeSessionHandle = session.mHandle
+        session.updateTerminalSessionClient(sessionClient)
+        terminalView.attachSession(session)
+        terminalView.onScreenUpdated()
+    }
+
     fun ensureSession() {
         val svc = serviceProvider() ?: return
-        val existing = (0 until svc.termuxSessionsSize)
-            .asSequence()
+        val sessions = (0 until svc.termuxSessionsSize)
             .mapNotNull { svc.getTermuxSession(it)?.terminalSession }
-            .lastOrNull { it.isRunning }
+        val existing = sessions.firstOrNull { it.mHandle == activeSessionHandle && it.isRunning }
+            ?: sessions.lastOrNull { it.isRunning }
+            ?: sessions.lastOrNull()
         val session = existing ?: svc.createTermuxSession(null, null, null, null, false, null)?.terminalSession
         if (session != null) {
-            session.updateTerminalSessionClient(sessionClient)
-            terminalView.attachSession(session)
-            terminalView.onScreenUpdated()
+            attachSession(session)
+        }
+        refreshTabs()
+    }
+
+    fun createNewTab() {
+        val svc = serviceProvider() ?: return
+        val created = svc.createTermuxSession(null, null, null, null, false, null)?.terminalSession ?: return
+        attachSession(created)
+        refreshTabs()
+    }
+
+    private fun closeTab(session: TerminalSession) {
+        val svc = serviceProvider() ?: return
+        runCatching { session.finishIfRunning() }
+        svc.removeTermuxSession(session)
+        if (activeSessionHandle == session.mHandle) {
+            activeSessionHandle = null
+        }
+        val remaining = (0 until svc.termuxSessionsSize)
+            .mapNotNull { svc.getTermuxSession(it)?.terminalSession }
+        val next = remaining.lastOrNull { it.isRunning } ?: remaining.lastOrNull()
+        if (next != null) {
+            attachSession(next)
+            refreshTabs()
+        } else {
+            refreshTabs()
+            onRequestClose()
+        }
+    }
+
+    fun refreshTabs() {
+        val row = termTabsRow ?: return
+        row.removeAllViews()
+        val svc = serviceProvider() ?: return
+        val sessions = (0 until svc.termuxSessionsSize)
+            .mapNotNull { svc.getTermuxSession(it)?.terminalSession }
+        val dp = activity.resources.displayMetrics.density
+        for ((index, session) in sessions.withIndex()) {
+            val isSelected = session.mHandle == activeSessionHandle ||
+                (activeSessionHandle == null && terminalView.currentSession == session)
+            val tabBox = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(if (isSelected) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
+                setPadding((10 * dp).toInt(), 0, (6 * dp).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (26 * dp).toInt()
+                ).apply { marginEnd = (6 * dp).toInt() }
+            }
+            val rawTitle = session.title?.trim()?.takeIf { it.isNotEmpty() } ?: "bash"
+            val shortTitle = if (rawTitle.length > 14) rawTitle.take(13) + "…" else rawTitle
+            val labelTv = TextView(activity).apply {
+                text = String.format(java.util.Locale.US, "%d: %s", index + 1, shortTitle)
+                textSize = 11.5f
+                typeface = Typeface.MONOSPACE
+                setTextColor(if (isSelected) 0xFFFFFFFF.toInt() else Color.parseColor("#E6EAF0"))
+                setOnClickListener {
+                    attachSession(session)
+                    refreshTabs()
+                }
+            }
+            val closeTv = TextView(activity).apply {
+                text = " ×"
+                textSize = 13f
+                contentDescription = activity.getString(R.string.agy_terminal_close_tab_cd)
+                setTextColor(if (isSelected) 0xFFE6EAF0.toInt() else Color.parseColor("#9AA4B2"))
+                setPadding((4 * dp).toInt(), 0, (2 * dp).toInt(), 0)
+                setOnClickListener {
+                    closeTab(session)
+                }
+            }
+            tabBox.addView(labelTv)
+            tabBox.addView(closeTv)
+            row.addView(tabBox)
         }
     }
 
     fun show() {
         ensureSession()
         terminalContainer.visibility = View.VISIBLE
+        terminalContainer.bringToFront()
         terminalView.requestFocus()
     }
 

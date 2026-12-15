@@ -101,6 +101,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** The wake lock and wifi lock are always acquired and released together. */
     private PowerManager.WakeLock mWakeLock;
     private WifiManager.WifiLock mWifiLock;
+    private boolean mManualWakeLockRequested = false;
+    private boolean mAutoWakeLockRequested = false;
 
     /** If the user has executed the {@link TERMUX_SERVICE#ACTION_STOP_SERVICE} intent. */
     boolean mWantsToStop = false;
@@ -122,6 +124,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         SystemEventReceiver.registerPackageUpdateEvents(this);
         AntigravityBackgroundController.setHubStateListener(() -> mHandler.post(() -> {
             if (!mWantsToStop) updateNotification();
+        }));
+        AntigravityBackgroundController.setAutoWakeLockHandler(busy -> mHandler.post(() -> {
+            if (!mWantsToStop) setAutoWakeLock(Boolean.TRUE.equals(busy));
         }));
         AntigravityBackgroundController.start(this);
     }
@@ -148,11 +153,15 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                     break;
                 case TERMUX_SERVICE.ACTION_WAKE_LOCK:
                     Logger.logDebug(LOG_TAG, "ACTION_WAKE_LOCK intent received");
-                    actionAcquireWakeLock();
+                    mManualWakeLockRequested = true;
+                    actionAcquireWakeLock(true);
                     break;
                 case TERMUX_SERVICE.ACTION_WAKE_UNLOCK:
                     Logger.logDebug(LOG_TAG, "ACTION_WAKE_UNLOCK intent received");
-                    actionReleaseWakeLock(true);
+                    mManualWakeLockRequested = false;
+                    if (!mAutoWakeLockRequested) {
+                        actionReleaseWakeLock(true);
+                    }
                     break;
                 case TERMUX_SERVICE.ACTION_SERVICE_EXECUTE:
                     Logger.logDebug(LOG_TAG, "ACTION_SERVICE_EXECUTE intent received");
@@ -179,6 +188,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             TermuxShellUtils.clearTermuxTMPDIR(true);
         }
 
+        mManualWakeLockRequested = false;
+        mAutoWakeLockRequested = false;
         actionReleaseWakeLock(false);
         if (!mWantsToStop)
             killAllTermuxExecutionCommands();
@@ -186,6 +197,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         TermuxShellManager.onAppExit(this);
 
         AntigravityBackgroundController.setHubStateListener(null);
+        AntigravityBackgroundController.setAutoWakeLockHandler(null);
         AntigravityBackgroundController.stop();
         SystemEventReceiver.unregisterPackageUpdateEvents(this);
 
@@ -315,9 +327,22 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
 
 
+    public synchronized boolean isWakeLockHeld() {
+        return mWakeLock != null && mWakeLock.isHeld();
+    }
+
+    private synchronized void setAutoWakeLock(boolean active) {
+        mAutoWakeLockRequested = active;
+        if (active) {
+            actionAcquireWakeLock(false);
+        } else if (!mManualWakeLockRequested) {
+            actionReleaseWakeLock(true);
+        }
+    }
+
     /** Process action to acquire Power and Wi-Fi WakeLocks. */
     @SuppressLint({"WakelockTimeout", "BatteryLife"})
-    private void actionAcquireWakeLock() {
+    private synchronized void actionAcquireWakeLock(boolean requestBatteryOptimizationPrompt) {
         if (mWakeLock != null) {
             Logger.logDebug(LOG_TAG, "Ignoring acquiring WakeLocks since they are already held");
             return;
@@ -326,15 +351,19 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         Logger.logDebug(LOG_TAG, "Acquiring WakeLocks");
 
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TermuxConstants.TERMUX_APP_NAME.toLowerCase() + ":service-wakelock");
-        mWakeLock.acquire();
+        if (pm != null) {
+            mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TermuxConstants.TERMUX_APP_NAME.toLowerCase() + ":service-wakelock");
+            mWakeLock.acquire();
+        }
 
         // http://tools.android.com/tech-docs/lint-in-studio-2-3#TOC-WifiManager-Leak
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        mWifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, TermuxConstants.TERMUX_APP_NAME.toLowerCase());
-        mWifiLock.acquire();
+        if (wm != null) {
+            mWifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, TermuxConstants.TERMUX_APP_NAME.toLowerCase());
+            mWifiLock.acquire();
+        }
 
-        if (!PermissionUtils.checkIfBatteryOptimizationsDisabled(this)) {
+        if (requestBatteryOptimizationPrompt && !PermissionUtils.checkIfBatteryOptimizationsDisabled(this)) {
             PermissionUtils.requestDisableBatteryOptimizations(this);
         }
 
@@ -345,7 +374,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     }
 
     /** Process action to release Power and Wi-Fi WakeLocks. */
-    private void actionReleaseWakeLock(boolean updateNotification) {
+    private synchronized void actionReleaseWakeLock(boolean updateNotification) {
         if (mWakeLock == null && mWifiLock == null) {
             Logger.logDebug(LOG_TAG, "Ignoring releasing WakeLocks since none are already held");
             return;
@@ -354,12 +383,16 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         Logger.logDebug(LOG_TAG, "Releasing WakeLocks");
 
         if (mWakeLock != null) {
-            mWakeLock.release();
+            if (mWakeLock.isHeld()) {
+                mWakeLock.release();
+            }
             mWakeLock = null;
         }
 
         if (mWifiLock != null) {
-            mWifiLock.release();
+            if (mWifiLock.isHeld()) {
+                mWifiLock.release();
+            }
             mWifiLock = null;
         }
 

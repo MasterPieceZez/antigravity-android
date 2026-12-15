@@ -57,7 +57,12 @@ class ControlCenterSheetController(
         fun onClearWebViewCache()
         fun onReinstallCliConfirmed()
         fun onConfigureRemoteHub()
+        fun onBrowseFiles()
+        fun isWakeLockHeld(): Boolean
+        fun onAppLanguageChanged(localeTag: String)
         fun onRunBackup(mode: BackupMode, progressBar: ProgressBar, statusText: TextView)
+        fun onSaveBackupAs(mode: BackupMode, progressBar: ProgressBar, statusText: TextView)
+        fun onCancelBackupRestore()
         fun onPromptRestore(progressBar: ProgressBar, statusText: TextView, dialog: BottomSheetDialog)
         fun onCopyText(label: String, text: String)
         fun onSheetDismissed(dialog: BottomSheetDialog)
@@ -132,6 +137,35 @@ class ControlCenterSheetController(
             dialog.dismiss()
             callbacks.onApplyPersianUi(checked)
         }
+
+        val rowAppLang = view.findViewById<View>(R.id.row_app_language)
+        val txtAppLangValue = view.findViewById<TextView>(R.id.txt_app_language_value)
+        fun formatLangLabel(tag: String): String = when (tag) {
+            AntigravityLocaleHelper.LOCALE_EN -> activity.getString(R.string.agy_lang_english)
+            AntigravityLocaleHelper.LOCALE_FA -> activity.getString(R.string.agy_lang_persian)
+            else -> activity.getString(R.string.agy_lang_system)
+        }
+        txtAppLangValue.text = formatLangLabel(AntigravityLocaleHelper.getSelectedLanguage(activity))
+        rowAppLang.setOnClickListener {
+            val tags = arrayOf(
+                AntigravityLocaleHelper.LOCALE_SYSTEM,
+                AntigravityLocaleHelper.LOCALE_EN,
+                AntigravityLocaleHelper.LOCALE_FA
+            )
+            val labels = tags.map { formatLangLabel(it) }.toTypedArray()
+            val curIdx = tags.indexOf(AntigravityLocaleHelper.getSelectedLanguage(activity)).coerceAtLeast(0)
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.agy_dialog_app_language_title)
+                .setSingleChoiceItems(labels, curIdx) { d, which ->
+                    val chosen = tags[which]
+                    d.dismiss()
+                    dialog.dismiss()
+                    AntigravityLocaleHelper.setSelectedLanguage(activity, chosen)
+                    callbacks.onAppLanguageChanged(chosen)
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+                .show()
+        }
         switchFloatingPill.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean("use_floating_pill", checked).apply()
             callbacks.onApplyFloatingPillMode(checked)
@@ -155,13 +189,22 @@ class ControlCenterSheetController(
 
         val switchScreenOn = view.findViewById<Switch>(R.id.switch_keep_screen_on)
         val switchCpuWake = view.findViewById<Switch>(R.id.switch_cpu_wakelock)
-        val switchIdleSleep = view.findViewById<Switch>(R.id.switch_idle_sleep)
+        val switchAutoWake = view.findViewById<Switch>(R.id.switch_auto_wakelock)
+        val rowIdleSleep = view.findViewById<View>(R.id.row_idle_sleep)
+        val txtIdleSleepValue = view.findViewById<TextView>(R.id.txt_idle_sleep_value)
         val switchNotifyDone = view.findViewById<Switch>(R.id.switch_notify_done)
         val switchNotifyFg = view.findViewById<Switch>(R.id.switch_notify_foreground)
 
+        fun formatIdleSleepLabel(minutes: Int): String = if (minutes <= 0) {
+            activity.getString(R.string.agy_idle_sleep_off)
+        } else {
+            activity.getString(R.string.agy_idle_sleep_minutes, minutes)
+        }
+
         switchScreenOn.isChecked = prefs.getBoolean(keyKeepScreenOn, false)
         switchCpuWake.isChecked = prefs.getBoolean(keyCpuWakeLock, false)
-        switchIdleSleep.isChecked = AntigravityBackgroundController.isIdleSleepEnabled(activity)
+        switchAutoWake.isChecked = AntigravityBackgroundController.isAutoWakeLockEnabled(activity)
+        txtIdleSleepValue.text = formatIdleSleepLabel(AntigravityBackgroundController.getIdleSleepMinutes(activity))
         switchNotifyDone.isChecked = AntigravityNotifier.isNotifyDoneEnabled(activity)
         switchNotifyFg.isChecked = AntigravityNotifier.isNotifyForegroundEnabled(activity)
 
@@ -173,8 +216,24 @@ class ControlCenterSheetController(
             prefs.edit().putBoolean(keyCpuWakeLock, checked).apply()
             callbacks.onApplyCpuWakeLock(checked)
         }
-        switchIdleSleep.setOnCheckedChangeListener { _, checked ->
-            AntigravityBackgroundController.setIdleSleepEnabled(activity, checked)
+        switchAutoWake.setOnCheckedChangeListener { _, checked ->
+            AntigravityBackgroundController.setAutoWakeLockEnabled(activity, checked)
+        }
+        rowIdleSleep.setOnClickListener {
+            val options = AntigravityBackgroundController.IDLE_SLEEP_OPTIONS_MINUTES
+            val labels = options.map { formatIdleSleepLabel(it) }.toTypedArray()
+            val curMinutes = AntigravityBackgroundController.getIdleSleepMinutes(activity)
+            val curIdx = options.indexOf(curMinutes).coerceAtLeast(0)
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.agy_dialog_idle_sleep_title)
+                .setSingleChoiceItems(labels, curIdx) { d, which ->
+                    val mins = options[which]
+                    AntigravityBackgroundController.setIdleSleepMinutes(activity, mins)
+                    txtIdleSleepValue.text = formatIdleSleepLabel(mins)
+                    d.dismiss()
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+                .show()
         }
         switchNotifyDone.setOnCheckedChangeListener { _, checked ->
             AntigravityNotifier.setNotifyDoneEnabled(activity, checked)
@@ -189,6 +248,7 @@ class ControlCenterSheetController(
 
         val progressBar = view.findViewById<ProgressBar>(R.id.sheet_backup_progress)
         val statusText = view.findViewById<TextView>(R.id.sheet_backup_status)
+        val btnCancelOp = view.findViewById<View>(R.id.sheet_btn_cancel_backup_restore)
 
         var sheetDismissed = false
         val progressJob = activity.lifecycleScope.launch {
@@ -201,10 +261,20 @@ class ControlCenterSheetController(
                 }
             }
         }
+        val cancelFlowJob = activity.lifecycleScope.launch {
+            BackupRestoreEngine.cancellableFlow.collect { canCancel ->
+                if (!sheetDismissed) {
+                    btnCancelOp.visibility = if (canCancel) View.VISIBLE else View.GONE
+                }
+            }
+        }
+        btnCancelOp.setOnClickListener {
+            callbacks.onCancelBackupRestore()
+        }
         val txtResources = view.findViewById<TextView>(R.id.txt_status_resources)
         val resourceJob = activity.lifecycleScope.launch {
             while (isActive && !sheetDismissed) {
-                val wakeActive = prefs.getBoolean(keyCpuWakeLock, false)
+                val wakeActive = callbacks.isWakeLockHeld()
                 val snap = AntigravityResourceMonitor.capture(activity, wakeActive)
                 if (activity.isFinishing || activity.isDestroyed || sheetDismissed) break
                 val hubPart = if (snap.hubRssMb != null) "${snap.hubRssMb} MB" else "—"
@@ -224,6 +294,7 @@ class ControlCenterSheetController(
         dialog.setOnDismissListener {
             sheetDismissed = true
             progressJob.cancel()
+            cancelFlowJob.cancel()
             resourceJob.cancel()
             callbacks.onSheetDismissed(dialog)
         }
@@ -289,6 +360,11 @@ class ControlCenterSheetController(
             callbacks.onConfigureRemoteHub()
         }
 
+        view.findViewById<View>(R.id.sheet_btn_browse_files)?.setOnClickListener {
+            dialog.dismiss()
+            callbacks.onBrowseFiles()
+        }
+
         view.findViewById<View>(R.id.sheet_btn_reinstall_cli).setOnClickListener {
             dialog.dismiss()
             if (AntigravityEngine.isInstallRunning()) {
@@ -313,11 +389,17 @@ class ControlCenterSheetController(
                 res.onSuccess { info ->
                     val current = "v${BuildConfig.VERSION_NAME}"
                     if (info.tagName.isNotBlank() && AntigravityEngine.isNewerVersion(info.tagName, current)) {
-                        val msg = activity.getString(
+                        val baseMsg = activity.getString(
                             if (info.isLiteApk) R.string.agy_dialog_update_msg_lite else R.string.agy_dialog_update_msg_full,
                             current,
                             info.tagName
                         )
+                        val notes = AntigravityEngine.formatReleaseNotes(info.releaseBody)
+                        val msg = if (notes.isNotBlank()) {
+                            "$baseMsg\n\n${activity.getString(R.string.agy_dialog_release_notes_header)}\n$notes"
+                        } else {
+                            baseMsg
+                        }
                         AlertDialog.Builder(activity)
                             .setTitle(activity.getString(R.string.agy_dialog_update_title, info.tagName))
                             .setMessage(msg)
@@ -367,6 +449,22 @@ class ControlCenterSheetController(
 
         view.findViewById<View>(R.id.sheet_btn_backup_workspace).setOnClickListener {
             callbacks.onRunBackup(BackupMode.CONFIG_PROJECTS, progressBar, statusText)
+        }
+
+        view.findViewById<View>(R.id.sheet_btn_backup_save_as).setOnClickListener {
+            val modes = arrayOf(BackupMode.FULL, BackupMode.PACKAGES_ONLY, BackupMode.CONFIG_PROJECTS)
+            val labels = arrayOf(
+                activity.getString(R.string.agy_btn_backup_full),
+                activity.getString(R.string.agy_btn_backup_packages),
+                activity.getString(R.string.agy_btn_backup_workspace)
+            )
+            AlertDialog.Builder(activity)
+                .setTitle(R.string.agy_dialog_backup_save_as_mode)
+                .setItems(labels) { _, which ->
+                    callbacks.onSaveBackupAs(modes[which], progressBar, statusText)
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+                .show()
         }
 
         val switchAutoBackup = view.findViewById<Switch>(R.id.switch_auto_backup_reinstall)
@@ -451,7 +549,18 @@ class ControlCenterSheetController(
             val label = TextView(activity).apply {
                 val statusSuffix = when {
                     acct.isActive -> activity.getString(R.string.agy_account_suffix_active)
-                    acct.isInCooldown(now) -> activity.getString(R.string.agy_account_suffix_cooldown)
+                    acct.isInCooldown(now) -> {
+                        val remMs = (acct.cooldownUntil - now).coerceAtLeast(1L)
+                        val totalMins = ((remMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                        val hrs = totalMins / 60
+                        val mins = totalMins % 60
+                        val durText = when {
+                            hrs > 0 && mins > 0 -> activity.getString(R.string.agy_cooldown_hr_min_left, hrs, mins)
+                            hrs > 0 -> activity.getString(R.string.agy_cooldown_hr_left, hrs)
+                            else -> activity.getString(R.string.agy_cooldown_min_left, mins)
+                        }
+                        activity.getString(R.string.agy_account_suffix_cooldown_fmt, durText)
+                    }
                     else -> ""
                 }
                 text = "${acct.email}$statusSuffix"
@@ -486,18 +595,25 @@ class ControlCenterSheetController(
                     textSize = 13f
                     setPadding((10 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt())
                     setOnClickListener {
-                        activity.lifecycleScope.launch {
-                            val removed = withContext(Dispatchers.IO) { accountManager.removeAccount(acct.id) }
-                            if (removed && !activity.isFinishing && !activity.isDestroyed) {
-                                val updated = withContext(Dispatchers.IO) { accountManager.listAccounts() }
-                                renderAccountsInSheet(txtActiveAccount, container, updated, dialog)
-                                Toast.makeText(
-                                    activity,
-                                    activity.getString(R.string.agy_toast_account_removed, acct.email),
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                        AlertDialog.Builder(activity)
+                            .setTitle(R.string.agy_confirm_delete_account_title)
+                            .setMessage(activity.getString(R.string.agy_confirm_delete_account_msg, acct.email))
+                            .setPositiveButton(R.string.agy_btn_remove) { _, _ ->
+                                activity.lifecycleScope.launch {
+                                    val removed = withContext(Dispatchers.IO) { accountManager.removeAccount(acct.id) }
+                                    if (removed && !activity.isFinishing && !activity.isDestroyed) {
+                                        val updated = withContext(Dispatchers.IO) { accountManager.listAccounts() }
+                                        renderAccountsInSheet(txtActiveAccount, container, updated, dialog)
+                                        Toast.makeText(
+                                            activity,
+                                            activity.getString(R.string.agy_toast_account_removed, acct.email),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
                             }
-                        }
+                            .setNegativeButton(R.string.agy_btn_cancel, null)
+                            .show()
                     }
                 }
                 row.addView(btnDelete)

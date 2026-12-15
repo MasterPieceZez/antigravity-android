@@ -217,4 +217,38 @@
     <string name="agy_confirm_restore_title">Replace files from this backup?</string>
     <string name="agy_confirm_restore_body">Restoring can replace entire project folders. A full restore replaces your home folder and environment. Newer files may be lost. Keep a separate copy before continuing.</string>
     <string name="agy_confirm_restore_action">Restore and replace</string>
+
+    <!-- v1.3.0 Additions -->
+    <string name="agy_reconnect_retry_action">Retry</string>
+    <string name="agy_account_suffix_cooldown_fmt">\u0020\u0020• %1$s</string>
+    <string name="agy_cooldown_min_left">%1$dm left</string>
+    <string name="agy_cooldown_hr_left">%1$dh left</string>
+    <string name="agy_cooldown_hr_min_left">%1$dh %2$dm left</string>
+    <string name="agy_confirm_delete_account_title">Remove saved account?</string>
+    <string name="agy_confirm_delete_account_msg">Remove %1$s from saved accounts? You can sign in again anytime.</string>
+    <string name="agy_btn_remove">Remove</string>
+    <string name="agy_label_app_language">App Language</string>
+    <string name="agy_lang_system">System</string>
+    <string name="agy_lang_english">English</string>
+    <string name="agy_lang_persian">فارسی</string>
+    <string name="agy_dialog_app_language_title">Choose App Language</string>
+    <string name="agy_btn_browse_files">Browse Files</string>
+    <string name="agy_toast_no_file_manager">No system Files app found to open Antigravity storage</string>
+    <string name="agy_switch_auto_wakelock">Auto CPU Wake Lock while agent is working</string>
+    <string name="agy_label_idle_sleep">Idle Sleep (stop local Hub in background)</string>
+    <string name="agy_dialog_idle_sleep_title">Idle Sleep Timeout</string>
+    <string name="agy_idle_sleep_off">Off</string>
+    <string name="agy_idle_sleep_minutes">%1$dm</string>
+    <string name="agy_btn_backup_save_as">Save Backup As…</string>
+    <string name="agy_dialog_backup_save_as_mode">Choose Backup Content</string>
+    <string name="agy_btn_cancel_operation">Cancel</string>
+    <string name="agy_backup_restore_cancelled">Operation cancelled</string>
+    <string name="agy_toast_backup_cancelled">Backup cancelled</string>
+    <string name="agy_toast_restore_cancelled">Restore cancelled</string>
+    <string name="agy_btn_copy_redacted">Copy Redacted</string>
+    <string name="agy_btn_share_redacted">Share Redacted</string>
+    <string name="agy_toast_logs_redacted_copied">Redacted logs copied to clipboard</string>
+    <string name="agy_dialog_release_notes_header">What\'s New:</string>
+    <string name="agy_terminal_new_tab_cd">New Terminal Tab</string>
+    <string name="agy_terminal_close_tab_cd">Close Terminal Tab</string>
 </resources>

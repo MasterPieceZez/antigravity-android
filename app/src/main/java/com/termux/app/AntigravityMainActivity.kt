@@ -24,6 +24,7 @@ import android.os.Environment
 import android.os.IBinder
 import android.os.Message
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Base64
@@ -56,10 +57,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
-import androidx.core.os.LocaleListCompat
 import androidx.core.util.component1
 import androidx.core.util.component2
 import androidx.core.view.ViewCompat
@@ -76,6 +75,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.termux.BuildConfig
 import com.termux.R
 import com.termux.shared.logger.Logger
+import com.termux.shared.termux.TermuxConstants
 import com.termux.shared.termux.TermuxConstants.TERMUX_APP.TERMUX_SERVICE
 import com.termux.view.TerminalView
 import kotlinx.coroutines.CancellationException
@@ -200,7 +200,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private var pendingRestoreSheetProgress: ProgressBar? = null
     private var pendingRestoreSheetStatus: TextView? = null
     private var pendingRestoreDialog: BottomSheetDialog? = null
+    private var pendingSaveBackupMode: BackupMode? = null
+    private var pendingSaveBackupProgress: ProgressBar? = null
+    private var pendingSaveBackupStatus: TextView? = null
     private var persianBidiScriptHandler: ScriptHandler? = null
+    private var networkMonitor: AntigravityNetworkMonitor? = null
 
     private val singlePhotoPickerLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -253,6 +257,20 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (uri != null) confirmRestore { restoreFromContentUri(uri, progress, status, sheet) }
     }
 
+    private val saveBackupAsLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zstd")
+    ) { uri ->
+        val mode = pendingSaveBackupMode
+        val progress = pendingSaveBackupProgress
+        val status = pendingSaveBackupStatus
+        pendingSaveBackupMode = null
+        pendingSaveBackupProgress = null
+        pendingSaveBackupStatus = null
+        if (uri != null && mode != null && progress != null && status != null) {
+            runSaveBackupAsToUri(uri, mode, progress, status)
+        }
+    }
+
     private val webMicPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -301,14 +319,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (AntigravityJsBridge.isPersianUiEnabled(this)) {
-            val faLocales = LocaleListCompat.forLanguageTags("fa")
-            if (AppCompatDelegate.getApplicationLocales() != faLocales) {
-                AppCompatDelegate.setApplicationLocales(faLocales)
-            }
-        }
+        AntigravityLocaleHelper.applySavedLocale(this)
         super.onCreate(savedInstanceState)
         AntigravityEngine.initPaths(this)
+        BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(File(AntigravityEngine.FILES_DIR))
         AntigravityEngine.syncCustomHubOrigin(this)
         lifecycleScope.launch(Dispatchers.IO) { InAppUpdater.cleanupCachedUpdates(this@AntigravityMainActivity) }
         window.decorView.setBackgroundColor(Color.parseColor("#0B0D10"))
@@ -448,11 +462,17 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             } else {
                 getString(R.string.agy_dialog_update_title, info.tagName)
             }
-            val msg = getString(
+            val baseMsg = getString(
                 if (info.isLiteApk) R.string.agy_dialog_update_msg_lite else R.string.agy_dialog_update_msg_full,
                 currentTag,
                 info.tagName
             )
+            val notes = AntigravityEngine.formatReleaseNotes(info.releaseBody)
+            val msg = if (notes.isNotBlank()) {
+                "$baseMsg\n\n${getString(R.string.agy_dialog_release_notes_header)}\n$notes"
+            } else {
+                baseMsg
+            }
             AlertDialog.Builder(this@AntigravityMainActivity)
                 .setTitle(title)
                 .setMessage(msg)
@@ -661,10 +681,16 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         }
                         "save_base64" -> {
                             val fname = json.optString("filename", "download")
+                            val mime = json.optString("mimeType", "").ifBlank { null }
                             val b64 = json.optString("data", "")
                             if (b64.isNotBlank()) {
                                 val res = withContext(Dispatchers.IO) {
-                                    AntigravityFileHelper.saveBase64ToDownloads(this@AntigravityMainActivity, fname, b64)
+                                    AntigravityFileHelper.saveBase64ToDownloads(
+                                        this@AntigravityMainActivity,
+                                        fname,
+                                        b64,
+                                        mime
+                                    )
                                 }
                                 withContext(Dispatchers.Main) {
                                     res.onSuccess { displayPath ->
@@ -681,6 +707,16 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                                         ).show()
                                     }
                                 }
+                            }
+                        }
+                        "download_error" -> {
+                            val errMsg = json.optString("message", "")
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(
+                                    this@AntigravityMainActivity,
+                                    getString(R.string.agy_toast_download_failed, errMsg),
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
                         "download_too_large" -> withContext(Dispatchers.Main) {
@@ -869,15 +905,30 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         if (status !in 200..299) {
                             throw IllegalStateException("HTTP $status")
                         }
-                        val resolvedMime = conn!!.contentType?.substringBefore(';')?.trim()?.ifBlank { null } ?: mimeType
-                        AntigravityFileHelper.saveToDownloadsWithFallback(
-                            this@AntigravityMainActivity,
-                            guessedName,
-                            resolvedMime
-                        ) { dst ->
-                            conn!!.inputStream.use { src ->
-                                val buf = ByteArray(64 * 1024)
+                        val serverCd = conn!!.getHeaderField("Content-Disposition")?.ifBlank { null } ?: contentDisposition
+                        val serverMime = conn!!.contentType?.substringBefore(';')?.trim()?.ifBlank { null } ?: mimeType
+                        conn!!.inputStream.use { src ->
+                            val firstChunk = ByteArray(4096)
+                            val firstRead = src.read(firstChunk).coerceAtLeast(0)
+                            val headerBytes = if (firstRead > 0) firstChunk.copyOf(firstRead) else null
+                            val (resolvedName, resolvedMime) = AntigravityFileHelper.resolveDownloadFilenameAndMime(
+                                rawName = guessedName,
+                                contentDisposition = serverCd,
+                                mimeType = serverMime,
+                                headerBytes = headerBytes
+                            )
+                            AntigravityFileHelper.saveToDownloadsWithFallback(
+                                this@AntigravityMainActivity,
+                                resolvedName,
+                                resolvedMime,
+                                headerBytes
+                            ) { dst ->
                                 var total = 0L
+                                if (firstRead > 0) {
+                                    total += firstRead
+                                    dst.write(firstChunk, 0, firstRead)
+                                }
+                                val buf = ByteArray(64 * 1024)
                                 while (true) {
                                     val n = src.read(buf)
                                     if (n <= 0) break
@@ -887,8 +938,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                                     }
                                     dst.write(buf, 0, n)
                                 }
-                            }
-                        }.getOrThrow()
+                            }.getOrThrow()
+                        }
                     }.also { conn?.disconnect() }
                     withContext(Dispatchers.Main) {
                         val toastMsg = saveResult.fold(
@@ -1058,6 +1109,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     injectPersianBidiBridge(url)
                     if (hubViewModel.currentState.isSwitchingAccount) return
                     reconnectBanner.visibility = View.GONE
+                    networkMonitor?.notifyConnected()
                     lifecycleScope.launch(Dispatchers.IO) {
                         val captured = accountManager.captureActiveAccount()
                         val activeEmail = captured?.email ?: accountManager.getActiveEmail()
@@ -1314,9 +1366,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             } finally {
                 releasePermission?.invoke()
             }
-            val finalMime = resolvedMime ?: "image/png"
-            val pasteScript = if (bytes != null && bytes.isNotEmpty()) {
-                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val finalMimeBeforeScale = resolvedMime ?: "image/png"
+            val (finalBytes, finalMime) = if (bytes != null && bytes.isNotEmpty()) {
+                val lowRam = AntigravityMemoryHelper.isLowRamDevice(this@AntigravityMainActivity)
+                AntigravityFileHelper.downscaleImageBytesIfNeeded(bytes, finalMimeBeforeScale, lowRam)
+            } else {
+                null to finalMimeBeforeScale
+            }
+            val pasteScript = if (finalBytes != null && finalBytes.isNotEmpty()) {
+                val b64 = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
                 AntigravityJsBridge.buildPasteImageJs(safeName, finalMime, b64)
             } else null
             withContext(Dispatchers.Main) {
@@ -1367,6 +1425,83 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             onCopyText = { label, text -> copyToClipboard(label, text) },
             onRequestClose = { hideTerminalView() }
         ).also { it.setup() }
+
+        networkMonitor = AntigravityNetworkMonitor(
+            context = this,
+            scope = lifecycleScope,
+            onNetworkLost = {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && webView.visibility == View.VISIBLE &&
+                        AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity)
+                    ) {
+                        txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_unavailable)
+                        reconnectBanner.visibility = View.VISIBLE
+                    }
+                }
+            },
+            onReconnectAttempt = { reason ->
+                if (!isActivityForeground || isFinishing || isDestroyed ||
+                    !hubViewModel.currentState.bootstrapComplete || webView.visibility != View.VISIBLE
+                ) {
+                    return@AntigravityNetworkMonitor true
+                }
+                val customUrl = AntigravityEngine.getCustomHubUrl(this@AntigravityMainActivity)
+                if (customUrl != null) {
+                    val reachable = AntigravityEngine.probeHubUrl(customUrl)
+                    if (reachable) {
+                        withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed) {
+                                reconnectBanner.visibility = View.GONE
+                                if (webView.url.isNullOrBlank() || reason == "manual") {
+                                    hardResetAndLoadHubUrl(customUrl, clearSession = false)
+                                } else {
+                                    webView.evaluateJavascript(
+                                        "window.__agyNotifyHostResume && window.__agyNotifyHostResume(2500);",
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                        true
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed) {
+                                txtReconnectBanner.text = getString(
+                                    R.string.agy_splash_remote_unreachable,
+                                    AntigravityEngine.extractOrigin(customUrl) ?: customUrl
+                                )
+                                reconnectBanner.visibility = View.VISIBLE
+                            }
+                        }
+                        false
+                    }
+                } else {
+                    val alive = withContext(Dispatchers.IO) { AntigravityEngine.isHubHttpReady() }
+                    if (alive) {
+                        withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed) {
+                                val wasVisible = reconnectBanner.visibility == View.VISIBLE
+                                reconnectBanner.visibility = View.GONE
+                                if (wasVisible || reason == "manual") {
+                                    val target = hubViewModel.currentState.currentHubUrl ?: AntigravityEngine.parseHubUrlFromLog()
+                                    if ((webView.url.isNullOrBlank() || reason == "manual") && target != null) {
+                                        hardResetAndLoadHubUrl(target, clearSession = false)
+                                    }
+                                }
+                            }
+                        }
+                        true
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed) {
+                                triggerHubReconnectIfNeeded(reloadIfSameUrl = (reason == "manual"))
+                            }
+                        }
+                        true
+                    }
+                }
+            }
+        )
 
         pillController = FloatingPillController(
             context = this,
@@ -1451,14 +1586,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
                 override fun onApplyPersianUi(enabled: Boolean) {
                     injectPersianBidiBridge()
-                    val targetLocales = if (enabled) {
-                        LocaleListCompat.forLanguageTags("fa")
-                    } else {
-                        LocaleListCompat.getEmptyLocaleList()
-                    }
-                    if (AppCompatDelegate.getApplicationLocales() != targetLocales) {
-                        AppCompatDelegate.setApplicationLocales(targetLocales)
-                    }
+                    AntigravityLocaleHelper.setSelectedLanguage(
+                        this@AntigravityMainActivity,
+                        if (enabled) AntigravityLocaleHelper.LOCALE_FA else AntigravityLocaleHelper.LOCALE_SYSTEM
+                    )
                 }
                 override fun onApplyFloatingPillMode(enabled: Boolean) {
                     if (AntigravityFileHelper.isTrustedHubUri(currentTrustedHubUrl ?: webView.url)) {
@@ -1566,6 +1697,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     if (url != null) webView.loadUrl(url) else bootAntigravityHub()
                 }
                 override fun onConfigureRemoteHub() = showRemoteHubDialog()
+                override fun onBrowseFiles() = openSystemFilesApp()
+                override fun isWakeLockHeld(): Boolean = termuxService?.isWakeLockHeld() == true
+                override fun onAppLanguageChanged(localeTag: String) {
+                    if (webView.visibility == View.VISIBLE) {
+                        injectPersianBidiBridge()
+                    }
+                }
                 override fun onReinstallCliConfirmed() {
                     lifecycleScope.launch {
                         if (BackupRestoreEngine.isAutoBackupBeforeReinstallEnabled(this@AntigravityMainActivity)) {
@@ -1597,6 +1735,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
                 override fun onRunBackup(mode: BackupMode, progressBar: ProgressBar, statusText: TextView) {
                     runBackupFlow(mode, progressBar, statusText)
+                }
+                override fun onSaveBackupAs(mode: BackupMode, progressBar: ProgressBar, statusText: TextView) {
+                    pendingSaveBackupMode = mode
+                    pendingSaveBackupProgress = progressBar
+                    pendingSaveBackupStatus = statusText
+                    saveBackupAsLauncher.launch(BackupRestoreEngine.suggestedBackupFileName(mode))
+                }
+                override fun onCancelBackupRestore() {
+                    BackupRestoreEngine.cancelActiveOperation()
                 }
                 override fun onPromptRestore(progressBar: ProgressBar, statusText: TextView, dialog: BottomSheetDialog) {
                     promptRestoreArchive(progressBar, statusText, dialog)
@@ -1765,6 +1912,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         btnSplashLogs.setOnClickListener {
             showHubLogsDialog()
         }
+        val retryReconnect = View.OnClickListener {
+            Toast.makeText(this, getString(R.string.agy_reconnect_banner_default), Toast.LENGTH_SHORT).show()
+            networkMonitor?.triggerManualRetry() ?: triggerHubReconnectIfNeeded(reloadIfSameUrl = true)
+        }
+        reconnectBanner.setOnClickListener(retryReconnect)
+        findViewById<View>(R.id.btn_reconnect_retry)?.setOnClickListener(retryReconnect)
     }
 
     override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -1844,6 +1997,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onStart() {
         super.onStart()
+        if (::webView.isInitialized) {
+            runCatching { webView.resumeTimers() }
+        }
+        networkMonitor?.start()
         if (hubViewModel.currentState.bootstrapComplete) {
             val serviceIntent = Intent(this, TermuxService::class.java)
             runCatching { ContextCompat.startForegroundService(this, serviceIntent) }
@@ -1968,6 +2125,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         isActivityForeground = false
         AntigravityNotifier.isActivityForeground = false
         AntigravityBackgroundController.notifyActivityForeground(false)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::webView.isInitialized && !isChangingConfigurations && !AntigravityBackgroundController.isAgentBusy()) {
+            runCatching { webView.pauseTimers() }
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -2219,6 +2383,29 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         remoteHubController.show()
     }
 
+    private fun openSystemFilesApp() {
+        val authority = "${BuildConfig.APPLICATION_ID}.documents"
+        val rootUri = DocumentsContract.buildRootUri(authority, TermuxConstants.TERMUX_HOME_DIR_PATH)
+        val rootMimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            DocumentsContract.Root.MIME_TYPE_ITEM
+        } else {
+            "vnd.android.document/root"
+        }
+        val intents = listOf(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(rootUri, rootMimeType)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Intent.ACTION_VIEW, DocumentsContract.buildRootsUri(authority)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        for (intent in intents) {
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        Toast.makeText(this, getString(R.string.agy_toast_no_file_manager), Toast.LENGTH_LONG).show()
+    }
+
     private fun showHubLogsDialog() {
         lifecycleScope.launch {
             val logContent = withContext(Dispatchers.IO) {
@@ -2255,12 +2442,27 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 setTextIsSelectable(true)
             }
             val scroll = ScrollView(this@AntigravityMainActivity).apply { addView(tv) }
+            val redactedLogs = AntigravityLogRedactor.redact(logContent)
             AlertDialog.Builder(this@AntigravityMainActivity)
                 .setTitle(R.string.agy_dialog_logs_title)
                 .setView(scroll)
-                .setPositiveButton(R.string.agy_btn_copy) { _, _ ->
-                    copyToClipboard("Antigravity Logs", logContent)
-                    Toast.makeText(this@AntigravityMainActivity, getString(R.string.agy_toast_logs_copied), Toast.LENGTH_SHORT).show()
+                .setPositiveButton(R.string.agy_btn_copy_redacted) { _, _ ->
+                    copyToClipboard("Antigravity Logs (Redacted)", redactedLogs)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_logs_redacted_copied),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .setNeutralButton(R.string.agy_btn_share_redacted) { _, _ ->
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Antigravity Logs (Redacted)")
+                        putExtra(Intent.EXTRA_TEXT, redactedLogs)
+                    }
+                    runCatching {
+                        startActivity(Intent.createChooser(shareIntent, getString(R.string.agy_btn_share_redacted)))
+                    }
                 }
                 .setNegativeButton(R.string.agy_btn_close, null)
                 .show()
@@ -2765,32 +2967,105 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         statusText.text = getString(R.string.agy_backup_starting, mode.label)
 
         lifecycleScope.launch {
-            val result = BackupRestoreEngine.createBackup(
-                context = this@AntigravityMainActivity,
-                mode = mode
-            ) { pct, msg ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        progressBar.progress = pct
-                        statusText.text = msg
+            try {
+                val result = BackupRestoreEngine.createBackup(
+                    context = this@AntigravityMainActivity,
+                    mode = mode
+                ) { pct, msg ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressBar.progress = pct
+                            statusText.text = msg
+                        }
                     }
                 }
+                if (isFinishing || isDestroyed) return@launch
+                result.onSuccess { res ->
+                    val mb = res.sizeBytes / (1024.0 * 1024.0)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_backup_saved, res.displayName, mb),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    statusText.text = getString(R.string.agy_backup_error, err.message ?: "")
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_backup_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (_: CancellationException) {
+                if (!isFinishing && !isDestroyed) {
+                    statusText.text = getString(R.string.agy_backup_restore_cancelled)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_backup_cancelled),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
-            if (isFinishing || isDestroyed) return@launch
-            result.onSuccess { res ->
-                val mb = res.sizeBytes / (1024.0 * 1024.0)
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_toast_backup_saved, res.displayName, mb),
-                    Toast.LENGTH_LONG
-                ).show()
-            }.onFailure { err ->
-                statusText.text = getString(R.string.agy_backup_error, err.message ?: "")
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_toast_backup_failed, err.message ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
+        }
+    }
+
+    private fun runSaveBackupAsToUri(
+        uri: Uri,
+        mode: BackupMode,
+        progressBar: ProgressBar,
+        statusText: TextView
+    ) {
+        progressBar.visibility = View.VISIBLE
+        statusText.visibility = View.VISIBLE
+        progressBar.progress = 2
+        statusText.text = getString(R.string.agy_backup_starting, mode.label)
+
+        lifecycleScope.launch {
+            try {
+                val displayName = withContext(Dispatchers.IO) {
+                    runCatching {
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }
+                    }.getOrNull()
+                } ?: BackupRestoreEngine.suggestedBackupFileName(mode)
+                val result = BackupRestoreEngine.createBackupToOutputStream(
+                    context = this@AntigravityMainActivity,
+                    mode = mode,
+                    displayName = displayName,
+                    outputStreamProvider = { contentResolver.openOutputStream(uri) }
+                ) { pct, msg ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressBar.progress = pct
+                            statusText.text = msg
+                        }
+                    }
+                }
+                if (isFinishing || isDestroyed) return@launch
+                result.onSuccess { res ->
+                    val mb = res.sizeBytes / (1024.0 * 1024.0)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_backup_saved, res.displayName, mb),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    statusText.text = getString(R.string.agy_backup_error, err.message ?: "")
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_backup_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (_: CancellationException) {
+                if (!isFinishing && !isDestroyed) {
+                    statusText.text = getString(R.string.agy_backup_restore_cancelled)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_backup_cancelled),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -2853,35 +3128,46 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         statusView.text = getString(R.string.agy_restore_preparing)
 
         lifecycleScope.launch {
-            val result = BackupRestoreEngine.restoreBackup(
-                context = this@AntigravityMainActivity,
-                archiveFile = archiveFile
-            ) { pct, msg ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        progressBar.progress = pct
-                        statusView.text = msg
+            try {
+                val result = BackupRestoreEngine.restoreBackup(
+                    context = this@AntigravityMainActivity,
+                    archiveFile = archiveFile
+                ) { pct, msg ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressBar.progress = pct
+                            statusView.text = msg
+                        }
                     }
                 }
-            }
-            result.onSuccess {
-                if (isFinishing || isDestroyed) return@onSuccess
-                if (sheetToDismiss?.isShowing == true) sheetToDismiss.dismiss()
-                pendingRestoreDialog = null
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_toast_restore_complete),
-                    Toast.LENGTH_SHORT
-                ).show()
-                bootAntigravityHub()
-            }.onFailure { err ->
-                if (isFinishing || isDestroyed) return@onFailure
-                statusView.text = getString(R.string.agy_restore_failed, err.message ?: "")
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_restore_failed, err.message ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
+                result.onSuccess {
+                    if (isFinishing || isDestroyed) return@onSuccess
+                    if (sheetToDismiss?.isShowing == true) sheetToDismiss.dismiss()
+                    pendingRestoreDialog = null
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_restore_complete),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    bootAntigravityHub()
+                }.onFailure { err ->
+                    if (isFinishing || isDestroyed) return@onFailure
+                    statusView.text = getString(R.string.agy_restore_failed, err.message ?: "")
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_restore_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (_: CancellationException) {
+                if (!isFinishing && !isDestroyed) {
+                    statusView.text = getString(R.string.agy_backup_restore_cancelled)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_restore_cancelled),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -2898,52 +3184,63 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         statusView.text = getString(R.string.agy_restore_preparing)
 
         lifecycleScope.launch {
-            val metadata = withContext(Dispatchers.IO) {
-                // Providers may offer the stream even when metadata is unavailable.
-                runCatching {
-                    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-                    contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
-                        if (!cursor.moveToFirst()) return@use null
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        val name = if (idx >= 0) cursor.getString(idx) else null
-                        val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
-                        name to size
-                    }
-                }.getOrNull()
-            }
-            val displayName = metadata?.first ?: "backup.tar.zst"
-            statusView.text = getString(R.string.agy_restore_reading, displayName)
-            val result = BackupRestoreEngine.restoreFromInputStream(
-                context = this@AntigravityMainActivity,
-                inputStreamProvider = { contentResolver.openInputStream(uri) },
-                displayName = displayName,
-                expectedBytes = metadata?.second ?: -1L
-            ) { pct, msg ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        progressBar.progress = pct
-                        statusView.text = msg
+            try {
+                val metadata = withContext(Dispatchers.IO) {
+                    // Providers may offer the stream even when metadata is unavailable.
+                    runCatching {
+                        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                        contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+                            if (!cursor.moveToFirst()) return@use null
+                            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            val name = if (idx >= 0) cursor.getString(idx) else null
+                            val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+                            name to size
+                        }
+                    }.getOrNull()
+                }
+                val displayName = metadata?.first ?: "backup.tar.zst"
+                statusView.text = getString(R.string.agy_restore_reading, displayName)
+                val result = BackupRestoreEngine.restoreFromInputStream(
+                    context = this@AntigravityMainActivity,
+                    inputStreamProvider = { contentResolver.openInputStream(uri) },
+                    displayName = displayName,
+                    expectedBytes = metadata?.second ?: -1L
+                ) { pct, msg ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressBar.progress = pct
+                            statusView.text = msg
+                        }
                     }
                 }
-            }
-            if (isFinishing || isDestroyed) return@launch
-            result.onSuccess {
-                if (sheet?.isShowing == true) sheet.dismiss()
-                pendingRestoreDialog = null
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_toast_restore_complete),
-                    Toast.LENGTH_SHORT
-                ).show()
-                bootAntigravityHub()
-            }.onFailure { err ->
-                statusView.text = getString(R.string.agy_restore_failed, err.message ?: "")
-                Toast.makeText(
-                    this@AntigravityMainActivity,
-                    getString(R.string.agy_restore_failed, err.message ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
+                if (isFinishing || isDestroyed) return@launch
+                result.onSuccess {
+                    if (sheet?.isShowing == true) sheet.dismiss()
+                    pendingRestoreDialog = null
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_restore_complete),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    bootAntigravityHub()
+                }.onFailure { err ->
+                    statusView.text = getString(R.string.agy_restore_failed, err.message ?: "")
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_restore_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } catch (_: CancellationException) {
+                if (!isFinishing && !isDestroyed) {
+                    statusView.text = getString(R.string.agy_backup_restore_cancelled)
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_restore_cancelled),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
     }
@@ -2973,6 +3270,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onDestroy() {
         super.onDestroy()
+        networkMonitor?.stop()
         if (isFinishing) {
             AntigravityEngine.cancelInstall()
         }
@@ -3028,6 +3326,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         @JavascriptInterface
         fun onAgentJobFinished(summary: String?) {
             runIfTrustedHub {
+                AntigravityBackgroundController.setAgentBusy(false)
                 showAgentDoneNotification(
                     title = getString(R.string.antigravity_app_name),
                     body = summary?.ifBlank { getString(R.string.agy_notif_agent_finished_summary) }
@@ -3085,13 +3384,31 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         }
 
         @JavascriptInterface
-        fun saveDownloadedBase64(filename: String?, data: String?) {
+        fun notifyDownloadError(message: String?) {
+            runIfTrustedHub {
+                Toast.makeText(
+                    this@AntigravityMainActivity,
+                    getString(R.string.agy_toast_download_failed, message ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        @JavascriptInterface
+        @JvmOverloads
+        fun saveDownloadedBase64(filename: String?, data: String?, mimeType: String? = null) {
             if (data.isNullOrBlank()) return
             runIfTrustedHub {
                 val fname = filename?.ifBlank { "download" } ?: "download"
+                val mime = mimeType?.ifBlank { null }
                 lifecycleScope.launch(Dispatchers.Default) {
                     val res = withContext(Dispatchers.IO) {
-                        AntigravityFileHelper.saveBase64ToDownloads(this@AntigravityMainActivity, fname, data)
+                        AntigravityFileHelper.saveBase64ToDownloads(
+                            this@AntigravityMainActivity,
+                            fname,
+                            data,
+                            mime
+                        )
                     }
                     withContext(Dispatchers.Main) {
                         if (isFinishing || isDestroyed) return@withContext

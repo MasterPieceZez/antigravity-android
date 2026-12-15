@@ -95,7 +95,25 @@ object AntigravityJsBridge {
         val qName = quoteJsString(guessedName)
         return """
             (function() {
-                fetch($qUrl).then(function(r){ return r.blob(); }).then(function(b){
+                function reportDownloadError(msg) {
+                    var errText = String(msg || 'Blob download failed');
+                    if (window.AntigravityBridge && typeof window.AntigravityBridge.postMessage === 'function') {
+                        window.AntigravityBridge.postMessage(JSON.stringify({
+                            action: 'download_error',
+                            message: errText
+                        }));
+                    } else if (window.AntigravityAndroid && typeof window.AntigravityAndroid.notifyDownloadError === 'function') {
+                        window.AntigravityAndroid.notifyDownloadError(errText);
+                    }
+                }
+                var meta = (window.__agyGetBlobMeta && window.__agyGetBlobMeta($qUrl)) || {};
+                var resolvedName = (meta.filename && String(meta.filename).trim()) ? String(meta.filename).trim() : $qName;
+                fetch($qUrl).then(function(r){
+                    if (!r || !r.ok) {
+                        throw new Error('HTTP ' + (r ? r.status : 'unknown'));
+                    }
+                    return r.blob();
+                }).then(function(b){
                     if (b.size > 25 * 1024 * 1024) {
                         if (window.AntigravityBridge && typeof window.AntigravityBridge.postMessage === 'function') {
                             window.AntigravityBridge.postMessage(JSON.stringify({ action: 'download_too_large' }));
@@ -104,21 +122,28 @@ object AntigravityJsBridge {
                         }
                         return;
                     }
+                    var resolvedMime = (b && b.type) ? String(b.type) : (meta.mimeType ? String(meta.mimeType) : '');
                     var fr = new FileReader();
+                    fr.onerror = function() {
+                        reportDownloadError((fr.error && fr.error.message) || 'Failed to read blob');
+                    };
                     fr.onloadend = function() {
                         if (!fr.result) return;
                         if (window.AntigravityBridge && typeof window.AntigravityBridge.postMessage === 'function') {
                             window.AntigravityBridge.postMessage(JSON.stringify({
                                 action: 'save_base64',
-                                filename: $qName,
+                                filename: resolvedName,
+                                mimeType: resolvedMime,
                                 data: String(fr.result)
                             }));
                         } else if (window.AntigravityAndroid) {
-                            window.AntigravityAndroid.saveDownloadedBase64($qName, String(fr.result));
+                            window.AntigravityAndroid.saveDownloadedBase64(resolvedName, String(fr.result), resolvedMime);
                         }
                     };
                     fr.readAsDataURL(b);
-                }).catch(function(){});
+                }).catch(function(err){
+                    reportDownloadError((err && err.message) || err || 'Blob download failed');
+                });
             })();
         """.trimIndent()
     }

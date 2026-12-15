@@ -1,0 +1,393 @@
+package com.termux.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+class AntigravityV130Test {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun sanitizeFileName_preservesUnicodeAndPersianWhileBlockingTraversalAndControlChars() {
+        assertEquals("گزارش_۱۴۰۳.pdf", AntigravityFileHelper.sanitizeFileName("گزارش ۱۴۰۳.pdf"))
+        assertEquals("تقرير-2026.txt", AntigravityFileHelper.sanitizeFileName("../../تقرير-2026.txt"))
+        assertEquals("ملف_جديد.json", AntigravityFileHelper.sanitizeFileName("C:\\Users\\test\\ملف جديد.json"))
+        assertEquals("cleanname.txt", AntigravityFileHelper.sanitizeFileName("clean\u0000\nname.txt"))
+        assertFalse(AntigravityFileHelper.sanitizeFileName("..hidden").startsWith("."))
+    }
+
+    @Test
+    fun contentDispositionParser_handlesRfc5987AndQuotedFilenames() {
+        assertEquals(
+            "گزارش نهایی.pdf",
+            AntigravityFileHelper.parseContentDispositionFilename(
+                "attachment; filename=\"fallback.bin\"; filename*=UTF-8''%DA%AF%D8%B2%D8%A7%D8%B1%D8%B4%20%D9%86%D9%87%D8%A7%DB%8C%DB%8C.pdf"
+            )
+        )
+        assertEquals(
+            "hello+world 1.txt",
+            AntigravityFileHelper.parseContentDispositionFilename(
+                "attachment; filename*=utf-8'en'hello+world%201.txt"
+            )
+        )
+        assertEquals(
+            "report (1).csv",
+            AntigravityFileHelper.parseContentDispositionFilename(
+                "attachment; filename=\"report (1).csv\""
+            )
+        )
+        assertEquals(
+            "notes.md",
+            AntigravityFileHelper.parseContentDispositionFilename(
+                "inline; filename=notes.md"
+            )
+        )
+        assertNull(AntigravityFileHelper.parseContentDispositionFilename(null))
+    }
+
+    @Test
+    fun downloadResolver_repairsSpuriousBinUsingMimeAndMagicBytes() {
+        val (name1, mime1) = AntigravityFileHelper.resolveDownloadFilenameAndMime(
+            rawName = "downloadfile.bin",
+            contentDisposition = null,
+            mimeType = "application/json",
+            headerBytes = null
+        )
+        assertEquals("downloadfile.json", name1)
+        assertEquals("application/json", mime1)
+
+        val pdfMagic = "%PDF-1.7\n...".toByteArray(Charsets.US_ASCII)
+        val (name2, mime2) = AntigravityFileHelper.resolveDownloadFilenameAndMime(
+            rawName = "download.bin",
+            contentDisposition = null,
+            mimeType = "application/octet-stream",
+            headerBytes = pdfMagic
+        )
+        assertEquals("download.pdf", name2)
+        assertEquals("application/pdf", mime2)
+
+        val (name3, mime3) = AntigravityFileHelper.resolveDownloadFilenameAndMime(
+            rawName = "download.bin",
+            contentDisposition = "attachment; filename*=UTF-8''%D8%B3%D9%84%D8%A7%D9%85.md",
+            mimeType = "application/octet-stream",
+            headerBytes = null
+        )
+        assertEquals("سلام.md", name3)
+        assertEquals("text/markdown", mime3)
+
+        // Explicit .bin from Content-Disposition is preserved when intentional
+        val (name4, _) = AntigravityFileHelper.resolveDownloadFilenameAndMime(
+            rawName = "firmware.bin",
+            contentDisposition = "attachment; filename=\"firmware.bin\"",
+            mimeType = "application/octet-stream",
+            headerBytes = pdfMagic
+        )
+        assertEquals("firmware.bin", name4)
+    }
+
+    @Test
+    fun magicBytes_detectsCommonFormats() {
+        assertEquals("png" to "image/png", AntigravityFileHelper.inferFromMagicBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)))
+        assertEquals("jpg" to "image/jpeg", AntigravityFileHelper.inferFromMagicBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())))
+        assertEquals("zip" to "application/zip", AntigravityFileHelper.inferFromMagicBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04)))
+        assertEquals("zst" to "application/zstd", AntigravityFileHelper.inferFromMagicBytes(byteArrayOf(0x28, 0xB5.toByte(), 0x2F, 0xFD.toByte())))
+        assertEquals("svg" to "image/svg+xml", AntigravityFileHelper.inferFromMagicBytes("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".toByteArray()))
+    }
+
+    @Test
+    fun jsOptimizations_blobHooksNoFullDomScanAndBidiThrottlePresent() {
+        val bridge = AntigravityJsBridge.AGENT_BRIDGE_JS
+        assertTrue(bridge.contains("HTMLAnchorElement.prototype.click"))
+        assertTrue(bridge.contains("URL.createObjectURL"))
+        assertTrue(bridge.contains("URL.revokeObjectURL"))
+        assertTrue(bridge.contains("__agyGetBlobMeta"))
+        // Ensure full-document querySelectorAll('div, span, p, ...') was replaced with overlay-scoped scan
+        assertFalse(bridge.contains("document.querySelectorAll('div, span, p, h1, h2, h3, [role=\"heading\"]')"))
+        assertTrue(bridge.contains("overlay.querySelectorAll('div, span, p, h1, h2, h3, [role=\"heading\"]')"))
+
+        val blobJs = AntigravityJsBridge.buildBlobDownloadJs("blob:http://localhost:4400/123", "fallback.bin")
+        assertTrue(blobJs.contains("__agyGetBlobMeta"))
+        assertTrue(blobJs.contains("download_error"))
+        assertTrue(blobJs.contains("mimeType"))
+        assertFalse(blobJs.contains(".catch(function(){})"))
+
+        val bidi = AntigravityJsBridge.buildPersianBidiJs(enableBidi = true, enablePersianUi = false)
+        assertTrue(bidi.contains("ASCII_ONLY_RE"))
+        assertTrue(bidi.contains("110"))
+    }
+
+    @Test
+    fun backgroundController_monitorBackoffAndIdleSleepLogic() {
+        // Custom Hub mode backs off to 60s
+        assertEquals(
+            60_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = false,
+                isScreenInteractive = true,
+                isCustomHub = true,
+                hubAlive = false,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 0L,
+                isAgentBusy = false
+            )
+        )
+        // Stopped local hub in background backs off to 60s (screen on) / 120s (screen off)
+        assertEquals(
+            60_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = false,
+                isScreenInteractive = true,
+                isCustomHub = false,
+                hubAlive = false,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 0L,
+                isAgentBusy = false
+            )
+        )
+        assertEquals(
+            120_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = false,
+                isScreenInteractive = false,
+                isCustomHub = false,
+                hubAlive = false,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 0L,
+                isAgentBusy = false
+            )
+        )
+        // Screen off with active hub caps sleep at 60s or remaining idle time
+        assertEquals(
+            60_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = false,
+                isScreenInteractive = false,
+                isCustomHub = false,
+                hubAlive = true,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 60_000L,
+                isAgentBusy = false
+            )
+        )
+        assertEquals(
+            20_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = false,
+                isScreenInteractive = false,
+                isCustomHub = false,
+                hubAlive = true,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 15 * 60_000L - 20_000L,
+                isAgentBusy = false
+            )
+        )
+        // Idle sleep disabled when timeoutMs == 0
+        assertFalse(
+            AntigravityBackgroundController.shouldTriggerIdleSleep(
+                enabled = true,
+                isForeground = false,
+                isCustomHub = false,
+                isAgentBusy = false,
+                hubAlive = true,
+                nowMs = 2_000_000L,
+                lastForegroundMs = 0L,
+                timeoutMs = 0L
+            )
+        )
+    }
+
+    @Test
+    fun interruptedRestoreRecovery_rollsBackMidSwapAndCleansLeftovers() {
+        // Case 1: target missing while .restore-bak exists -> rollback
+        val root1 = tempFolder.newFolder("rec1")
+        File(root1, "usr.restore-bak").apply { mkdirs() }
+        File(root1, "usr.restore-bak/old.txt").writeText("old-usr")
+        assertTrue(BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(root1))
+        assertEquals("old-usr", File(root1, "usr/old.txt").readText())
+        assertFalse(File(root1, "usr.restore-bak").exists())
+
+        // Case 2: mid-swap crash with non-empty restore-staging -> rollback new target to .restore-bak
+        val root2 = tempFolder.newFolder("rec2")
+        File(root2, "usr").apply { mkdirs() }
+        File(root2, "usr/partial.txt").writeText("partial")
+        File(root2, "usr.restore-bak").apply { mkdirs() }
+        File(root2, "usr.restore-bak/good.txt").writeText("good-old")
+        File(root2, "restore-staging/home").apply { mkdirs() }
+        File(root2, "restore-staging/home/staged.txt").writeText("staged")
+        assertTrue(BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(root2))
+        assertEquals("good-old", File(root2, "usr/good.txt").readText())
+        assertFalse(File(root2, "usr/partial.txt").exists())
+        assertFalse(File(root2, "restore-staging").exists())
+
+        // Case 3: post-swap cleanup crash (no staging items, target and .restore-bak both exist) -> delete .restore-bak
+        val root3 = tempFolder.newFolder("rec3")
+        File(root3, "home/.local").apply { mkdirs() }
+        File(root3, "home/.local/new.txt").writeText("new-agy")
+        File(root3, "home/.local.restore-bak").apply { mkdirs() }
+        File(root3, "home/.local.restore-bak/old.txt").writeText("old-agy")
+        assertTrue(BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(root3))
+        assertEquals("new-agy", File(root3, "home/.local/new.txt").readText())
+        assertFalse(File(root3, "home/.local.restore-bak").exists())
+
+        // Case 4: clean root -> returns false
+        assertFalse(BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(root3))
+        assertFalse(BackupRestoreEngine.cancelActiveOperation())
+    }
+
+    @Test
+    fun networkBackoff_capsAt8SecondsAndResets() {
+        val backoff = ReconnectBackoff()
+        assertEquals(1_000L, backoff.nextDelayMs())
+        assertEquals(2_000L, backoff.nextDelayMs())
+        assertEquals(4_000L, backoff.nextDelayMs())
+        assertEquals(8_000L, backoff.nextDelayMs())
+        assertEquals(8_000L, backoff.nextDelayMs())
+        backoff.reset()
+        assertEquals(0, backoff.peekAttempt())
+        assertEquals(1_000L, backoff.nextDelayMs())
+    }
+
+    @Test
+    fun accountManager_formatsCooldownCountdown() {
+        val now = 1_000_000L
+        assertEquals("", AntigravityAccountManager.formatCooldownRemaining(now, now))
+        assertEquals("", AntigravityAccountManager.formatCooldownRemaining(now - 1000L, now))
+        assertEquals("1m left", AntigravityAccountManager.formatCooldownRemaining(now + 10_000L, now))
+        assertEquals("18m left", AntigravityAccountManager.formatCooldownRemaining(now + 18L * 60_000L, now))
+        assertEquals("1h left", AntigravityAccountManager.formatCooldownRemaining(now + 60L * 60_000L, now))
+        assertEquals("1h 12m left", AntigravityAccountManager.formatCooldownRemaining(now + 72L * 60_000L, now))
+    }
+
+    @Test
+    fun logRedactor_masksEmailsTokensAndBearerHeaders() {
+        val raw = """
+            Connecting to http://127.0.0.1:4400/#t=superSecretToken123
+            Account: user.name+tag@gmail.com signed in
+            Authorization: Bearer ya29.a0AfH6SMBxYzAbcDef123456
+            {"access_token":"secret_acc_tok","refresh_token":"secret_ref_tok","email":"dev@example.org"}
+            Token ghp_1234567890abcdefghij1234567890ab
+        """.trimIndent()
+        val redacted = AntigravityLogRedactor.redact(raw)
+        assertFalse(redacted.contains("superSecretToken123"))
+        assertFalse(redacted.contains("user.name+tag@gmail.com"))
+        assertFalse(redacted.contains("dev@example.org"))
+        assertFalse(redacted.contains("ya29.a0AfH6SMBxYzAbcDef123456"))
+        assertFalse(redacted.contains("secret_acc_tok"))
+        assertFalse(redacted.contains("secret_ref_tok"))
+        assertFalse(redacted.contains("ghp_1234567890abcdefghij1234567890ab"))
+        assertTrue(redacted.contains("[REDACTED_EMAIL]"))
+        assertTrue(redacted.contains("#t=[REDACTED]"))
+    }
+
+    @Test
+    fun releaseNotes_normalizesAndTruncatesCleanly() {
+        val raw = "First line\r\n\r\n\r\n\r\nSecond line   "
+        assertEquals("First line\n\nSecond line", AntigravityEngine.formatReleaseNotes(raw, 500))
+        val longNotes = "A".repeat(100)
+        val truncated = AntigravityEngine.formatReleaseNotes(longNotes, 20)
+        assertEquals(21, truncated.length)
+        assertTrue(truncated.endsWith("…"))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class AntigravityV130RobolectricTest {
+
+    @Test
+    fun backgroundController_defaultsIdleSleepOnAndAutoWakeLockToggles() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences(AntigravityBackgroundController.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        assertTrue(AntigravityBackgroundController.isIdleSleepEnabled(context))
+        assertEquals(15, AntigravityBackgroundController.getIdleSleepMinutes(context))
+        assertEquals(15L * 60_000L, AntigravityBackgroundController.getIdleSleepTimeoutMs(context))
+        assertTrue(AntigravityBackgroundController.isAutoWakeLockEnabled(context))
+
+        AntigravityBackgroundController.setIdleSleepMinutes(context, 30)
+        assertEquals(30, AntigravityBackgroundController.getIdleSleepMinutes(context))
+        AntigravityBackgroundController.setIdleSleepMinutes(context, 0)
+        assertFalse(AntigravityBackgroundController.isIdleSleepEnabled(context))
+
+        val events = mutableListOf<Boolean>()
+        AntigravityBackgroundController.start(context)
+        try {
+            AntigravityBackgroundController.setAutoWakeLockHandler { active -> events.add(active) }
+            AntigravityBackgroundController.setAgentBusy(true)
+            assertTrue(events.last())
+            AntigravityBackgroundController.setAgentBusy(false)
+            assertFalse(events.last())
+        } finally {
+            AntigravityBackgroundController.setAutoWakeLockHandler(null)
+            AntigravityBackgroundController.stop()
+        }
+    }
+
+    @Test
+    fun localeHelper_persistsAndNormalizesSelections() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences(AntigravityLocaleHelper.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        assertEquals(AntigravityLocaleHelper.LOCALE_SYSTEM, AntigravityLocaleHelper.getSelectedLanguage(context))
+        AntigravityLocaleHelper.setSelectedLanguage(context, "fa")
+        assertEquals("fa", AntigravityLocaleHelper.getSelectedLanguage(context))
+        AntigravityLocaleHelper.setSelectedLanguage(context, "en")
+        assertEquals("en", AntigravityLocaleHelper.getSelectedLanguage(context))
+        AntigravityLocaleHelper.setSelectedLanguage(context, "unknown")
+        assertEquals(AntigravityLocaleHelper.LOCALE_SYSTEM, AntigravityLocaleHelper.getSelectedLanguage(context))
+    }
+
+    @Test
+    fun pastedImage_inSampleSizeAndDownscaleHandlesHugeImages() {
+        assertEquals(1, AntigravityFileHelper.calculateInSampleSize(1920, 1080, 2048))
+        assertEquals(2, AntigravityFileHelper.calculateInSampleSize(4096, 4096, 2048))
+        assertEquals(4, AntigravityFileHelper.calculateInSampleSize(8192, 6000, 2048))
+
+        val smallBmp = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
+        val smallOut = ByteArrayOutputStream()
+        smallBmp.compress(Bitmap.CompressFormat.PNG, 100, smallOut)
+        val smallBytes = smallOut.toByteArray()
+        smallBmp.recycle()
+        val (resSmall, mimeSmall) = AntigravityFileHelper.downscaleImageBytesIfNeeded(smallBytes, "image/png", isLowRam = true)
+        assertTrue(resSmall === smallBytes)
+        assertEquals("image/png", mimeSmall)
+
+        // Large (> 2048px) image is downscaled using inSampleSize
+        val largeBmp = Bitmap.createBitmap(2600, 2200, Bitmap.Config.ARGB_8888)
+        val largeOut = ByteArrayOutputStream()
+        largeBmp.compress(Bitmap.CompressFormat.PNG, 100, largeOut)
+        val largeBytes = largeOut.toByteArray()
+        largeBmp.recycle()
+        val (resNormal, _) = AntigravityFileHelper.downscaleImageBytesIfNeeded(largeBytes, "image/png", isLowRam = false)
+        val boundsNormal = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(resNormal, 0, resNormal.size, boundsNormal)
+        assertTrue("Expected <= 2048px, got ${boundsNormal.outWidth}x${boundsNormal.outHeight}", boundsNormal.outWidth <= 2048 && boundsNormal.outHeight <= 2048)
+
+        val (resLowRam, _) = AntigravityFileHelper.downscaleImageBytesIfNeeded(largeBytes, "image/png", isLowRam = true)
+        val boundsLowRam = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(resLowRam, 0, resLowRam.size, boundsLowRam)
+        assertTrue("Expected <= 1536px on low RAM, got ${boundsLowRam.outWidth}x${boundsLowRam.outHeight}", boundsLowRam.outWidth <= 1536 && boundsLowRam.outHeight <= 1536)
+    }
+
+    @Test
+    fun mediaStoreMime_avoidsGenericOctetStreamWhenExtensionKnown() {
+        assertNull(AntigravityFileHelper.resolveMediaStoreMime("notes.md", "application/octet-stream"))
+        assertEquals("application/octet-stream", AntigravityFileHelper.resolveMediaStoreMime("noext", null))
+        assertNotNull(AntigravityFileHelper.resolveMediaStoreMime("photo.png", "image/png"))
+    }
+}

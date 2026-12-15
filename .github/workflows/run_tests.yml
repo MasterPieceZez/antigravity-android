@@ -26,6 +26,24 @@ jobs:
           gcc -O2 -std=c11 -Wall -Wextra -Werror tools/agy_patch.c -o /tmp/agy_patch_host
           python3 tools/test_agy_patch.py /tmp/agy_patch_host
 
+      - name: Verify English/Persian i18n completeness
+        run: |
+          python3 -c '
+          import sys, xml.etree.ElementTree as ET
+          def keys(path):
+              return {e.attrib["name"] for e in ET.parse(path).getroot().findall("string")}
+          agy_en = keys("app/src/main/res/values/antigravity_strings.xml")
+          base_agy_en = {k for k in keys("app/src/main/res/values/strings.xml") if k.startswith("agy_")}
+          fa = keys("app/src/main/res/values-fa/strings.xml")
+          missing_agy = sorted(agy_en - fa)
+          missing_base = sorted(base_agy_en - fa)
+          if missing_agy or missing_base:
+              print("Missing in values-fa/strings.xml (antigravity_strings.xml):", missing_agy)
+              print("Missing in values-fa/strings.xml (strings.xml agy_*):", missing_base)
+              sys.exit(1)
+          print(f"i18n OK: {len(agy_en)} antigravity_strings + {len(base_agy_en)} agy_* keys 100% present in values-fa/strings.xml")
+          '
+
       - name: Setup java 17
         uses: actions/setup-java@v4
         with:
