@@ -415,6 +415,7 @@
     // load catch a persisted theme applied late on restart.
     var lastThemeSnapAt = 0;
     var themeSnapTimer = null;
+    var lastSentThemeJson = '';
     function isOpaqueColor(c) {
         return c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)';
     }
@@ -481,7 +482,7 @@
             var textPrimary = bodyCs.color || '';
             var mutedEl = document.querySelector('[class*="text-muted"], [class*="muted"], [class*="secondary"], small');
             var textSecondary = mutedEl ? getComputedStyle(mutedEl).color : textPrimary;
-            sendNative('theme_snapshot', {
+            var themePayload = {
                 surfaceBg: surfaceBg || '',
                 cardBg: cardBg || '',
                 borderColor: borderColor || '',
@@ -492,7 +493,11 @@
                 textPrimary: textPrimary,
                 textSecondary: textSecondary,
                 isDark: detectIsDark(rootCs, bodyCs, surfaceBg)
-            });
+            };
+            var themeKey = JSON.stringify(themePayload);
+            if (themeKey === lastSentThemeJson) return;
+            lastSentThemeJson = themeKey;
+            sendNative('theme_snapshot', themePayload);
         } catch (e) {}
     }
     setTimeout(snapshotHubTheme, 900);
@@ -1097,9 +1102,12 @@
     }
 
     var uiInjectScheduled = false;
+    var uiDirty = true;
+    var checkDirty = true;
     function runUiInjections() {
         uiInjectScheduled = false;
         if (document.hidden) return;
+        uiDirty = false;
         ensureHeaderControlsButton();
         ensureMicTesterCard();
         ensureGalleryAttachMenuItem();
@@ -1146,8 +1154,14 @@
             }
             if (needsCheck && needsUi) break;
         }
-        if (needsCheck) scheduleCheck();
-        if (needsUi) scheduleUiInjections();
+        if (needsCheck) {
+            checkDirty = true;
+            scheduleCheck();
+        }
+        if (needsUi) {
+            uiDirty = true;
+            scheduleUiInjections();
+        }
     });
     function attachSharedObserver() {
         if (document.body) {
@@ -1168,13 +1182,25 @@
     setTimeout(runUiInjections, 1900);
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) {
+            uiDirty = true;
+            checkDirty = true;
             runUiInjections();
             checkState();
+            checkDirty = false;
         }
     });
     setInterval(function() {
         if (document.hidden && busySince === 0) return;
-        checkState();
-        if (!document.hidden) runUiInjections();
+        if (busySince > 0 || checkDirty) {
+            checkDirty = false;
+            checkState();
+        }
+        if (!document.hidden) {
+            var hb = document.getElementById('agy-header-controls-btn');
+            var headerMissing = !window.__agyUseFloatingPill && (!hb || hb.isConnected === false);
+            if (uiDirty || headerMissing) {
+                runUiInjections();
+            }
+        }
     }, 8000);
 })();

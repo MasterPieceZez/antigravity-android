@@ -209,6 +209,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private var pendingSaveBackupMode: BackupMode? = null
     private var pendingSaveBackupProgress: ProgressBar? = null
     private var pendingSaveBackupStatus: TextView? = null
+    private var lastDocStartBidiKey: String? = null
     private var persianBidiScriptHandler: ScriptHandler? = null
     private var networkMonitor: AntigravityNetworkMonitor? = null
 
@@ -328,9 +329,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         AntigravityLocaleHelper.applySavedLocale(this)
         super.onCreate(savedInstanceState)
         AntigravityEngine.initPaths(this)
-        BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(File(AntigravityEngine.FILES_DIR))
         AntigravityEngine.syncCustomHubOrigin(this)
-        lifecycleScope.launch(Dispatchers.IO) { InAppUpdater.cleanupCachedUpdates(this@AntigravityMainActivity) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            AntigravityJsBridge.warmup(applicationContext)
+            InAppUpdater.cleanupCachedUpdates(this@AntigravityMainActivity)
+        }
+        BackupRestoreEngine.recoverInterruptedRestoreIfNeeded(File(AntigravityEngine.FILES_DIR))
         window.decorView.setBackgroundColor(Color.parseColor("#0B0D10"))
         setContentView(R.layout.activity_antigravity_main)
 
@@ -588,21 +592,34 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         webView.evaluateJavascript(pillFlagJs + AntigravityJsBridge.AGENT_BRIDGE_JS, null)
     }
 
-    private fun registerDocumentStartPersianBidiScript() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        runCatching { persianBidiScriptHandler?.remove() }
+    private fun registerDocumentStartPersianBidiScript(force: Boolean = false): Boolean {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
         val allowedOrigins = AntigravityEngine.getAllowedHubOrigins(this)
         val enableBidi = AntigravityJsBridge.isBidiRtlEnabled(this)
         val enablePersianUi = AntigravityJsBridge.isPersianUiEnabled(this)
+        val key = "$enableBidi:$enablePersianUi:${allowedOrigins.sorted().joinToString(",")}"
+        if (!force && persianBidiScriptHandler != null && lastDocStartBidiKey == key) {
+            return false
+        }
+        runCatching { persianBidiScriptHandler?.remove() }
         val script = AntigravityJsBridge.buildPersianBidiJs(this, enableBidi, enablePersianUi)
         persianBidiScriptHandler = runCatching {
             WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOrigins)
         }.getOrNull()
+        lastDocStartBidiKey = if (persianBidiScriptHandler != null) key else null
+        return true
     }
 
     private fun injectPersianBidiBridge(targetUrl: String? = webView.url) {
-        registerDocumentStartPersianBidiScript()
+        val docStartUpdated = registerDocumentStartPersianBidiScript()
         if (!AntigravityFileHelper.isTrustedHubUri(targetUrl)) return
+        val docStartActive = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
+            persianBidiScriptHandler != null
+        if (docStartActive && !docStartUpdated) {
+            // Document-start already injected identical script + fa.json; trigger fast refresh only.
+            webView.evaluateJavascript("window.__agyBidiRefresh && window.__agyBidiRefresh();", null)
+            return
+        }
         val enableBidi = AntigravityJsBridge.isBidiRtlEnabled(this)
         val enablePersianUi = AntigravityJsBridge.isPersianUiEnabled(this)
         webView.evaluateJavascript(
@@ -633,6 +650,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun rebindWebViewAllowedOrigins() {
+        lastDocStartBidiKey = null
         syncWebViewRemoteControlSettings()
         registerDocumentStartPersianBidiScript()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -811,7 +829,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         splashController = SplashWebViewController(
             context = this,
             splashContainer = splashContainer,
-            splashWebView = findViewById(R.id.agy_splash_webview)
+            initialSplashWebView = findViewById(R.id.agy_splash_webview)
         )
         splashStatus = findViewById(R.id.agy_splash_status)
         splashActions = findViewById(R.id.agy_splash_actions)
@@ -838,7 +856,6 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         webView.setBackgroundColor(Color.parseColor("#0B0D10"))
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.isVerticalScrollBarEnabled = false
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -882,6 +899,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         settings.loadWithOverviewMode = true
         settings.setSupportMultipleWindows(true)
         settings.javaScriptCanOpenWindowsAutomatically = true
+        lastDocStartBidiKey = null
         syncWebViewRemoteControlSettings()
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -1055,6 +1073,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     it.webChromeClient = null
                     runCatching { persianBidiScriptHandler?.remove() }
                     persianBidiScriptHandler = null
+                    lastDocStartBidiKey = null
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                         runCatching { WebViewCompat.removeWebMessageListener(it, "AntigravityBridge") }
                     } else {
@@ -3326,6 +3345,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onDestroy() {
         super.onDestroy()
+        splashController?.destroy()
         if (::lockController.isInitialized) lockController.destroy()
         networkMonitor?.stop()
         if (isFinishing) {

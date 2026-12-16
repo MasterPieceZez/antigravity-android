@@ -2,6 +2,13 @@
     var enableBidi = /*__ENABLE_BIDI__*/false;
     var enablePersianUi = /*__ENABLE_PERSIAN_UI__*/false;
     var inlineDict = /*__INLINE_DICT__*/null;
+    if (window.__agyBidiInstalled && typeof window.__agyApplyBidiConfig === 'function') {
+        if (inlineDict && typeof inlineDict === 'object' && window.__agyBidiState) {
+            window.__agyBidiState.faDict = inlineDict;
+        }
+        window.__agyApplyBidiConfig(enableBidi, enablePersianUi);
+        return;
+    }
     window.__agyBidiCfg = { enableBidi: enableBidi, enablePersianUi: enablePersianUi };
 
     var st = window.__agyBidiState || (window.__agyBidiState = {
@@ -836,6 +843,21 @@
     if ((enableBidi || enablePersianUi) && document.fonts && typeof document.fonts.load === 'function') {
         try { document.fonts.load('400 14px "AgyVazirmatn"').catch(function(){}); } catch (e) {}
     }
+    window.__agyBidiRefresh = function() {
+        applyAll();
+        ensureObserver();
+    };
+    window.__agyApplyBidiConfig = function(nextBidi, nextPersianUi) {
+        var cfg = window.__agyBidiCfg || (window.__agyBidiCfg = { enableBidi: false, enablePersianUi: false });
+        var changed = (cfg.enableBidi !== !!nextBidi) || (cfg.enablePersianUi !== !!nextPersianUi);
+        cfg.enableBidi = !!nextBidi;
+        cfg.enablePersianUi = !!nextPersianUi;
+        if (changed) {
+            applyAll();
+        }
+        ensureObserver();
+    };
+    window.__agyBidiInstalled = true;
     applyAll();
     ensureObserver();
 })();

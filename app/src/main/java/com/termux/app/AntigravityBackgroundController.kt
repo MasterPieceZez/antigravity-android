@@ -178,7 +178,7 @@ object AntigravityBackgroundController {
         isAgentBusy: Boolean
     ): Long {
         if (isCustomHub) return 60_000L
-        if (isForeground) return 5_000L
+        if (isForeground) return if (hubAlive && !isAgentBusy) 30_000L else 5_000L
         if (!hubAlive) return if (isScreenInteractive) 60_000L else 120_000L
         if (!isScreenInteractive && !isAgentBusy) {
             if (idleSleepTimeoutMs > 0L) {

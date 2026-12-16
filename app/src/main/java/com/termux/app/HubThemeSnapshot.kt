@@ -293,17 +293,31 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_lock_now
         )
 
+        @Volatile
+        private var cachedRawJson: String? = null
+        @Volatile
+        private var cachedSnapshot: HubThemeSnapshot? = null
+
         fun load(context: Context): HubThemeSnapshot? {
             val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_THEME_JSON, null) ?: return null
-            return runCatching { fromJson(JSONObject(raw)) }.getOrNull()
+            if (raw == cachedRawJson) {
+                cachedSnapshot?.let { return it }
+            }
+            return runCatching { fromJson(JSONObject(raw)) }.getOrNull()?.also { snap ->
+                cachedRawJson = raw
+                cachedSnapshot = snap
+            }
         }
 
         fun saveAndParse(context: Context, json: JSONObject): HubThemeSnapshot? {
             val parsed = runCatching { fromJson(json) }.getOrNull() ?: return null
+            val serialized = json.toString()
+            cachedRawJson = serialized
+            cachedSnapshot = parsed
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
-                .putString(KEY_THEME_JSON, json.toString())
+                .putString(KEY_THEME_JSON, serialized)
                 .apply()
             return parsed
         }

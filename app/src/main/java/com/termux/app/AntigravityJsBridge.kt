@@ -24,6 +24,16 @@ object AntigravityJsBridge {
     @Volatile
     private var cachedFaDictJson: String? = null
 
+    fun loadJsWarmupReady(): Boolean = AGENT_BRIDGE_JS.isNotEmpty() && PERSIAN_BIDI_TEMPLATE.isNotEmpty()
+
+    @JvmStatic
+    fun warmup(context: Context) {
+        loadJsWarmupReady()
+        if (isPersianUiEnabled(context)) {
+            preloadPersianDict(context)
+        }
+    }
+
     fun preloadPersianDict(context: Context): String? {
         cachedFaDictJson?.let { return it }
         return runCatching {

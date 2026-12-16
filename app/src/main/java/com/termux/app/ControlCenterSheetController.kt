@@ -504,7 +504,7 @@ class ControlCenterSheetController(
                     wakePart,
                     snap.activeEndpoint
                 )
-                delay(3000L)
+                delay(5000L)
             }
         }
         dialog.setOnDismissListener {

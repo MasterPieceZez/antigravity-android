@@ -633,4 +633,68 @@ class AntigravityV130RobolectricTest {
         val reinstallBtn = findById(root, "sheet_btn_reinstall_cli")!!
         assertEquals("wrap_content", reinstallBtn.getAttribute("android:layout_height"))
     }
+
+    @Test
+    fun performanceOptimizations_foregroundPollingThemeCacheAndLazySplashReclaimWork() {
+        val ctx = RuntimeEnvironment.getApplication()
+
+        // 1. Calm foreground polls every 30s instead of 5s; booting/busy keeps 5s responsiveness
+        assertEquals(
+            30_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = true,
+                isScreenInteractive = true,
+                isCustomHub = false,
+                hubAlive = true,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 0L,
+                isAgentBusy = false
+            )
+        )
+        assertEquals(
+            5_000L,
+            AntigravityBackgroundController.computeMonitorDelayMs(
+                isForeground = true,
+                isScreenInteractive = true,
+                isCustomHub = false,
+                hubAlive = false,
+                idleSleepTimeoutMs = 15 * 60_000L,
+                elapsedSinceFgMs = 0L,
+                isAgentBusy = false
+            )
+        )
+
+        // 2. HubThemeSnapshot caches parsed snapshot for identical raw JSON and honors clears
+        ctx.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val json = org.json.JSONObject().put("surfaceBg", "#12151B").put("accentColor", "#3B82F6")
+        val saved = HubThemeSnapshot.saveAndParse(ctx, json)
+        assertNotNull(saved)
+        val loaded1 = HubThemeSnapshot.load(ctx)
+        val loaded2 = HubThemeSnapshot.load(ctx)
+        assertTrue(loaded1 === loaded2)
+        ctx.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        assertNull(HubThemeSnapshot.load(ctx))
+
+        // 3. JS hooks include deduped theme snapshots, dirty-gated 8s fallback, and idempotent BiDi refresh
+        assertTrue(AntigravityJsBridge.AGENT_BRIDGE_JS.contains("lastSentThemeJson"))
+        assertTrue(AntigravityJsBridge.AGENT_BRIDGE_JS.contains("uiDirty"))
+        val bidiJs = AntigravityJsBridge.buildPersianBidiJs(enableBidi = true, enablePersianUi = false)
+        assertTrue(bidiJs.contains("__agyBidiInstalled"))
+        assertTrue(bidiJs.contains("__agyBidiRefresh"))
+        assertTrue(bidiJs.contains("__agyApplyBidiConfig"))
+        assertTrue(AntigravityJsBridge.loadJsWarmupReady())
+
+        // 4. SplashWebViewController tears down splash WebView on hide & re-creates lazily on show
+        val splashContainer = android.widget.FrameLayout(ctx)
+        splashContainer.visibility = android.view.View.GONE
+        val initialWv = android.webkit.WebView(ctx)
+        splashContainer.addView(initialWv)
+        val splashCtrl = SplashWebViewController(ctx, splashContainer, initialWv)
+        splashCtrl.onVisibilityChanged(false)
+        assertEquals(0, splashContainer.childCount)
+        splashCtrl.onVisibilityChanged(true)
+        assertEquals(1, splashContainer.childCount)
+        splashCtrl.destroy()
+        assertEquals(0, splashContainer.childCount)
+    }
 }

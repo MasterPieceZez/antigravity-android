@@ -132,6 +132,12 @@ object AntigravityEngine {
     private var cachedBridgeToken: String? = null
     @Volatile
     private var cachedHubListening: Boolean = false
+    @Volatile
+    private var cachedHubUrlValue: String? = null
+    @Volatile
+    private var cachedHubUrlPath: String? = null
+    @Volatile
+    private var cachedHubUrlMtime: Long = 0L
     private val HUB_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4400/#t=[A-Za-z0-9._-]+")
     private val HUB_BASE_URL_REGEX = Regex("https?://(?:localhost|127\\.0\\.0\\.1):4400(?:/[^\\s\"'<>]*)?")
     private val OAUTH_URL_REGEX = Regex("https://accounts\\.google\\.com/[^\\s\"'<>]+")
@@ -901,10 +907,21 @@ object AntigravityEngine {
 
     fun parseHubUrlFromLog(): String? {
         val urlFile = File(HUB_URL_FILE)
+        val urlPath = urlFile.absolutePath
         if (urlFile.isFile) {
+            val mtime = urlFile.lastModified()
+            val memUrl = cachedHubUrlValue
+            if (memUrl != null && cachedHubUrlPath == urlPath && mtime > 0L && mtime == cachedHubUrlMtime) {
+                return memUrl
+            }
             val persisted = runCatching { urlFile.readText().trim() }.getOrNull()
             val valid = persisted?.let { parseHubUrlFromText(it) }
-            if (valid != null) return valid
+            if (valid != null) {
+                cachedHubUrlValue = valid
+                cachedHubUrlPath = urlPath
+                cachedHubUrlMtime = mtime
+                return valid
+            }
         }
         val tail = readLogTail(65536)
         val fromTail = if (tail.isNotEmpty()) parseHubUrlFromText(tail) else null
@@ -924,7 +941,16 @@ object AntigravityEngine {
             file.parentFile?.mkdirs()
             file.writeText(url)
             Os.chmod(file.absolutePath, 0b110000000) // 0600
+            cachedHubUrlValue = url
+            cachedHubUrlPath = file.absolutePath
+            cachedHubUrlMtime = file.lastModified()
         }
+    }
+
+    fun invalidateHubUrlCache() {
+        cachedHubUrlValue = null
+        cachedHubUrlPath = null
+        cachedHubUrlMtime = 0L
     }
 
     fun consumePendingNotification(): PendingNotification? {
@@ -1465,6 +1491,7 @@ EOF
             }
         }
         cachedHubListening = false
+        invalidateHubUrlCache()
     }
 
     suspend fun stopBackgroundProcessesSuspend() = withContext(Dispatchers.IO) {
@@ -1479,6 +1506,7 @@ EOF
             delay(50L)
         }
         cachedHubListening = false
+        invalidateHubUrlCache()
     }
 
     internal fun formatCurlSpeed(raw: String): String {

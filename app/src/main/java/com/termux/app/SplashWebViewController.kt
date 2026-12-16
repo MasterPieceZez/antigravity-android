@@ -19,36 +19,36 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Hosts the cached, offline WebView loading animation inside [agy_splash_container],
- * serving bundled assets exclusively via RAM cache + [WebViewAssetLoader] and stopping
- * rendering/audio immediately when the splash overlay is hidden.
+ * serving bundled assets exclusively via RAM cache + [WebViewAssetLoader] and tearing down
+ * the splash WebView + RAM cache immediately once hidden (recreating lazily if needed later).
  */
 class SplashWebViewController(
     private val context: Context,
     private val splashContainer: View,
-    private val splashWebView: WebView?
+    initialSplashWebView: WebView?
 ) {
     private val appContext = context.applicationContext
     private val assetLoader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(appContext))
         .build()
 
+    private var splashWebView: WebView? = initialSplashWebView
     private var isActive = false
     private var isLoaded = false
     private var isDestroyed = false
 
     init {
-        preloadAssets(appContext)
-        configureWebView()
         if (splashContainer.isVisible) {
+            preloadAssets(appContext)
+            configureWebView(splashWebView)
             onVisibilityChanged(true)
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun configureWebView() {
-        val wv = splashWebView ?: return
+    private fun configureWebView(wv: WebView?) {
+        wv ?: return
         wv.setBackgroundColor("#0B0D10".toColorInt())
-        wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         wv.isVerticalScrollBarEnabled = false
         wv.isHorizontalScrollBarEnabled = false
         wv.overScrollMode = View.OVER_SCROLL_NEVER
@@ -62,7 +62,6 @@ class SplashWebViewController(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 offscreenPreRaster = !AntigravityMemoryHelper.isLowRamDevice(appContext)
             }
-            mediaPlaybackRequiresUserGesture = false
             builtInZoomControls = false
             displayZoomControls = false
             setSupportZoom(false)
@@ -111,24 +110,54 @@ class SplashWebViewController(
         }
     }
 
+    private fun ensureSplashWebView(): WebView? {
+        splashWebView?.let { return it }
+        val container = splashContainer as? ViewGroup ?: return null
+        val created = runCatching {
+            WebView(container.context).apply {
+                id = com.termux.R.id.agy_splash_webview
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+        }.getOrNull() ?: return null
+        container.addView(created, 0)
+        configureWebView(created)
+        splashWebView = created
+        return created
+    }
+
+    private fun releaseSplashWebView() {
+        val wv = splashWebView ?: return
+        splashWebView = null
+        runCatching {
+            wv.evaluateJavascript("window.__agySplashStop && window.__agySplashStop();", null)
+        }
+        runCatching {
+            wv.stopLoading()
+            wv.loadUrl("about:blank")
+        }
+        runCatching { (wv.parent as? ViewGroup)?.removeView(wv) }
+        runCatching { wv.destroy() }
+    }
+
     fun onVisibilityChanged(visible: Boolean) {
         if (isDestroyed) return
-        val wv = splashWebView ?: return
         if (visible) {
+            preloadAssets(appContext)
+            val wv = ensureSplashWebView() ?: return
             if (!isActive || !isLoaded) {
                 isActive = true
                 isLoaded = true
                 wv.onResume()
                 wv.loadUrl(SPLASH_ASSET_URL)
             }
-        } else if (isActive || isLoaded) {
+        } else if (isActive || isLoaded || splashWebView != null) {
             isActive = false
             isLoaded = false
-            runCatching {
-                wv.evaluateJavascript("window.__agySplashStop && window.__agySplashStop();", null)
-                wv.loadUrl("about:blank")
-                wv.onPause()
-            }
+            releaseSplashWebView()
+            clearAssetCache()
         }
     }
 
@@ -147,13 +176,8 @@ class SplashWebViewController(
         isDestroyed = true
         isActive = false
         isLoaded = false
-        val wv = splashWebView ?: return
-        runCatching {
-            wv.evaluateJavascript("window.__agySplashStop && window.__agySplashStop();", null)
-            wv.stopLoading()
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.destroy()
-        }
+        releaseSplashWebView()
+        clearAssetCache()
     }
 
     companion object {
@@ -168,6 +192,11 @@ class SplashWebViewController(
             "fonts/DMSans-latin-ext.woff2"
         )
         private val assetByteCache = ConcurrentHashMap<String, ByteArray>()
+
+        @JvmStatic
+        fun clearAssetCache() {
+            assetByteCache.clear()
+        }
 
         @JvmStatic
         fun preloadAssets(context: Context) {
