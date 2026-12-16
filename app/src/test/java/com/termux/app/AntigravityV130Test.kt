@@ -697,4 +697,53 @@ class AntigravityV130RobolectricTest {
         splashCtrl.destroy()
         assertEquals(0, splashContainer.childCount)
     }
+
+    @Test
+    fun numericPinPad_measuresAllThreeColumnsWithoutClippingInRtl() {
+        val activity = org.robolectric.Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java)
+            .create().get()
+        val overlay = android.widget.FrameLayout(activity)
+        val controller = AntigravityLockController(
+            activity = activity,
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),
+            lockOverlay = overlay
+        )
+        val dp = activity.resources.displayMetrics.density
+        val palette = AntigravityDialogHelper.resolvePalette(activity)
+        val pad = controller.buildNumericPinPad(
+            palette = palette,
+            dp = dp,
+            maxDigits = 8,
+            showBiometricKey = false,
+            showConfirmKey = true,
+            onBiometricClick = {},
+            onPinCompleteOrSubmit = { _, _ -> }
+        )
+        val container = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
+        }
+        val status = android.widget.TextView(activity).apply {
+            text = "پین جدید (۴ تا ۸ رقم) را وارد کرده و ✓ را بزنید"
+            gravity = android.view.Gravity.CENTER
+        }
+        container.addView(status)
+        container.addView(pad)
+
+        val wSpec = android.view.View.MeasureSpec.makeMeasureSpec(950, android.view.View.MeasureSpec.AT_MOST)
+        val hSpec = android.view.View.MeasureSpec.makeMeasureSpec(2000, android.view.View.MeasureSpec.AT_MOST)
+        container.measure(wSpec, hSpec)
+        container.layout(0, 0, container.measuredWidth, container.measuredHeight)
+
+        val root = (pad as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+        val firstRow = root.getChildAt(1) as android.view.ViewGroup
+        val k0 = firstRow.getChildAt(0)
+        val k1 = firstRow.getChildAt(1)
+        val k2 = firstRow.getChildAt(2)
+        assertTrue("Expected pad width >= 200dp (${200 * dp}), was ${pad.measuredWidth}", pad.measuredWidth >= (200 * dp).toInt())
+        assertTrue("Expected root width >= 200dp (${200 * dp}), was ${root.measuredWidth}", root.measuredWidth >= (200 * dp).toInt())
+        assertTrue("Expected all 3 keys strictly inside firstRow: k0=${k0.left}, k2=${k2.right}, row=${firstRow.width}", k0.left >= 0 && k1.left > k0.right && k2.right <= firstRow.width)
+    }
 }

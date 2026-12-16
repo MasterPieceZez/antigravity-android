@@ -15,7 +15,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * cold-start & background re-locking, and themed credential setup/verification dialogs.
  */
 class AntigravityLockController(
-    private val activity: AppCompatActivity,
+    private val activity: FragmentActivity,
     private val scope: CoroutineScope,
     private val lockOverlay: FrameLayout,
     private val onUnlocked: () -> Unit = {}
@@ -488,6 +488,10 @@ class AntigravityLockController(
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setPadding((16 * dp).roundToInt(), (12 * dp).roundToInt(), (16 * dp).roundToInt(), (8 * dp).roundToInt())
         }
         val status = TextView(activity).apply {
@@ -495,6 +499,10 @@ class AntigravityLockController(
             setTextColor(palette.textSecondary)
             textSize = 12.5f
             gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         container.addView(status)
 
@@ -547,6 +555,10 @@ class AntigravityLockController(
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setPadding((16 * dp).roundToInt(), (12 * dp).roundToInt(), (16 * dp).roundToInt(), (8 * dp).roundToInt())
         }
         val status = TextView(activity).apply {
@@ -554,6 +566,10 @@ class AntigravityLockController(
             setTextColor(palette.textSecondary)
             textSize = 12.5f
             gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         val patternView = PatternLockView(activity).apply {
             setThemeColors(palette.textSecondary, palette.borderColor, palette.accentColor)
@@ -610,6 +626,10 @@ class AntigravityLockController(
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setPadding((16 * dp).roundToInt(), (10 * dp).roundToInt(), (16 * dp).roundToInt(), (8 * dp).roundToInt())
         }
         val status = TextView(activity).apply {
@@ -617,6 +637,10 @@ class AntigravityLockController(
             setTextColor(palette.textSecondary)
             textSize = 12.5f
             gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         container.addView(status)
 
@@ -669,6 +693,10 @@ class AntigravityLockController(
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setPadding((16 * dp).roundToInt(), (10 * dp).roundToInt(), (16 * dp).roundToInt(), (8 * dp).roundToInt())
         }
         val status = TextView(activity).apply {
@@ -676,6 +704,10 @@ class AntigravityLockController(
             setTextColor(palette.textSecondary)
             textSize = 12.5f
             gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         val patternView = PatternLockView(activity).apply {
             setThemeColors(palette.textSecondary, palette.borderColor, palette.accentColor)
@@ -732,7 +764,7 @@ class AntigravityLockController(
     // Shared Numeric Keypad Builder
     // -----------------------------------------------------------------------------------------
 
-    private fun buildNumericPinPad(
+    internal fun buildNumericPinPad(
         palette: AntigravityDialogHelper.Palette,
         dp: Float,
         maxDigits: Int,
@@ -745,12 +777,8 @@ class AntigravityLockController(
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (10 * dp).roundToInt()
-            }
+            clipChildren = false
+            clipToPadding = false
         }
 
         val dotsRow = LinearLayout(activity).apply {
@@ -820,6 +848,10 @@ class AntigravityLockController(
             val rowLayout = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             }
             for (token in row) {
                 if (token.isEmpty()) {
@@ -863,7 +895,7 @@ class AntigravityLockController(
                     val ripple = ColorStateList.valueOf(
                         Color.argb(40, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor))
                     )
-                    background = RippleDrawable(ripple, shape, null)
+                    background = runCatching { RippleDrawable(ripple, shape, null) }.getOrDefault(shape)
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
@@ -898,7 +930,22 @@ class AntigravityLockController(
         // Propagate disabled state smoothly during cooldown
         return object : FrameLayout(activity) {
             init {
-                addView(root)
+                clipChildren = false
+                clipToPadding = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                addView(
+                    root,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER_HORIZONTAL
+                    ).apply {
+                        topMargin = (10 * dp).roundToInt()
+                    }
+                )
             }
             override fun setEnabled(enabled: Boolean) {
                 super.setEnabled(enabled)
@@ -932,7 +979,7 @@ class AntigravityLockController(
                 }
             }
             val ripple = ColorStateList.valueOf(Color.argb(40, 255, 255, 255))
-            background = RippleDrawable(ripple, shape, null)
+            background = runCatching { RippleDrawable(ripple, shape, null) }.getOrDefault(shape)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
