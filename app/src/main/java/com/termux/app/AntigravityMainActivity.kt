@@ -50,6 +50,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -131,6 +132,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private var splashController: SplashWebViewController? = null
     private lateinit var splashStatus: TextView
     private lateinit var splashActions: View
+    private lateinit var lockOverlay: FrameLayout
+    private lateinit var lockController: AntigravityLockController
     private lateinit var btnSplashRetry: View
     private lateinit var btnSplashTerminal: View
     private lateinit var btnSplashLogs: View
@@ -820,6 +823,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         floatingPill = findViewById(R.id.agy_floating_pill)
         pillControlsBtn = findViewById(R.id.pill_btn_controls)
         pillCollapseBtn = findViewById(R.id.pill_btn_collapse)
+        lockOverlay = findViewById(R.id.agy_app_lock_overlay)
 
         btnGrantStorage = findViewById(R.id.btn_grant_storage)
         btnGrantBattery = findViewById(R.id.btn_grant_battery)
@@ -1208,6 +1212,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun launchPhotoPicker(isMultiple: Boolean) {
+        if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
         val req = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         runCatching {
             if (isMultiple) {
@@ -1241,6 +1246,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             }
         }
         runCatching {
+            if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
             fileChooserLauncher.launch(intent)
         }.onFailure {
             fileUploadCallback?.onReceiveValue(null)
@@ -1398,6 +1404,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun setupControllers() {
+        lockController = AntigravityLockController(
+            activity = this,
+            scope = lifecycleScope,
+            lockOverlay = lockOverlay
+        )
+        lockController.lockIfNeededOnColdStart()
+
         terminalController = EmbeddedTerminalController(
             activity = this,
             prefsName = PREFS_NAME,
@@ -1503,6 +1516,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             activity = this,
             callbacks = object : RemoteHubController.Callbacks {
                 override fun onLaunchQrScanner() {
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
                     val opts = ScanOptions().apply {
                         setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                         setPrompt(getString(R.string.agy_btn_scan_qr))
@@ -1725,6 +1739,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     runBackupFlow(mode, progressBar, statusText)
                 }
                 override fun onSaveBackupAs(mode: BackupMode, progressBar: ProgressBar, statusText: TextView) {
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
                     pendingSaveBackupMode = mode
                     pendingSaveBackupProgress = progressBar
                     pendingSaveBackupStatus = statusText
@@ -1737,6 +1752,27 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     promptRestoreArchive(progressBar, statusText, dialog)
                 }
                 override fun onCopyText(label: String, text: String) = copyToClipboard(label, text)
+                override fun onVerifyCurrentLock(onVerified: () -> Unit) {
+                    if (::lockController.isInitialized) lockController.verifyCurrentLock(onVerified) else onVerified()
+                }
+                override fun onSetupNumericPin(onConfigured: () -> Unit) {
+                    if (::lockController.isInitialized) lockController.promptSetupNumericPin(onConfigured)
+                }
+                override fun onSetupPattern(onConfigured: () -> Unit) {
+                    if (::lockController.isInitialized) lockController.promptSetupPattern(onConfigured)
+                }
+                override fun onTriggerBiometricVerify(
+                    allowDeviceCredential: Boolean,
+                    onError: (String) -> Unit,
+                    onVerified: () -> Unit
+                ) {
+                    if (::lockController.isInitialized) {
+                        lockController.launchBiometricAuth(allowDeviceCredential, onError, onVerified)
+                    }
+                }
+                override fun onLockNow() {
+                    if (::lockController.isInitialized) lockController.lockNow()
+                }
                 override fun onSheetDismissed(dialog: BottomSheetDialog) {
                     if (pendingRestoreDialog === dialog) {
                         pendingRestoreDialog = null
@@ -1761,6 +1797,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private fun openExternalUri(uri: Uri) {
         val scheme = uri.scheme?.lowercase(Locale.US) ?: return
         if (scheme != "http" && scheme != "https" && scheme != "mailto") return
+        if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
         if (scheme == "http" || scheme == "https") {
             val customTabs = runCatching {
                 CustomTabsIntent.Builder()
@@ -1988,6 +2025,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onStart() {
         super.onStart()
+        if (::lockController.isInitialized) {
+            lockController.onHostStart()
+        }
         if (::webView.isInitialized) {
             runCatching { webView.resumeTimers() }
         }
@@ -2122,6 +2162,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onStop() {
         super.onStop()
+        if (::lockController.isInitialized) {
+            lockController.onHostStop(isChangingConfigurations)
+        }
         if (::webView.isInitialized && !isChangingConfigurations && !AntigravityBackgroundController.isAgentBusy()) {
             runCatching { webView.pauseTimers() }
         }
@@ -2611,6 +2654,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun showControlCenter() {
+        if (::lockController.isInitialized && lockController.isLocked()) return
         if (hubViewModel.currentState.isSwitchingAccount) {
             Toast.makeText(this, R.string.agy_account_busy, Toast.LENGTH_SHORT).show()
             return
@@ -2895,6 +2939,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:$packageName")
                     )
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
                     runCatching { installPermissionLauncher.launch(intent) }
                         .onFailure {
                             Toast.makeText(
@@ -3104,6 +3149,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         pendingRestoreSheetProgress = progressBar
                         pendingRestoreSheetStatus = statusView
                         pendingRestoreDialog = sheetToDismiss
+                        if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
                         backupFilePickerLauncher.launch(arrayOf("*/*"))
                     }
                 }
@@ -3252,6 +3298,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun handleBackNavigation() {
+        if (::lockController.isInitialized && lockController.isLocked()) {
+            moveTaskToBack(true)
+            return
+        }
         if (terminalContainer.visibility == View.VISIBLE) {
             hideTerminalView()
             return
@@ -3276,6 +3326,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (::lockController.isInitialized) lockController.destroy()
         networkMonitor?.stop()
         if (isFinishing) {
             AntigravityEngine.cancelInstall()

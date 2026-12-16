@@ -66,7 +66,7 @@
     <string name="agy_status_hub_offline">هاب آنتی‌گرویتی (۴۴۰۰): آفلاین</string>
     <string name="agy_status_data_saver">صرفه‌جویی داده: AGY_CLI_DISABLE_AUTO_UPDATE=1</string>
 
-    <string name="agy_section_accounts">حساب‌ها و جابه‌جایی خودکار سهمیه</string>
+    <string name="agy_section_accounts">حساب‌ها و سهمیه</string>
     <string name="agy_active_account_checking">فعال: در حال بررسی…</string>
     <string name="agy_active_account_email">فعال: %1$s</string>
     <string name="agy_active_account_none">هیچ حساب فعالی وارد نشده است</string>
@@ -91,7 +91,7 @@
     <string name="agy_btn_view_logs">مشاهده لاگ‌ها</string>
     <string name="agy_btn_clear_cache">پاک‌سازی کش</string>
     <string name="agy_btn_check_updates">بررسی آپدیت</string>
-    <string name="agy_btn_reinstall_cli">نصب مجدد / آپدیت CLI آنتی‌گرویتی</string>
+    <string name="agy_btn_reinstall_cli">نصب مجدد / آپدیت CLI</string>
 
     <string name="agy_section_power_alerts">انرژی و هشدارهای ایجنت</string>
     <string name="agy_switch_keep_screen_on">روشن نگه داشتن صفحه هنگام باز بودن برنامه</string>
@@ -101,7 +101,7 @@
     <string name="agy_btn_test_alert">تست اعلان</string>
     <string name="agy_btn_android12_fix">رفع محدودیت اندروید ۱۲+</string>
 
-    <string name="agy_section_backup">پشتیبان‌گیری و بازیابی آفلاین (.tar.zst)</string>
+    <string name="agy_section_backup">پشتیبان‌گیری و بازیابی</string>
     <string name="agy_btn_backup_full">بکاپ کامل</string>
     <string name="agy_btn_backup_packages">فقط بسته‌ها</string>
     <string name="agy_btn_restore_backup">بازیابی بکاپ (.tar.zst)</string>
@@ -302,7 +302,7 @@
     <string name="agy_qs_tile_online">هاب آنلاین</string>
     <string name="agy_qs_tile_stopped">متوقف شده</string>
     <string name="agy_status_resources_loading">حافظه و CLI: در حال بررسی…</string>
-    <string name="agy_status_resources_fmt">اپ: %1$d مگابایت • هاب: %2$s • نسخه: %3$s • قفل بیداری: %4$s • %5$s</string>
+    <string name="agy_status_resources_fmt">اپ: %1$d مگابایت • هاب: %2$s • نسخه: \u200E%3$s\u200E • قفل بیداری: %4$s • \u200E%5$s\u200E</string>
     <string name="agy_switch_pull_to_refresh">کشیدن به پایین برای تازه‌سازی (Pull-to-Refresh)</string>
     <string name="agy_label_webview_zoom">اندازه متن WebView</string>
     <string name="agy_switch_idle_sleep">خواب خودکار (توقف هاب محلی پس از ۱۵ دقیقه در پس‌زمینه)</string>
@@ -378,9 +378,41 @@
     <string name="agy_summary_sleep_fmt">خواب %1$d دقیقه</string>
     <string name="agy_section_display_lang">نمایش و زبان</string>
     <string name="agy_section_hub_updates">هاب، لاگ‌ها و آپدیت</string>
-    <string name="agy_btn_reload_short">بارگذاری</string>
-    <string name="agy_btn_restart_short">راه‌اندازی</string>
+    <string name="agy_btn_reload_short">بازخوانی</string>
+    <string name="agy_btn_restart_short">شروع مجدد</string>
     <string name="agy_btn_files_short">فایل‌ها</string>
     <string name="agy_popup_open_in_browser">مرورگر</string>
     <string name="agy_update_version_row">نصب‌شده %1$s  ←  جدیدترین %2$s</string>
+
+    <!-- Security & App Lock -->
+    <string name="agy_section_security">امنیت و قفل برنامه</string>
+    <string name="agy_lock_method_label">روش قفل‌گشایی</string>
+    <string name="agy_lock_method_off">خاموش</string>
+    <string name="agy_lock_method_biometric">بیومتریک</string>
+    <string name="agy_lock_method_pin">پین عددی</string>
+    <string name="agy_lock_method_pattern">قفل الگویی</string>
+    <string name="agy_lock_switch_biometric_quick">باز کردن سریع با اثر انگشت / چهره</string>
+    <string name="agy_lock_btn_change_credential">تغییر پین / الگو</string>
+    <string name="agy_lock_btn_lock_now">قفل فوری</string>
+    <string name="agy_lock_screen_title">آنتی‌گرویتی قفل شده است</string>
+    <string name="agy_lock_prompt_biometric">برای ورود هویت بیومتریک خود را تأیید کنید</string>
+    <string name="agy_lock_prompt_pin">پین عددی خود را وارد کنید</string>
+    <string name="agy_lock_prompt_pattern">الگوی بازگشایی خود را رسم کنید</string>
+    <string name="agy_lock_btn_unlock_biometric">باز کردن با بیومتریک</string>
+    <string name="agy_lock_use_fallback">استفاده از پین / الگو</string>
+    <string name="agy_lock_biometric_unavailable">بیومتریک روی این دستگاه در دسترس نیست</string>
+    <string name="agy_lock_wrong_pin">پین اشتباه است (%1$d تلاش باقی‌مانده)</string>
+    <string name="agy_lock_wrong_pattern">الگو اشتباه است (%1$d تلاش باقی‌مانده)</string>
+    <string name="agy_lock_cooldown_wait">تلاش‌های ناموفق زیاد بود. %1$d ثانیه دیگر صبر کنید</string>
+    <string name="agy_lock_pattern_too_short">حداقل ۴ نقطه را به هم وصل کنید</string>
+    <string name="agy_lock_pin_length_error">۴ تا ۸ رقم وارد کنید</string>
+    <string name="agy_lock_setup_pin_step1">پین جدید (۴ تا ۸ رقم) را وارد کرده و ✓ را بزنید</string>
+    <string name="agy_lock_setup_pin_step2">پین را مجدداً وارد کرده و ✓ را بزنید</string>
+    <string name="agy_lock_setup_pattern_step1">الگوی جدید را رسم کنید (حداقل ۴ نقطه)</string>
+    <string name="agy_lock_setup_pattern_step2">الگو را دوباره برای تأیید رسم کنید</string>
+    <string name="agy_lock_setup_mismatch">مطابقت ندارد — دوباره تلاش کنید</string>
+    <string name="agy_lock_verify_current_title">تأیید قفل فعلی</string>
+    <string name="agy_lock_verify_current_msg">پیش از تغییر تنظیمات امنیت، قفل فعلی را تأیید کنید</string>
+    <string name="agy_lock_toast_updated">قفل برنامه به‌روزرسانی شد</string>
+    <string name="agy_lock_toast_disabled">قفل برنامه غیرفعال شد</string>
 </resources>

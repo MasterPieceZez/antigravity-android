@@ -24,12 +24,31 @@ data class ResourceSnapshot(
 object AntigravityResourceMonitor {
 
     private val VM_RSS_REGEX = Regex("""VmRSS:\s+(\d+)\s+kB""")
+    private val SEMVER_REGEX = Regex("""\bv?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?)\b""")
 
     @Volatile
     private var cachedCliVersion: String? = null
 
     fun invalidateCliVersionCache() {
         cachedCliVersion = null
+    }
+
+    internal fun parseVersionOutput(rawOutput: String): String? {
+        val cleanLines = rawOutput.lineSequence()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotEmpty() &&
+                    !line.startsWith("ERROR:", ignoreCase = true) &&
+                    !line.startsWith("WARNING:", ignoreCase = true) &&
+                    !line.startsWith("WARN:", ignoreCase = true) &&
+                    !line.startsWith("E0") &&
+                    !line.startsWith("W0")
+            }
+            .toList()
+        if (cleanLines.isEmpty()) return null
+        val versionLine = cleanLines.firstOrNull { SEMVER_REGEX.containsMatchIn(it) }
+            ?: cleanLines.firstOrNull()
+        return versionLine?.take(32)?.takeIf { it.isNotEmpty() }
     }
 
     internal fun parseVmRssKb(procStatusText: String): Int? {
@@ -105,8 +124,7 @@ object AntigravityResourceMonitor {
             if (buf.isEmpty()) return null
             val n = input.read(buf)
             if (n <= 0) return null
-            return String(buf, 0, n, Charsets.UTF_8).trim().lineSequence()
-                .firstOrNull()?.trim()?.take(32)?.takeIf { it.isNotEmpty() }
+            return parseVersionOutput(String(buf, 0, n, Charsets.UTF_8))
         } finally {
             proc.stopIfRunning()
             runCatching { proc.inputStream.close() }

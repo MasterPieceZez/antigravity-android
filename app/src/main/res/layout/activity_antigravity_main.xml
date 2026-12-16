@@ -675,4 +675,15 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Full-screen App Lock overlay (Biometric / Numeric PIN / Pattern) -->
+    <FrameLayout
+        android:id="@+id/agy_app_lock_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#0B0D10"
+        android:clickable="true"
+        android:elevation="24dp"
+        android:focusable="true"
+        android:visibility="gone" />
+
 </FrameLayout>

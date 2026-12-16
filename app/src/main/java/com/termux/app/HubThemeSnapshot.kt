@@ -211,7 +211,8 @@ data class HubThemeSnapshot(
                     val btnTextColor = when (child.id) {
                         R.id.sheet_btn_check_update,
                         R.id.sheet_btn_remote_hub,
-                        R.id.sheet_btn_backup_save_as -> accentColor
+                        R.id.sheet_btn_backup_save_as,
+                        R.id.sheet_btn_lock_now -> accentColor
                         R.id.sheet_btn_clear_cache,
                         R.id.sheet_btn_reinstall_cli,
                         R.id.sheet_btn_phantom_fix -> textSecondary
@@ -220,7 +221,10 @@ data class HubThemeSnapshot(
                     child.setTextColor(btnTextColor)
                 }
                 child is TextView -> {
-                    if (child.id == R.id.txt_app_language_value || child.id == R.id.txt_idle_sleep_value) {
+                    if (child.id == R.id.txt_app_language_value ||
+                        child.id == R.id.txt_idle_sleep_value ||
+                        child.id == R.id.txt_lock_mode_value
+                    ) {
                         child.setTextColor(accentColor)
                         continue
                     }
@@ -232,11 +236,13 @@ data class HubThemeSnapshot(
                             child.id == R.id.txt_webview_zoom_value ||
                             child.id == R.id.summary_accounts ||
                             child.id == R.id.summary_display ||
+                            child.id == R.id.summary_security ||
                             child.id == R.id.summary_power ||
                             child.id == R.id.summary_hub_tools ||
                             child.id == R.id.summary_backup ||
                             child.id == R.id.chevron_accounts ||
                             child.id == R.id.chevron_display ||
+                            child.id == R.id.chevron_security ||
                             child.id == R.id.chevron_power ||
                             child.id == R.id.chevron_hub_tools ||
                             child.id == R.id.chevron_backup -> true
@@ -282,7 +288,9 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_backup_packages,
             R.id.sheet_btn_backup_workspace,
             R.id.sheet_btn_backup_save_as,
-            R.id.sheet_btn_cancel_backup_restore
+            R.id.sheet_btn_cancel_backup_restore,
+            R.id.sheet_btn_change_credential,
+            R.id.sheet_btn_lock_now
         )
 
         fun load(context: Context): HubThemeSnapshot? {

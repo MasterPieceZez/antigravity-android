@@ -67,6 +67,11 @@ class ControlCenterSheetController(
         fun onCancelBackupRestore()
         fun onPromptRestore(progressBar: ProgressBar, statusText: TextView, dialog: BottomSheetDialog)
         fun onCopyText(label: String, text: String)
+        fun onVerifyCurrentLock(onVerified: () -> Unit)
+        fun onSetupNumericPin(onConfigured: () -> Unit)
+        fun onSetupPattern(onConfigured: () -> Unit)
+        fun onTriggerBiometricVerify(allowDeviceCredential: Boolean, onError: (String) -> Unit, onVerified: () -> Unit)
+        fun onLockNow()
         fun onSheetDismissed(dialog: BottomSheetDialog)
     }
 
@@ -97,6 +102,11 @@ class ControlCenterSheetController(
                 view.findViewById(R.id.header_display),
                 view.findViewById(R.id.body_display),
                 view.findViewById(R.id.chevron_display)
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_security),
+                view.findViewById(R.id.body_security),
+                view.findViewById(R.id.chevron_security)
             ),
             DropdownSection(
                 view.findViewById(R.id.header_power),
@@ -139,6 +149,7 @@ class ControlCenterSheetController(
 
         val summaryAccounts = view.findViewById<TextView>(R.id.summary_accounts)
         val summaryDisplay = view.findViewById<TextView>(R.id.summary_display)
+        val summarySecurity = view.findViewById<TextView>(R.id.summary_security)
         val summaryPower = view.findViewById<TextView>(R.id.summary_power)
         val summaryHubTools = view.findViewById<TextView>(R.id.summary_hub_tools)
         val summaryBackup = view.findViewById<TextView>(R.id.summary_backup)
@@ -256,6 +267,117 @@ class ControlCenterSheetController(
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
+
+        // Security & App Lock
+        val rowLockMode = view.findViewById<View>(R.id.row_lock_mode)
+        val txtLockModeValue = view.findViewById<TextView>(R.id.txt_lock_mode_value)
+        val switchLockBioQuick = view.findViewById<Switch>(R.id.switch_lock_biometric_unlock)
+        val rowSecurityActions = view.findViewById<View>(R.id.row_security_lock_actions)
+        val btnChangeCredential = view.findViewById<View>(R.id.sheet_btn_change_credential)
+        val btnLockNow = view.findViewById<View>(R.id.sheet_btn_lock_now)
+
+        fun formatLockMethodLabel(method: AppLockMethod): String = when (method) {
+            AppLockMethod.NONE -> activity.getString(R.string.agy_lock_method_off)
+            AppLockMethod.BIOMETRIC_ONLY -> activity.getString(R.string.agy_lock_method_biometric)
+            AppLockMethod.NUMERIC_PIN -> activity.getString(R.string.agy_lock_method_pin)
+            AppLockMethod.PATTERN -> activity.getString(R.string.agy_lock_method_pattern)
+        }
+
+        fun refreshSecuritySection() {
+            val method = AntigravityLockStore.getLockMethod(activity)
+            val label = formatLockMethodLabel(method)
+            summarySecurity.text = label
+            txtLockModeValue.text = label
+
+            val canBio = AntigravityLockStore.canUseBiometricPrompt(activity, allowDeviceCredential = false)
+            val hasSecretCred = method == AppLockMethod.NUMERIC_PIN || method == AppLockMethod.PATTERN
+            switchLockBioQuick.visibility = if (hasSecretCred && canBio) View.VISIBLE else View.GONE
+            switchLockBioQuick.isChecked = AntigravityLockStore.isBiometricQuickUnlockEnabled(activity)
+
+            rowSecurityActions.visibility = if (method != AppLockMethod.NONE) View.VISIBLE else View.GONE
+            btnChangeCredential.visibility = if (hasSecretCred) View.VISIBLE else View.GONE
+        }
+
+        refreshSecuritySection()
+
+        switchLockBioQuick.setOnCheckedChangeListener { _, checked ->
+            AntigravityLockStore.setBiometricQuickUnlockEnabled(activity, checked)
+        }
+
+        btnChangeCredential.setOnClickListener {
+            callbacks.onVerifyCurrentLock {
+                when (AntigravityLockStore.getLockMethod(activity)) {
+                    AppLockMethod.NUMERIC_PIN -> callbacks.onSetupNumericPin {
+                        refreshSecuritySection()
+                        Toast.makeText(activity, R.string.agy_lock_toast_updated, Toast.LENGTH_SHORT).show()
+                    }
+                    AppLockMethod.PATTERN -> callbacks.onSetupPattern {
+                        refreshSecuritySection()
+                        Toast.makeText(activity, R.string.agy_lock_toast_updated, Toast.LENGTH_SHORT).show()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        btnLockNow.setOnClickListener {
+            dialog.dismiss()
+            callbacks.onLockNow()
+        }
+
+        rowLockMode.setOnClickListener {
+            val bioHardwareReady = AntigravityLockStore.canUseBiometricPrompt(activity, allowDeviceCredential = true)
+            val methods = mutableListOf(
+                AppLockMethod.NONE,
+                AppLockMethod.NUMERIC_PIN,
+                AppLockMethod.PATTERN
+            )
+            if (bioHardwareReady) {
+                methods.add(1, AppLockMethod.BIOMETRIC_ONLY)
+            }
+            val labels = methods.map { formatLockMethodLabel(it) }.toTypedArray()
+            val curIdx = methods.indexOf(AntigravityLockStore.getLockMethod(activity)).coerceAtLeast(0)
+            val b = AntigravityDialogHelper.builder(activity)
+                .setTitle(R.string.agy_lock_method_label)
+                .setSingleChoiceItems(labels, curIdx) { d, which ->
+                    val chosen = methods[which]
+                    d.dismiss()
+                    if (chosen == AntigravityLockStore.getLockMethod(activity)) return@setSingleChoiceItems
+                    callbacks.onVerifyCurrentLock {
+                        when (chosen) {
+                            AppLockMethod.NONE -> {
+                                AntigravityLockStore.clearLock(activity)
+                                refreshSecuritySection()
+                                Toast.makeText(activity, R.string.agy_lock_toast_disabled, Toast.LENGTH_SHORT).show()
+                            }
+                            AppLockMethod.BIOMETRIC_ONLY -> {
+                                callbacks.onTriggerBiometricVerify(
+                                    true,
+                                    { err -> Toast.makeText(activity, err, Toast.LENGTH_SHORT).show() }
+                                ) {
+                                    AntigravityLockStore.setBiometricOnly(activity)
+                                    refreshSecuritySection()
+                                    Toast.makeText(activity, R.string.agy_lock_toast_updated, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            AppLockMethod.NUMERIC_PIN -> {
+                                callbacks.onSetupNumericPin {
+                                    refreshSecuritySection()
+                                    Toast.makeText(activity, R.string.agy_lock_toast_updated, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            AppLockMethod.PATTERN -> {
+                                callbacks.onSetupPattern {
+                                    refreshSecuritySection()
+                                    Toast.makeText(activity, R.string.agy_lock_toast_updated, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+            AntigravityDialogHelper.showThemed(b, activity)
+        }
 
         // Power & Alerts
         val switchScreenOn = view.findViewById<Switch>(R.id.switch_keep_screen_on)
@@ -651,12 +773,15 @@ class ControlCenterSheetController(
                     }
                     else -> ""
                 }
-                text = "${acct.email}$statusSuffix"
+                text = "\u200E${acct.email}\u200E$statusSuffix"
                 setTextColor(activity.getColor(if (acct.isActive) R.color.agy_accent else R.color.agy_text_primary))
                 textSize = 12.5f
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (10 * dp).toInt()
+                }
             }
             row.addView(label)
             snap?.applyToAccountRow(row, label, acct.isActive)
@@ -668,7 +793,7 @@ class ControlCenterSheetController(
                     setBackgroundResource(R.drawable.agy_btn_primary)
                     textSize = 11.5f
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    setPadding((10 * dp).toInt(), (5 * dp).toInt(), (10 * dp).toInt(), (5 * dp).toInt())
+                    setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
                     setOnClickListener {
                         dialog.dismiss()
                         callbacks.onSwitchAccount(acct)
@@ -682,6 +807,12 @@ class ControlCenterSheetController(
                     setTextColor(snap?.textSecondary ?: activity.getColor(R.color.agy_text_secondary))
                     textSize = 13f
                     setPadding((10 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginStart = (4 * dp).toInt()
+                    }
                     setOnClickListener {
                         val b = AntigravityDialogHelper.builder(activity)
                             .setTitle(R.string.agy_confirm_delete_account_title)

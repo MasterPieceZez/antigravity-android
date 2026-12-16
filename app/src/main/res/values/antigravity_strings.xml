@@ -10,7 +10,7 @@
     <string name="agy_status_hub_offline">Antigravity Hub (4400): Offline</string>
     <string name="agy_status_data_saver">Data Saver: AGY_CLI_DISABLE_AUTO_UPDATE=1</string>
 
-    <string name="agy_section_accounts">Accounts &amp; Quota Failover</string>
+    <string name="agy_section_accounts">Accounts &amp; Quota</string>
     <string name="agy_active_account_checking">Active: Checking…</string>
     <string name="agy_active_account_email">Active: %1$s</string>
     <string name="agy_active_account_none">No active account signed in</string>
@@ -35,7 +35,7 @@
     <string name="agy_btn_view_logs">View Hub Logs</string>
     <string name="agy_btn_clear_cache">Clear Cache</string>
     <string name="agy_btn_check_updates">Check Updates</string>
-    <string name="agy_btn_reinstall_cli">Reinstall / Update Antigravity CLI</string>
+    <string name="agy_btn_reinstall_cli">Reinstall / Update CLI</string>
 
     <string name="agy_section_power_alerts">Power &amp; Agent Alerts</string>
     <string name="agy_switch_keep_screen_on">Keep screen awake while open</string>
@@ -45,7 +45,7 @@
     <string name="agy_btn_test_alert">Test Alert</string>
     <string name="agy_btn_android12_fix">Android 12+ Fix</string>
 
-    <string name="agy_section_backup">Offline Backup &amp; Restore (.tar.zst)</string>
+    <string name="agy_section_backup">Offline Backup &amp; Restore</string>
     <string name="agy_btn_backup_full">Full Backup</string>
     <string name="agy_btn_backup_packages">Packages-Only</string>
     <string name="agy_btn_restore_backup">Restore Backup (.tar.zst)</string>
@@ -266,4 +266,36 @@
     <string name="agy_btn_files_short">Files</string>
     <string name="agy_popup_open_in_browser">Browser</string>
     <string name="agy_update_version_row">Installed %1$s  →  Latest %2$s</string>
+
+    <!-- Security & App Lock -->
+    <string name="agy_section_security">Security &amp; App Lock</string>
+    <string name="agy_lock_method_label">Unlock Method</string>
+    <string name="agy_lock_method_off">Off</string>
+    <string name="agy_lock_method_biometric">Biometric</string>
+    <string name="agy_lock_method_pin">Numeric PIN</string>
+    <string name="agy_lock_method_pattern">Pattern Lock</string>
+    <string name="agy_lock_switch_biometric_quick">Also allow fingerprint / face unlock</string>
+    <string name="agy_lock_btn_change_credential">Change PIN / Pattern</string>
+    <string name="agy_lock_btn_lock_now">Lock Now</string>
+    <string name="agy_lock_screen_title">Antigravity Locked</string>
+    <string name="agy_lock_prompt_biometric">Verify biometrics to unlock</string>
+    <string name="agy_lock_prompt_pin">Enter your numeric PIN</string>
+    <string name="agy_lock_prompt_pattern">Draw your unlock pattern</string>
+    <string name="agy_lock_btn_unlock_biometric">Unlock with Biometrics</string>
+    <string name="agy_lock_use_fallback">Use PIN / Pattern</string>
+    <string name="agy_lock_biometric_unavailable">Biometrics unavailable on this device</string>
+    <string name="agy_lock_wrong_pin">Incorrect PIN (%1$d attempts left)</string>
+    <string name="agy_lock_wrong_pattern">Incorrect pattern (%1$d attempts left)</string>
+    <string name="agy_lock_cooldown_wait">Too many failed attempts. Try again in %1$ds</string>
+    <string name="agy_lock_pattern_too_short">Connect at least 4 dots</string>
+    <string name="agy_lock_pin_length_error">Enter 4 to 8 digits</string>
+    <string name="agy_lock_setup_pin_step1">Enter new PIN (4–8 digits), then tap ✓</string>
+    <string name="agy_lock_setup_pin_step2">Confirm PIN and tap ✓</string>
+    <string name="agy_lock_setup_pattern_step1">Draw unlock pattern (at least 4 dots)</string>
+    <string name="agy_lock_setup_pattern_step2">Draw pattern again to confirm</string>
+    <string name="agy_lock_setup_mismatch">Does not match — try again</string>
+    <string name="agy_lock_verify_current_title">Verify Current Lock</string>
+    <string name="agy_lock_verify_current_msg">Confirm your current lock before changing security settings</string>
+    <string name="agy_lock_toast_updated">App lock updated</string>
+    <string name="agy_lock_toast_disabled">App lock disabled</string>
 </resources>

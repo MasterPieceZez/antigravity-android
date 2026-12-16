@@ -522,4 +522,115 @@ class AntigravityV130RobolectricTest {
         assertEquals(android.view.View.VISIBLE, pill.visibility)
         assertTrue(pill.x >= 900f)
     }
+
+    @Test
+    fun resourceMonitor_parseVersionOutputFiltersStderrErrorsAndExtractsSemver() {
+        val noisy = """
+            ERROR: logging before google.ini
+            WARNING: something minor
+            antigravity-cli v1.8.4-beta
+        """.trimIndent()
+        assertEquals("antigravity-cli v1.8.4-beta", AntigravityResourceMonitor.parseVersionOutput(noisy))
+        assertEquals("version 1.2.3", AntigravityResourceMonitor.parseVersionOutput("version 1.2.3\nsecond line"))
+        assertNull(AntigravityResourceMonitor.parseVersionOutput("ERROR: logging before google.ini\n"))
+        assertEquals("2.0.1", AntigravityResourceMonitor.parseVersionOutput("ERROR: logging before google.ini\n2.0.1\n"))
+    }
+
+    @Test
+    fun lockStoreAndPatternView_validateHashCooldownAndClearCleanly() {
+        val ctx = RuntimeEnvironment.getApplication()
+        AntigravityLockStore.clearLock(ctx)
+        assertFalse(AntigravityLockStore.isLockEnabled(ctx))
+
+        assertFalse(AntigravityLockStore.isValidPin("123"))
+        assertFalse(AntigravityLockStore.isValidPin("123456789"))
+        assertFalse(AntigravityLockStore.isValidPin("12a4"))
+        assertTrue(AntigravityLockStore.isValidPin("2580"))
+
+        assertFalse(AntigravityLockStore.isValidPattern(listOf(0, 1, 2)))
+        assertFalse(AntigravityLockStore.isValidPattern(listOf(0, 1, 0, 2)))
+        assertTrue(AntigravityLockStore.isValidPattern(listOf(0, 1, 2, 5, 8)))
+
+        assertEquals(1, PatternLockView.resolveIntermediateNode(0, 2))
+        assertEquals(4, PatternLockView.resolveIntermediateNode(0, 8))
+        assertEquals(4, PatternLockView.resolveIntermediateNode(2, 6))
+        assertEquals(4, PatternLockView.resolveIntermediateNode(3, 5))
+        assertNull(PatternLockView.resolveIntermediateNode(0, 5))
+
+        // Numeric PIN hashing + brute-force cooldown
+        AntigravityLockStore.setNumericPin(ctx, "4829")
+        assertEquals(AppLockMethod.NUMERIC_PIN, AntigravityLockStore.getLockMethod(ctx))
+        assertEquals(4, AntigravityLockStore.getSavedPinLength(ctx))
+        val rawHash = ctx.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE)
+            .getString("app_lock_hash", "") ?: ""
+        assertFalse(rawHash.contains("4829"))
+
+        val baseTime = 1_000_000L
+        assertEquals(LockVerifyResult.Success, AntigravityLockStore.verifyCredential(ctx, "4829", baseTime))
+        for (attempt in 1..4) {
+            val res = AntigravityLockStore.verifyCredential(ctx, "0000", baseTime + attempt)
+            assertTrue(res is LockVerifyResult.Wrong)
+            assertEquals(5 - attempt, (res as LockVerifyResult.Wrong).attemptsRemaining)
+        }
+        val fifth = AntigravityLockStore.verifyCredential(ctx, "0000", baseTime + 10)
+        assertTrue(fifth is LockVerifyResult.Cooldown)
+        assertTrue(AntigravityLockStore.getCooldownSecondsRemaining(ctx, baseTime + 5_000L) > 0L)
+        assertEquals(0L, AntigravityLockStore.getCooldownSecondsRemaining(ctx, baseTime + 31_000L))
+        assertEquals(LockVerifyResult.Success, AntigravityLockStore.verifyCredential(ctx, "4829", baseTime + 31_000L))
+
+        // Pattern verification
+        AntigravityLockStore.setPattern(ctx, listOf(0, 4, 8, 7))
+        assertEquals(AppLockMethod.PATTERN, AntigravityLockStore.getLockMethod(ctx))
+        assertEquals(LockVerifyResult.Success, AntigravityLockStore.verifyCredential(ctx, "0-4-8-7", baseTime))
+        assertTrue(AntigravityLockStore.verifyCredential(ctx, "0-1-2-3", baseTime) is LockVerifyResult.Wrong)
+
+        AntigravityLockStore.clearLock(ctx)
+        assertEquals(AppLockMethod.NONE, AntigravityLockStore.getLockMethod(ctx))
+        assertFalse(AntigravityLockStore.isLockEnabled(ctx))
+    }
+
+    @Test
+    fun controlCenterLayout_containsSecuritySectionAndCleanPlacement() {
+        val layoutFile = listOf(
+            File("src/main/res/layout/bottom_sheet_antigravity_controls.xml"),
+            File("app/src/main/res/layout/bottom_sheet_antigravity_controls.xml")
+        ).firstOrNull { it.isFile }
+        assertNotNull("Expected bottom_sheet_antigravity_controls.xml", layoutFile)
+
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(layoutFile!!)
+
+        fun findById(root: org.w3c.dom.Node, idName: String): org.w3c.dom.Element? {
+            if (root is org.w3c.dom.Element) {
+                val idAttr = root.getAttribute("android:id")
+                if (idAttr == "@+id/$idName" || idAttr == "@id/$idName") return root
+            }
+            val children = root.childNodes
+            for (i in 0 until children.length) {
+                findById(children.item(i), idName)?.let { return it }
+            }
+            return null
+        }
+
+        val root = doc.documentElement
+        assertNotNull(findById(root, "header_security"))
+        assertNotNull(findById(root, "body_security"))
+        assertNotNull(findById(root, "row_lock_mode"))
+        assertNotNull(findById(root, "sheet_btn_lock_now"))
+
+        val bodyPower = findById(root, "body_power")!!
+        val bodyHubTools = findById(root, "body_hub_tools")!!
+        assertNull(
+            "Android 12+ fix belongs in Hub/Tools rather than Power & Alerts",
+            findById(bodyPower, "sheet_btn_phantom_fix")
+        )
+        assertNotNull(
+            "Android 12+ fix must live inside Hub, Logs & Updates",
+            findById(bodyHubTools, "sheet_btn_phantom_fix")
+        )
+
+        val reinstallBtn = findById(root, "sheet_btn_reinstall_cli")!!
+        assertEquals("wrap_content", reinstallBtn.getAttribute("android:layout_height"))
+    }
 }
