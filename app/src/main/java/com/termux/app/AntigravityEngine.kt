@@ -276,6 +276,15 @@ object AntigravityEngine {
         }
     }
 
+    private const val REMOTE_PROBE_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+    @JvmStatic
+    fun buildWebViewUserAgent(baseUa: String, useBrowserUa: Boolean): String {
+        if (!useBrowserUa) return baseUa
+        return baseUa.replace("; wv)", ")").replace("Version/4.0 ", "")
+    }
+
     suspend fun probeHubEndpoint(url: String, timeoutMs: Int = 2500): HubProbeResult = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         val baseReachable = try {
@@ -284,8 +293,13 @@ object AntigravityEngine {
                 readTimeout = timeoutMs
                 instanceFollowRedirects = false
                 requestMethod = "GET"
+                setRequestProperty("User-Agent", REMOTE_PROBE_USER_AGENT)
             }
             conn.responseCode in 100..599
+        } catch (_: javax.net.ssl.SSLException) {
+            // A self-signed or custom-CA HTTPS endpoint is reachable over TCP/TLS;
+            // let WebView's onReceivedSslError dialog handle explicit user approval.
+            !isRemoteControlUrl(url)
         } catch (_: Exception) {
             false
         } finally {
@@ -305,10 +319,12 @@ object AntigravityEngine {
                 instanceFollowRedirects = false
                 requestMethod = "OPTIONS"
                 setRequestProperty("Origin", origin)
+                setRequestProperty("User-Agent", REMOTE_PROBE_USER_AGENT)
             }
             val code = corsConn.responseCode
             val allowOrigin = corsConn.getHeaderField("Access-Control-Allow-Origin")
-            if ((code == 401 || code == 403) && allowOrigin.isNullOrBlank()) {
+            val wwwAuth = corsConn.getHeaderField("WWW-Authenticate")
+            if ((code == 401 || code == 403) && allowOrigin.isNullOrBlank() && wwwAuth.isNullOrBlank()) {
                 return@withContext HubProbeResult.ORIGIN_BLOCKED
             }
         } catch (_: Exception) {

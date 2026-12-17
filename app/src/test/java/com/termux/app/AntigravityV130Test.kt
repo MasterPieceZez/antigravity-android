@@ -454,6 +454,15 @@ class AntigravityV130RobolectricTest {
         assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://localhost:4400/frame")))
         assertFalse(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("http://evil.example.com/frame")))
         assertFalse(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("file:///etc/passwd")))
+        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("about:blank")))
+        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("blob:http://192.168.1.10:4400/uuid")))
+        assertTrue(WebViewPopupHelper.isAllowedHttpsSubframe(android.net.Uri.parse("data:text/html,ok")))
+
+        val wvUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36"
+        val browserUa = AntigravityEngine.buildWebViewUserAgent(wvUa, useBrowserUa = true)
+        assertFalse(browserUa.contains("; wv)"))
+        assertFalse(browserUa.contains("Version/4.0 "))
+        assertEquals(wvUa, AntigravityEngine.buildWebViewUserAgent(wvUa, useBrowserUa = false))
     }
 
     @Test

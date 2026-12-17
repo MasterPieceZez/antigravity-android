@@ -18,6 +18,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -32,12 +33,15 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -123,6 +127,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var webView: WebView
     private var defaultWebViewUserAgent: String? = null
+    private val sessionApprovedSslKeys = HashSet<String>()
+    private var lastMainFrameHttpError = 0
     private lateinit var reconnectBanner: View
     private lateinit var txtReconnectBanner: TextView
     private lateinit var terminalContainer: View
@@ -630,6 +636,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun syncWebViewRemoteControlSettings() {
         val isRemoteControl = AntigravityEngine.isRemoteControlMode(this)
+        val isCustomHub = AntigravityEngine.isCustomHubMode(this)
         runCatching {
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
@@ -641,10 +648,14 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 defaultWebViewUserAgent = settings.userAgentString
             }
             val baseUa = defaultWebViewUserAgent ?: settings.userAgentString
-            settings.userAgentString = if (isRemoteControl) {
-                baseUa.replace("; wv)", ")").replace("Version/4.0 ", "")
+            settings.userAgentString = AntigravityEngine.buildWebViewUserAgent(
+                baseUa = baseUa,
+                useBrowserUa = isRemoteControl || isCustomHub
+            )
+            settings.mixedContentMode = if (isCustomHub && !isRemoteControl) {
+                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             } else {
-                baseUa
+                WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
         }
     }
@@ -1057,6 +1068,52 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
             }
 
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                val status = errorResponse?.statusCode ?: return
+                if (request?.isForMainFrame == true && status >= 400 && !hubViewModel.currentState.isSwitchingAccount) {
+                    Logger.logError(
+                        LOG_TAG,
+                        "WebView main-frame HTTP $status for ${AntigravityLogRedactor.redact(request.url?.toString().orEmpty())}"
+                    )
+                    isHeaderControlsMounted = false
+                    if (!terminalController.isVisible()) pillController.setVisible(true)
+                    lastMainFrameHttpError = status
+                    reconnectBanner.visibility = View.VISIBLE
+                    txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_http_error, status)
+                }
+            }
+
+            override fun onReceivedHttpAuthRequest(
+                view: WebView?,
+                handler: HttpAuthHandler?,
+                host: String?,
+                realm: String?
+            ) {
+                WebViewPopupHelper.handleHttpAuthRequest(
+                    activity = this@AntigravityMainActivity,
+                    handler = handler,
+                    host = host,
+                    realm = realm
+                )
+            }
+
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                val isCustomNonGoogle = AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity) &&
+                    !AntigravityEngine.isRemoteControlMode(this@AntigravityMainActivity)
+                WebViewPopupHelper.handleCustomHubSslError(
+                    activity = this@AntigravityMainActivity,
+                    handler = handler,
+                    error = error,
+                    isCustomNonGoogleHub = isCustomNonGoogle,
+                    sessionApprovedSslKeys = sessionApprovedSslKeys
+                )
+            }
+
             @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 val didCrash = detail?.didCrash() ?: false
@@ -1115,6 +1172,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                lastMainFrameHttpError = 0
                 currentTrustedHubUrl = if (AntigravityFileHelper.isTrustedHubUri(url)) url else null
             }
 
@@ -1125,8 +1183,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     currentTrustedHubUrl = url
                     injectAgentNotificationBridge()
                     injectPersianBidiBridge(url)
+                    if (AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity)) {
+                        runCatching { CookieManager.getInstance().flush() }
+                    }
                     if (hubViewModel.currentState.isSwitchingAccount) return
-                    reconnectBanner.visibility = View.GONE
+                    if (lastMainFrameHttpError == 0) {
+                        reconnectBanner.visibility = View.GONE
+                    }
                     networkMonitor?.notifyConnected()
                     lifecycleScope.launch(Dispatchers.IO) {
                         val captured = accountManager.captureActiveAccount()
@@ -1174,6 +1237,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 defaultValue: String?,
                 result: JsPromptResult?
             ): Boolean = WebViewPopupHelper.handleJsPrompt(this@AntigravityMainActivity, message, defaultValue, result)
+
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    val src = AntigravityLogRedactor.redact(consoleMessage.sourceId().orEmpty())
+                    val msg = AntigravityLogRedactor.redact(consoleMessage.message().orEmpty())
+                    Logger.logError(LOG_TAG, "WebView JS error [$src:${consoleMessage.lineNumber()}]: $msg")
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
                 runOnUiThread {

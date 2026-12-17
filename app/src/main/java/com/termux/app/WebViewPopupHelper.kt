@@ -11,9 +11,13 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.Window
+import android.net.http.SslError
 import android.webkit.CookieManager
+import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.SslErrorHandler
+import android.webkit.WebViewDatabase
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -66,7 +70,11 @@ object WebViewPopupHelper {
     @JvmStatic
     fun isAllowedHttpsSubframe(uri: Uri?): Boolean {
         val scheme = uri?.scheme?.lowercase(Locale.US) ?: return false
-        return scheme == "https" || AntigravityFileHelper.isTrustedHubUri(uri.toString())
+        return scheme == "https" ||
+            scheme == "about" ||
+            scheme == "blob" ||
+            scheme == "data" ||
+            AntigravityFileHelper.isTrustedHubUri(uri.toString())
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -337,5 +345,140 @@ object WebViewPopupHelper {
             .setOnCancelListener { result?.cancel() }
         AntigravityDialogHelper.showThemed(b, activity)
         return true
+    }
+
+    @JvmStatic
+    fun handleHttpAuthRequest(
+        activity: Activity,
+        handler: HttpAuthHandler?,
+        host: String?,
+        realm: String?
+    ) {
+        if (handler == null) return
+        if (activity.isFinishing || activity.isDestroyed) {
+            handler.cancel()
+            return
+        }
+        val safeHost = host.orEmpty()
+        val safeRealm = realm.orEmpty()
+        if (handler.useHttpAuthUsernamePassword() && safeHost.isNotBlank()) {
+            @Suppress("DEPRECATION")
+            val saved = runCatching {
+                WebViewDatabase.getInstance(activity).getHttpAuthUsernamePassword(safeHost, safeRealm)
+            }.getOrNull()
+            if (saved != null && saved.size >= 2 && (!saved[0].isNullOrEmpty() || !saved[1].isNullOrEmpty())) {
+                handler.proceed(saved[0].orEmpty(), saved[1].orEmpty())
+                return
+            }
+        }
+        val p = AntigravityDialogHelper.resolvePalette(activity)
+        val dp = activity.resources.displayMetrics.density
+        val padH = (20 * dp).toInt()
+        val padV = (8 * dp).toInt()
+
+        val userInput = EditText(activity).apply {
+            hint = activity.getString(R.string.agy_http_auth_username_hint)
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setTextColor(p.textPrimary)
+            setHintTextColor(p.textSecondary)
+        }
+        val passInput = EditText(activity).apply {
+            hint = activity.getString(R.string.agy_http_auth_password_hint)
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(p.textPrimary)
+            setHintTextColor(p.textSecondary)
+        }
+        val container = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, 0)
+            addView(userInput)
+            addView(passInput)
+        }
+        var handled = false
+        val msg = if (safeRealm.isNotBlank()) "$safeHost ($safeRealm)" else safeHost
+        val b = AntigravityDialogHelper.builder(activity)
+            .setTitle(R.string.agy_http_auth_title)
+            .setMessage(activity.getString(R.string.agy_http_auth_msg, msg))
+            .setView(container)
+            .setPositiveButton(R.string.agy_btn_connect) { _, _ ->
+                if (handled) return@setPositiveButton
+                handled = true
+                val u = userInput.text?.toString().orEmpty()
+                val pw = passInput.text?.toString().orEmpty()
+                if (safeHost.isNotBlank()) {
+                    @Suppress("DEPRECATION")
+                    runCatching {
+                        WebViewDatabase.getInstance(activity).setHttpAuthUsernamePassword(safeHost, safeRealm, u, pw)
+                    }
+                }
+                handler.proceed(u, pw)
+            }
+            .setNegativeButton(R.string.agy_btn_cancel) { _, _ ->
+                if (!handled) {
+                    handled = true
+                    handler.cancel()
+                }
+            }
+            .setOnCancelListener {
+                if (!handled) {
+                    handled = true
+                    handler.cancel()
+                }
+            }
+        AntigravityDialogHelper.showThemed(b, activity)
+    }
+
+    @JvmStatic
+    fun handleCustomHubSslError(
+        activity: Activity,
+        handler: SslErrorHandler?,
+        error: SslError?,
+        isCustomNonGoogleHub: Boolean,
+        sessionApprovedSslKeys: MutableSet<String>
+    ) {
+        if (handler == null) return
+        val errUrl = error?.url
+        if (!isCustomNonGoogleHub ||
+            errUrl.isNullOrBlank() ||
+            AntigravityEngine.isRemoteControlUrl(errUrl) ||
+            AntigravityEngine.isGoogleAuthWebViewUrl(errUrl) ||
+            !AntigravityFileHelper.isTrustedHubUri(errUrl) ||
+            activity.isFinishing ||
+            activity.isDestroyed
+        ) {
+            handler.cancel()
+            return
+        }
+        val origin = AntigravityEngine.extractOrigin(errUrl) ?: errUrl
+        val approvalKey = "$origin#${error.primaryError}"
+        if (sessionApprovedSslKeys.contains(approvalKey)) {
+            handler.proceed()
+            return
+        }
+        var handled = false
+        val b = AntigravityDialogHelper.builder(activity)
+            .setTitle(R.string.agy_ssl_warning_title)
+            .setMessage(activity.getString(R.string.agy_ssl_warning_msg, origin))
+            .setPositiveButton(R.string.agy_btn_proceed_anyway) { _, _ ->
+                if (handled) return@setPositiveButton
+                handled = true
+                sessionApprovedSslKeys.add(approvalKey)
+                handler.proceed()
+            }
+            .setNegativeButton(R.string.agy_btn_cancel) { _, _ ->
+                if (!handled) {
+                    handled = true
+                    handler.cancel()
+                }
+            }
+            .setOnCancelListener {
+                if (!handled) {
+                    handled = true
+                    handler.cancel()
+                }
+            }
+        AntigravityDialogHelper.showThemed(b, activity)
     }
 }

@@ -415,4 +415,13 @@
     <string name="agy_lock_verify_current_msg">پیش از تغییر تنظیمات امنیت، قفل فعلی را تأیید کنید</string>
     <string name="agy_lock_toast_updated">قفل برنامه به‌روزرسانی شد</string>
     <string name="agy_lock_toast_disabled">قفل برنامه غیرفعال شد</string>
+    <!-- Remote Hub Auth, SSL & HTTP Error Handling -->
+    <string name="agy_reconnect_banner_http_error">خطای HTTP %1$d از هاب ریموت</string>
+    <string name="agy_http_auth_title">احراز هویت لازم است</string>
+    <string name="agy_http_auth_msg">نام کاربری و رمز عبور برای %1$s را وارد کنید</string>
+    <string name="agy_http_auth_username_hint">نام کاربری</string>
+    <string name="agy_http_auth_password_hint">رمز عبور</string>
+    <string name="agy_ssl_warning_title">گواهی SSL نامعتبر</string>
+    <string name="agy_ssl_warning_msg">گواهی امنیتی %1$s مورد اعتماد اندروید نیست (مثلاً self-signed). آیا برای این نشست ادامه می‌دهید؟</string>
+    <string name="agy_btn_proceed_anyway">ادامه</string>
 </resources>

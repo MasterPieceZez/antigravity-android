@@ -298,4 +298,13 @@
     <string name="agy_lock_verify_current_msg">Confirm your current lock before changing security settings</string>
     <string name="agy_lock_toast_updated">App lock updated</string>
     <string name="agy_lock_toast_disabled">App lock disabled</string>
+    <!-- Remote Hub Auth, SSL & HTTP Error Handling -->
+    <string name="agy_reconnect_banner_http_error">Remote Hub returned HTTP %1$d</string>
+    <string name="agy_http_auth_title">Sign In Required</string>
+    <string name="agy_http_auth_msg">Enter credentials for %1$s</string>
+    <string name="agy_http_auth_username_hint">Username</string>
+    <string name="agy_http_auth_password_hint">Password</string>
+    <string name="agy_ssl_warning_title">Untrusted SSL Certificate</string>
+    <string name="agy_ssl_warning_msg">The certificate for %1$s is not trusted by Android (e.g. self-signed). Proceed anyway for this session?</string>
+    <string name="agy_btn_proceed_anyway">Proceed</string>
 </resources>
