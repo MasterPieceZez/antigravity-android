@@ -58,6 +58,14 @@ pkg install -y zstd tar && tar -cf - -C /data/data/com.termux/files --exclude='.
 - فایل `network_security_config.xml` استفاده از HTTPS را برای دامنه‌های کنترل از راه دور گوگل، OAuth و گیت‌هاب الزامی می‌کند و در عین حال امکان اتصال HTTP به `localhost`/`127.0.0.1` و هاب‌های سفارشی LAN/Tailscale را (همراه با هشدار درون‌برنامه‌ای برای آدرس‌های غیرHTTPS) فراهم می‌سازد؛ دسترسی به مسیرهای `file://` نیز مسدود است.
 - پل ارتباطی جاوااسکریپت و انتخابگر فایل تنها برای مبدأهای معتبر هاب محلی فعال می‌شوند.
 
+## حمایت مالی (Donation)
+
+اگر از آنتی‌گرویتی برای اندروید راضی هستید، می‌توانید با ارسال **Gram (`GRAM`)** روی شبکه **TON** از توسعهٔ پروژه حمایت کنید:
+
+- **شبکه:** TON (The Open Network)
+- **ارز:** Gram (`GRAM`)
+- **آدرس کیف پول:** `UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM`
+
 ## مجوز و سخت‌افزارهای تست‌شده
 
 - منتشرشده تحت مجوز **GPL-3.0**، منشعب از [termux/termux-app](https://github.com/termux/termux-app).
