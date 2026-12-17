@@ -43,6 +43,14 @@ Then open Antigravity and choose **Import Backup / Port Termux (.tar.zst)**. Pat
 - Local bridge requests on `127.0.0.1:4401` validate `Origin` headers and require a per-install random token stored at `~/.agy_bridge/bridge.token` (`0600`).
 - `network_security_config.xml` strictly enforces HTTPS for Google Remote Control, OAuth, and GitHub domains, while allowing cleartext HTTP for `localhost`/`127.0.0.1` and user-configured LAN/Tailscale/SSH-tunnel Hubs (with an in-app warning for non-HTTPS remote endpoints). `file://` WebView access is disabled.
 
+## Support & Donations
+
+If you find Antigravity for Android useful, you can support ongoing development by sending **Gram (`GRAM`)** over the **TON** network:
+
+- **Network:** TON (The Open Network)
+- **Asset:** Gram (`GRAM`)
+- **Wallet Address:** `UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM`
+
 ## License
 - **GPL-3.0**, forked from [termux/termux-app](https://github.com/termux/termux-app).
 - Built with AI assistance and tested on real hardware (POCO X3 NFC, POCO X3 GT, POCO X6 PRO, Samsung Galaxy A55, Samsung Galaxy A36).
