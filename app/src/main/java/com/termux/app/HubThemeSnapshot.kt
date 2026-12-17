@@ -212,7 +212,8 @@ data class HubThemeSnapshot(
                         R.id.sheet_btn_check_update,
                         R.id.sheet_btn_remote_hub,
                         R.id.sheet_btn_backup_save_as,
-                        R.id.sheet_btn_lock_now -> accentColor
+                        R.id.sheet_btn_lock_now,
+                        R.id.sheet_btn_donate -> accentColor
                         R.id.sheet_btn_clear_cache,
                         R.id.sheet_btn_reinstall_cli,
                         R.id.sheet_btn_phantom_fix -> textSecondary
@@ -290,7 +291,8 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_backup_save_as,
             R.id.sheet_btn_cancel_backup_restore,
             R.id.sheet_btn_change_credential,
-            R.id.sheet_btn_lock_now
+            R.id.sheet_btn_lock_now,
+            R.id.sheet_btn_donate
         )
 
         @Volatile

@@ -1843,6 +1843,20 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     promptRestoreArchive(progressBar, statusText, dialog)
                 }
                 override fun onCopyText(label: String, text: String) = copyToClipboard(label, text)
+                override fun onOpenDonateWallet(uri: Uri) {
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
+                    val launched = runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    }.isSuccess
+                    if (!launched) {
+                        copyToClipboard("Gram (TON) Donation Wallet", AntigravityDialogHelper.DONATE_GRAM_TON_ADDRESS)
+                        Toast.makeText(
+                            this@AntigravityMainActivity,
+                            getString(R.string.agy_donate_toast_no_wallet),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
                 override fun onVerifyCurrentLock(onVerified: () -> Unit) {
                     if (::lockController.isInitialized) lockController.verifyCurrentLock(onVerified) else onVerified()
                 }

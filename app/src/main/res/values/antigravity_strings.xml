@@ -307,4 +307,13 @@
     <string name="agy_ssl_warning_title">Untrusted SSL Certificate</string>
     <string name="agy_ssl_warning_msg">The certificate for %1$s is not trusted by Android (e.g. self-signed). Proceed anyway for this session?</string>
     <string name="agy_btn_proceed_anyway">Proceed</string>
+    <!-- Donate (Gram / TON) -->
+    <string name="agy_btn_donate">♥ Donate (Gram / TON)</string>
+    <string name="agy_donate_dialog_title">Support Antigravity</string>
+    <string name="agy_donate_network_badge">Asset: Gram (GRAM) • Network: TON</string>
+    <string name="agy_donate_dialog_msg">Donations help support ongoing development. Please send Gram (GRAM) over the TON network to the wallet address below:</string>
+    <string name="agy_donate_btn_copy">Copy Address</string>
+    <string name="agy_donate_btn_open_wallet">Open TON Wallet</string>
+    <string name="agy_donate_toast_copied">TON wallet address copied</string>
+    <string name="agy_donate_toast_no_wallet">No TON wallet app found — address copied to clipboard</string>
 </resources>

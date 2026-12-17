@@ -3,14 +3,20 @@ package com.termux.app
 import android.app.AlertDialog
 import android.content.Context
 import android.content.DialogInterface
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.termux.R
 import kotlin.math.roundToInt
 
@@ -221,5 +227,127 @@ object AntigravityDialogHelper {
             .setNegativeButton(R.string.agy_btn_later) { _, _ -> onLater?.invoke() }
 
         return showThemed(b, context)
+    }
+
+    const val DONATE_GRAM_TON_ADDRESS = "UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM"
+    const val DONATE_TON_TRANSFER_URI = "ton://transfer/$DONATE_GRAM_TON_ADDRESS"
+
+    @JvmStatic
+    fun showDonateDialog(
+        context: Context,
+        onCopyAddress: (String) -> Unit,
+        onOpenWallet: (Uri) -> Unit
+    ): AlertDialog {
+        val p = resolvePalette(context)
+        val dp = context.resources.displayMetrics.density
+        val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
+        val padH = (20 * dp).toInt()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(padH, (10 * dp).toInt(), padH, (6 * dp).toInt())
+        }
+
+        val networkPill = TextView(context).apply {
+            text = context.getString(R.string.agy_donate_network_badge)
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(p.accentColor)
+            gravity = Gravity.CENTER
+            setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * dp
+                setColor(p.cardBg)
+                setStroke(strokePx, p.borderColor)
+            }
+        }
+        root.addView(networkPill)
+
+        val msgTv = TextView(context).apply {
+            text = context.getString(R.string.agy_donate_dialog_msg)
+            textSize = 13f
+            setTextColor(p.textSecondary)
+            setLineSpacing(2f * dp, 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * dp).toInt() }
+        }
+        root.addView(msgTv)
+
+        val qrSizePx = (180 * dp).roundToInt().coerceIn(240, 560)
+        val qrBmp = generateQrBitmap(DONATE_GRAM_TON_ADDRESS, qrSizePx)
+        if (qrBmp != null) {
+            val qrFrame = LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                val framePad = (10 * dp).toInt()
+                setPadding(framePad, framePad, framePad, framePad)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * dp
+                    setColor(Color.WHITE)
+                    setStroke(strokePx, p.borderColor)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (14 * dp).toInt() }
+                addView(ImageView(context).apply {
+                    setImageBitmap(qrBmp)
+                    layoutParams = LinearLayout.LayoutParams(qrSizePx, qrSizePx)
+                })
+            }
+            root.addView(qrFrame)
+        }
+
+        val addrBox = TextView(context).apply {
+            text = "\u200E$DONATE_GRAM_TON_ADDRESS\u200E"
+            typeface = Typeface.MONOSPACE
+            textSize = 11.5f
+            setTextColor(p.textPrimary)
+            setTextIsSelectable(true)
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * dp
+                setColor(p.cardBg)
+                setStroke(strokePx, p.borderColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * dp).toInt() }
+        }
+        root.addView(addrBox)
+
+        val b = builder(context)
+            .setTitle(R.string.agy_donate_dialog_title)
+            .setView(root)
+            .setPositiveButton(R.string.agy_donate_btn_copy) { _, _ ->
+                onCopyAddress(DONATE_GRAM_TON_ADDRESS)
+            }
+            .setNeutralButton(R.string.agy_donate_btn_open_wallet) { _, _ ->
+                onOpenWallet(Uri.parse(DONATE_TON_TRANSFER_URI))
+            }
+            .setNegativeButton(R.string.agy_btn_close, null)
+
+        return showThemed(b, context)
+    }
+
+    private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
+        return runCatching {
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+            for (x in 0 until sizePx) {
+                for (y in 0 until sizePx) {
+                    bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+                }
+            }
+            bmp
+        }.getOrNull()
     }
 }

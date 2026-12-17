@@ -424,4 +424,13 @@
     <string name="agy_ssl_warning_title">گواهی SSL نامعتبر</string>
     <string name="agy_ssl_warning_msg">گواهی امنیتی %1$s مورد اعتماد اندروید نیست (مثلاً self-signed). آیا برای این نشست ادامه می‌دهید؟</string>
     <string name="agy_btn_proceed_anyway">ادامه</string>
+    <!-- Donate (Gram / TON) -->
+    <string name="agy_btn_donate">♥ حمایت مالی (Gram / TON)</string>
+    <string name="agy_donate_dialog_title">حمایت از آنتی‌گرویتی</string>
+    <string name="agy_donate_network_badge">ارز: Gram (GRAM) • شبکه: TON</string>
+    <string name="agy_donate_dialog_msg">حمایت شما به توسعهٔ مداوم پروژه کمک می‌کند. لطفاً تنها Gram (GRAM) را روی شبکهٔ TON به آدرس زیر ارسال کنید:</string>
+    <string name="agy_donate_btn_copy">کپی آدرس</string>
+    <string name="agy_donate_btn_open_wallet">باز کردن کیف پول TON</string>
+    <string name="agy_donate_toast_copied">آدرس کیف پول TON کپی شد</string>
+    <string name="agy_donate_toast_no_wallet">اپ کیف پول TON یافت نشد — آدرس در کلیپ‌بورد کپی شد</string>
 </resources>

@@ -67,6 +67,7 @@ class ControlCenterSheetController(
         fun onCancelBackupRestore()
         fun onPromptRestore(progressBar: ProgressBar, statusText: TextView, dialog: BottomSheetDialog)
         fun onCopyText(label: String, text: String)
+        fun onOpenDonateWallet(uri: Uri)
         fun onVerifyCurrentLock(onVerified: () -> Unit)
         fun onSetupNumericPin(onConfigured: () -> Unit)
         fun onSetupPattern(onConfigured: () -> Unit)
@@ -693,6 +694,23 @@ class ControlCenterSheetController(
 
         view.findViewById<View>(R.id.sheet_btn_restore).setOnClickListener {
             callbacks.onPromptRestore(progressBar, statusText, dialog)
+        }
+
+        view.findViewById<View>(R.id.sheet_btn_donate).setOnClickListener {
+            AntigravityDialogHelper.showDonateDialog(
+                context = activity,
+                onCopyAddress = { addr ->
+                    callbacks.onCopyText("Gram (TON) Donation Wallet", addr)
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.agy_donate_toast_copied),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onOpenWallet = { uri ->
+                    callbacks.onOpenDonateWallet(uri)
+                }
+            )
         }
 
         dialog.setOnShowListener {

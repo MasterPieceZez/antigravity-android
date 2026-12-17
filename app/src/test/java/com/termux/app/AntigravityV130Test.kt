@@ -641,6 +641,20 @@ class AntigravityV130RobolectricTest {
 
         val reinstallBtn = findById(root, "sheet_btn_reinstall_cli")!!
         assertEquals("wrap_content", reinstallBtn.getAttribute("android:layout_height"))
+        assertNotNull(findById(root, "sheet_btn_donate"))
+    }
+
+    @Test
+    fun donateWallet_matchesGramTonAddressAndBeta3SortsNewerThanBeta2() {
+        assertEquals(
+            "UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM",
+            AntigravityDialogHelper.DONATE_GRAM_TON_ADDRESS
+        )
+        assertEquals(
+            "ton://transfer/UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM",
+            AntigravityDialogHelper.DONATE_TON_TRANSFER_URI
+        )
+        assertTrue(AntigravityEngine.isNewerVersion("v1.3.0-beta3", "v1.3.0-beta2"))
     }
 
     @Test
