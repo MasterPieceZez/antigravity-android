@@ -311,11 +311,20 @@
     <string name="agy_btn_donate">♥ Donate (Gram / TON)</string>
     <string name="agy_donate_dialog_title">Support Antigravity</string>
     <string name="agy_donate_network_badge">Asset: Gram (GRAM) • Network: TON</string>
-    <string name="agy_donate_dialog_msg">Donations help support ongoing development. Please send Gram (GRAM) over the TON network to the wallet address below:</string>
+    <string name="agy_donate_dialog_msg">Donations help support ongoing development. Support via Daramet or send Gram (GRAM) over TON below:</string>
+    <string name="agy_donate_daramet_btn">Donate on Daramet (%1$s)</string>
     <string name="agy_donate_btn_copy">Copy Address</string>
     <string name="agy_donate_btn_open_wallet">Open TON Wallet</string>
     <string name="agy_donate_toast_copied">TON wallet address copied</string>
     <string name="agy_donate_toast_no_wallet">No TON wallet app found — address copied to clipboard</string>
+    <string name="agy_donate_toast_link_failed">Unable to open link — copied to clipboard</string>
+    <string name="agy_confirm_delete_profile_title">Remove saved profile?</string>
+    <string name="agy_confirm_delete_profile_msg">Remove %1$s from saved Remote Hub profiles?</string>
+    <string name="agy_confirm_clear_hub_logins_title">Clear saved Hub logins?</string>
+    <string name="agy_confirm_clear_hub_logins_msg">This removes all stored HTTP Basic Auth usernames and passwords for custom Hubs.</string>
+    <string name="agy_confirm_qr_connect_title">Connect to scanned Hub?</string>
+    <string name="agy_confirm_qr_connect_msg">Connect and save this Remote Hub endpoint?\n\n%1$s</string>
+    <string name="agy_remote_setup_tip_short">Tip: Run remote host with ANTIGRAVITY_CDE=true</string>
     <!-- v1.3.0 Completion Polish -->
     <string name="agy_lock_timeout_label">Auto-lock delay</string>
     <string name="agy_lock_timeout_dialog_title">Auto-Lock Delay</string>

@@ -1189,6 +1189,103 @@
             checkDirty = false;
         }
     });
+    // Left-to-right swipe gesture -> navigate to Projects tab / list view
+    // Skips Android system edge-back zone, open modals, code blocks, editors, and horizontal scrollers.
+    function __agyHasHorizontalScroller(el) {
+        var cur = el;
+        while (cur && cur !== document.body && cur !== document.documentElement) {
+            if (cur.nodeType === 1) {
+                var sw = cur.scrollWidth || 0;
+                var cw = cur.clientWidth || 0;
+                if (sw > cw + 6) {
+                    var cs = getComputedStyle(cur);
+                    var ox = cs.overflowX;
+                    if (ox === 'auto' || ox === 'scroll' || ox === 'overlay') {
+                        return true;
+                    }
+                }
+            }
+            cur = cur.parentNode;
+        }
+        return false;
+    }
+    function __agyNavigateToProjects() {
+        try {
+            // 1. Direct visible Projects tab / nav item
+            var directSel = 'button[data-testid*="project" i], a[data-testid*="project" i], [role="tab"][aria-label*="Project" i], [role="tab"][aria-label*="پروژه"], button[aria-label="Projects"], button[aria-label="پروژه‌ها"], a[aria-label="Projects"], a[aria-label="پروژه‌ها"], a[href="/projects"], a[href$="/projects"], a[href*="#/projects"]';
+            var direct = document.querySelectorAll(directSel);
+            for (var i = 0; i < direct.length; i++) {
+                var el = direct[i];
+                if (el && el.offsetParent !== null) {
+                    var sel = el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-current') === 'page';
+                    if (sel) return false;
+                    el.click();
+                    return true;
+                }
+            }
+            // 2. Visible text button matching "Projects" / "پروژه‌ها" in nav/header/aside
+            var navBtns = document.querySelectorAll('nav button, nav a, header button, header a, [role="tablist"] button, [role="tablist"] [role="tab"]');
+            for (var j = 0; j < navBtns.length; j++) {
+                var nb = navBtns[j];
+                if (!nb || nb.offsetParent === null) continue;
+                var txt = (nb.textContent || '').trim();
+                if (txt === 'Projects' || txt === 'پروژه‌ها') {
+                    var isSel = nb.getAttribute('aria-selected') === 'true' || nb.getAttribute('aria-current') === 'page';
+                    if (isSel) return false;
+                    nb.click();
+                    return true;
+                }
+            }
+            // 3. Conversation view top-left Back button (returns to Projects / conversations list)
+            var backSel = 'button[data-testid*="back" i], button[aria-label="Back"], button[aria-label="Go back"], button[aria-label="بازگشت"], header button[aria-label*="back" i]';
+            var backBtn = document.querySelector(backSel);
+            if (backBtn && backBtn.offsetParent !== null) {
+                backBtn.click();
+                return true;
+            }
+            if (window.location && window.location.pathname && window.location.pathname !== '/' && window.history && window.history.length > 1) {
+                window.history.back();
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+    window.__agyNavigateToProjects = __agyNavigateToProjects;
+    if (!window.__agySwipeProjectsInstalled) {
+        window.__agySwipeProjectsInstalled = true;
+        var swipeStart = null;
+        var SWIPE_SKIP_SEL = 'pre, code, .monaco-editor, .xterm, table, input, textarea, select, [contenteditable="true"], [role="slider"], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], [class*="diffEditor"], [class*="diff-"]';
+        document.addEventListener('touchstart', function(ev) {
+            swipeStart = null;
+            if (!ev.touches || ev.touches.length !== 1) return;
+            var t = ev.touches[0];
+            // Avoid competing with Android's system edge-back gesture
+            if (t.clientX < 28) return;
+            var target = ev.target;
+            if (!target || (target.closest && target.closest(SWIPE_SKIP_SEL))) return;
+            if (__agyHasHorizontalScroller(target)) return;
+            swipeStart = { x: t.clientX, y: t.clientY, time: Date.now(), target: target };
+        }, { passive: true, capture: true });
+        document.addEventListener('touchcancel', function() {
+            swipeStart = null;
+        }, { passive: true, capture: true });
+        document.addEventListener('touchend', function(ev) {
+            if (!swipeStart || !ev.changedTouches || ev.changedTouches.length !== 1) {
+                swipeStart = null;
+                return;
+            }
+            var t = ev.changedTouches[0];
+            var dx = t.clientX - swipeStart.x;
+            var dy = t.clientY - swipeStart.y;
+            var dt = Date.now() - swipeStart.time;
+            swipeStart = null;
+            // Strict left-to-right horizontal swipe threshold
+            if (dx >= 85 && dt <= 650 && Math.abs(dy) <= Math.min(55, dx * 0.55)) {
+                __agyNavigateToProjects();
+            }
+        }, { passive: true, capture: true });
+    }
+
     setInterval(function() {
         if (document.hidden && busySince === 0) return;
         if (busySince > 0 || checkDirty) {

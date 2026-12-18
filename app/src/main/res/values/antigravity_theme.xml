@@ -45,7 +45,6 @@
         <item name="colorPrimary">@color/agy_accent</item>
         <item name="colorSecondary">@color/agy_accent</item>
         <item name="colorSurface">@color/agy_surface</item>
-        <item name="android:background">@color/agy_surface</item>
         <item name="android:textColorPrimary">@color/agy_text_primary</item>
         <item name="android:textColorSecondary">@color/agy_text_secondary</item>
         <item name="buttonBarPositiveButtonStyle">@style/Widget.Antigravity.DialogButton</item>

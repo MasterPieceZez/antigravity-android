@@ -239,10 +239,10 @@
     <!-- v1.2.1 Remote/Custom Hub & Shizuku Silent Updates -->
     <string name="agy_btn_remote_hub">Remote / Custom Hub</string>
     <string name="agy_onboarding_remote_hub">Connect to Remote / Custom Hub</string>
-    <string name="agy_dialog_remote_hub_title">Remote / Custom Hub Endpoint</string>
-    <string name="agy_dialog_remote_hub_msg">Connect directly to an external Antigravity Hub (LAN IP, Tailscale, SSH tunnel, or reverse proxy) without running the local agy binary. Start the remote host with ANTIGRAVITY_CDE=true (and AGY_ALLOWED_DOMAINS for HTTPS proxies) and include the /#t= token.</string>
+    <string name="agy_dialog_remote_hub_title">Remote / Custom Hub</string>
+    <string name="agy_dialog_remote_hub_msg">Connect to Google Remote Control, a LAN PC, Tailscale, or an SSH-tunneled Hub.</string>
     <string name="agy_dialog_remote_hub_hint">http://192.168.1.10:4400/#t=token</string>
-    <string name="agy_switch_expose_hub_lan">Expose local Hub on LAN (0.0.0.0 / ANTIGRAVITY_CDE=true)</string>
+    <string name="agy_switch_expose_hub_lan">Share local Hub on LAN (Wi-Fi)</string>
     <string name="agy_toast_expose_hub_lan_enabled">Local Hub LAN exposure enabled (0.0.0.0). Restarting Hub…</string>
     <string name="agy_toast_expose_hub_lan_disabled">Local Hub restricted back to localhost (127.0.0.1).</string>
     <string name="agy_toast_remote_hub_origin_blocked">Remote Hub rejected origin (%1$s). Start the host with ANTIGRAVITY_CDE=true (and AGY_ALLOWED_DOMAINS for HTTPS).</string>
@@ -276,7 +276,7 @@
     <string name="agy_qs_tile_online">Hub Online</string>
     <string name="agy_qs_tile_stopped">Stopped</string>
     <string name="agy_status_resources_loading">Memory &amp; CLI: measuring…</string>
-    <string name="agy_status_resources_fmt">App: %1$d MB • Hub: %2$s • CLI: %3$s • WakeLock: %4$s • %5$s</string>
+    <string name="agy_status_resources_fmt">App: %1$d MB • Hub: %2$s\nCLI: %3$s • WakeLock: %4$s • %5$s</string>
     <string name="agy_switch_pull_to_refresh">Pull-to-Refresh WebView</string>
     <string name="agy_label_webview_zoom">WebView Text Scale</string>
     <string name="agy_switch_idle_sleep">Idle Sleep (stop local Hub after 15m in background)</string>

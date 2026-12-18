@@ -16,6 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -81,7 +82,8 @@ class ControlCenterSheetController(
     private data class DropdownSection(
         val header: View,
         val body: View,
-        val chevron: View
+        val chevron: View,
+        val summary: View? = null
     )
 
     fun show() {
@@ -92,58 +94,8 @@ class ControlCenterSheetController(
         dialog.setContentView(view)
 
         val prefs = activity.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val sheetScroll = view.findViewById<NestedScrollView>(R.id.sheet_scroll_view)
         val sheetRoot = view.findViewById<ViewGroup>(R.id.sheet_root_content)
-
-        // Setup collapsible dropdown sections (single-open accordion for clean hierarchy)
-        val sections = listOf(
-            DropdownSection(
-                view.findViewById(R.id.header_accounts),
-                view.findViewById(R.id.body_accounts),
-                view.findViewById(R.id.chevron_accounts)
-            ),
-            DropdownSection(
-                view.findViewById(R.id.header_display),
-                view.findViewById(R.id.body_display),
-                view.findViewById(R.id.chevron_display)
-            ),
-            DropdownSection(
-                view.findViewById(R.id.header_security),
-                view.findViewById(R.id.body_security),
-                view.findViewById(R.id.chevron_security)
-            ),
-            DropdownSection(
-                view.findViewById(R.id.header_power),
-                view.findViewById(R.id.body_power),
-                view.findViewById(R.id.chevron_power)
-            ),
-            DropdownSection(
-                view.findViewById(R.id.header_hub_tools),
-                view.findViewById(R.id.body_hub_tools),
-                view.findViewById(R.id.chevron_hub_tools)
-            ),
-            DropdownSection(
-                view.findViewById(R.id.header_backup),
-                view.findViewById(R.id.body_backup),
-                view.findViewById(R.id.chevron_backup)
-            )
-        )
-
-        fun setExpandedSection(target: DropdownSection?, animate: Boolean = true) {
-            if (animate) {
-                TransitionManager.beginDelayedTransition(sheetRoot)
-            }
-            for (sec in sections) {
-                val expand = sec === target && !sec.body.isVisible
-                sec.body.visibility = if (expand) View.VISIBLE else View.GONE
-                sec.chevron.rotation = if (expand) 180f else 0f
-            }
-        }
-
-        for (sec in sections) {
-            sec.header.setOnClickListener {
-                setExpandedSection(sec, animate = true)
-            }
-        }
 
         val dotEngine = view.findViewById<View>(R.id.dot_engine)
         val txtEngine = view.findViewById<TextView>(R.id.txt_status_engine)
@@ -156,6 +108,85 @@ class ControlCenterSheetController(
         val summaryPower = view.findViewById<TextView>(R.id.summary_power)
         val summaryHubTools = view.findViewById<TextView>(R.id.summary_hub_tools)
         val summaryBackup = view.findViewById<TextView>(R.id.summary_backup)
+
+        // Independent expand-down sections inside an anchored-height sheet so opening
+        // a section expands downward and never pulls the tapped header upward.
+        val sections = listOf(
+            DropdownSection(
+                view.findViewById(R.id.header_accounts),
+                view.findViewById(R.id.body_accounts),
+                view.findViewById(R.id.chevron_accounts),
+                summaryAccounts
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_display),
+                view.findViewById(R.id.body_display),
+                view.findViewById(R.id.chevron_display),
+                summaryDisplay
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_security),
+                view.findViewById(R.id.body_security),
+                view.findViewById(R.id.chevron_security),
+                summarySecurity
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_power),
+                view.findViewById(R.id.body_power),
+                view.findViewById(R.id.chevron_power),
+                summaryPower
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_hub_tools),
+                view.findViewById(R.id.body_hub_tools),
+                view.findViewById(R.id.chevron_hub_tools),
+                summaryHubTools
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_backup),
+                view.findViewById(R.id.body_backup),
+                view.findViewById(R.id.chevron_backup),
+                summaryBackup
+            )
+        )
+
+        fun setExpandedSection(target: DropdownSection?, animate: Boolean = true) {
+            if (target == null) return
+            val expand = !target.body.isVisible
+            if (animate) {
+                TransitionManager.beginDelayedTransition(sheetRoot)
+            }
+            target.body.visibility = if (expand) View.VISIBLE else View.GONE
+            target.chevron.rotation = if (expand) 180f else 0f
+            target.summary?.visibility = if (expand) View.INVISIBLE else View.VISIBLE
+            if (expand && sheetScroll != null) {
+                // Only nudge downward gently if the newly revealed content extends past the viewport.
+                target.body.post {
+                    if (activity.isFinishing || activity.isDestroyed) return@post
+                    val scrollRect = android.graphics.Rect()
+                    sheetScroll.getDrawingRect(scrollRect)
+                    if (scrollRect.isEmpty) return@post
+                    val cardView = target.body.parent as? View ?: target.body
+                    val cardBottomInScroll = cardView.bottom + sheetRoot.paddingBottom
+                    val visibleBottom = scrollRect.bottom
+                    val overflow = cardBottomInScroll - visibleBottom
+                    if (overflow > 0) {
+                        val headerTopInScroll = cardView.top
+                        val maxAllowedShift = (headerTopInScroll - sheetScroll.scrollY - (12 * activity.resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+                        val scrollDelta = overflow.coerceAtMost(maxAllowedShift)
+                        if (scrollDelta > 0) {
+                            sheetScroll.smoothScrollBy(0, scrollDelta)
+                        }
+                    }
+                }
+            }
+        }
+
+        for (sec in sections) {
+            sec.header.setOnClickListener {
+                setExpandedSection(sec, animate = true)
+            }
+        }
 
         val txtActiveAccount = view.findViewById<TextView>(R.id.txt_active_account)
         val btnAddAccount = view.findViewById<View>(R.id.sheet_btn_add_account)
@@ -520,7 +551,41 @@ class ControlCenterSheetController(
         }
 
         val txtResources = view.findViewById<TextView>(R.id.txt_status_resources)
+        val abiLabel = Build.SUPPORTED_ABIS.firstOrNull() ?: "Linux"
+        suspend fun refreshLiveHubStatus(loadAccounts: Boolean = false) {
+            val customHubUrl = AntigravityEngine.getCustomHubUrl(activity)
+            val health = AntigravityEngine.getHealth()
+            val remoteReachable = if (customHubUrl != null) AntigravityEngine.probeHubUrl(customHubUrl) else false
+            if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return
+            dotEngine.setBackgroundResource(if (health.engineReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
+            txtEngine.text = if (health.engineReady) {
+                activity.getString(R.string.agy_status_engine_active, abiLabel)
+            } else {
+                activity.getString(R.string.agy_status_engine_init)
+            }
+            if (customHubUrl != null) {
+                val hostLabel = AntigravityEngine.extractOrigin(customHubUrl) ?: customHubUrl
+                dotHub.setBackgroundResource(if (remoteReachable) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
+                txtHub.text = activity.getString(
+                    if (remoteReachable) R.string.agy_status_hub_remote_online else R.string.agy_status_hub_remote_offline,
+                    hostLabel
+                )
+                summaryHubTools.text = activity.getString(R.string.agy_summary_remote)
+            } else {
+                dotHub.setBackgroundResource(if (health.hubReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
+                txtHub.text = activity.getString(
+                    if (health.hubReady) R.string.agy_status_hub_online else R.string.agy_status_hub_offline
+                )
+                summaryHubTools.text = activity.getString(R.string.agy_summary_local)
+            }
+            if (loadAccounts) {
+                val accounts = withContext(Dispatchers.IO) { accountManager.listAccounts() }
+                if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return
+                renderAccountsInSheet(txtActiveAccount, summaryAccounts, accountsListContainer, accounts, dialog)
+            }
+        }
         val resourceJob = activity.lifecycleScope.launch {
+            var tick = 0
             while (isActive && !sheetDismissed) {
                 val wakeActive = callbacks.isWakeLockHeld()
                 val snap = AntigravityResourceMonitor.capture(activity, wakeActive)
@@ -542,6 +607,10 @@ class ControlCenterSheetController(
                     wakePart,
                     snap.activeEndpoint
                 )
+                if (tick > 0) {
+                    refreshLiveHubStatus(loadAccounts = false)
+                }
+                tick++
                 delay(5000L)
             }
         }
@@ -554,37 +623,7 @@ class ControlCenterSheetController(
         }
 
         activity.lifecycleScope.launch {
-            val customHubUrl = AntigravityEngine.getCustomHubUrl(activity)
-            val health = AntigravityEngine.getHealth()
-            val remoteReachable = if (customHubUrl != null) AntigravityEngine.probeHubUrl(customHubUrl) else false
-            if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return@launch
-            val accounts = withContext(Dispatchers.IO) { accountManager.listAccounts() }
-            if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return@launch
-
-            dotEngine.setBackgroundResource(if (health.engineReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
-            txtEngine.text = if (health.engineReady) {
-                activity.getString(R.string.agy_status_engine_active, Build.SUPPORTED_ABIS.firstOrNull() ?: "Linux")
-            } else {
-                activity.getString(R.string.agy_status_engine_init)
-            }
-
-            if (customHubUrl != null) {
-                val hostLabel = AntigravityEngine.extractOrigin(customHubUrl) ?: customHubUrl
-                dotHub.setBackgroundResource(if (remoteReachable) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
-                txtHub.text = activity.getString(
-                    if (remoteReachable) R.string.agy_status_hub_remote_online else R.string.agy_status_hub_remote_offline,
-                    hostLabel
-                )
-                summaryHubTools.text = activity.getString(R.string.agy_summary_remote)
-            } else {
-                dotHub.setBackgroundResource(if (health.hubReady) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
-                txtHub.text = activity.getString(
-                    if (health.hubReady) R.string.agy_status_hub_online else R.string.agy_status_hub_offline
-                )
-                summaryHubTools.text = activity.getString(R.string.agy_summary_local)
-            }
-
-            renderAccountsInSheet(txtActiveAccount, summaryAccounts, accountsListContainer, accounts, dialog)
+            refreshLiveHubStatus(loadAccounts = true)
         }
 
         // Quick Actions Bar
@@ -619,7 +658,6 @@ class ControlCenterSheetController(
             callbacks.onConfigureRemoteHub()
         }
         view.findViewById<View>(R.id.sheet_btn_reinstall_cli).setOnClickListener {
-            dialog.dismiss()
             if (AntigravityEngine.isInstallRunning()) {
                 Toast.makeText(activity, activity.getString(R.string.agy_toast_install_running), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
@@ -628,10 +666,11 @@ class ControlCenterSheetController(
                 .setTitle(R.string.agy_dialog_reinstall_title)
                 .setMessage(R.string.agy_dialog_reinstall_msg)
                 .setPositiveButton(R.string.agy_dialog_reinstall_btn) { _, _ ->
+                    dialog.dismiss()
                     callbacks.onReinstallCliConfirmed()
                 }
                 .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            AntigravityDialogHelper.showThemed(b, activity, destructive = true)
         }
 
         view.findViewById<View>(R.id.sheet_btn_check_update).setOnClickListener {
@@ -771,6 +810,15 @@ class ControlCenterSheetController(
             val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (bottomSheet != null) {
                 bottomSheet.setBackgroundColor(Color.TRANSPARENT)
+                // Anchor sheet height to ~82% of screen height so expanding sections strictly
+                // flows downward instead of pushing the sheet header up away from the user.
+                val targetHeight = (activity.resources.displayMetrics.heightPixels * 0.82f).toInt()
+                bottomSheet.layoutParams = bottomSheet.layoutParams?.apply {
+                    height = targetHeight
+                }
+                sheetScroll?.layoutParams = sheetScroll?.layoutParams?.apply {
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                }
                 val behavior = BottomSheetBehavior.from(bottomSheet)
                 behavior.isFitToContents = true
                 behavior.skipCollapsed = true
@@ -904,7 +952,7 @@ class ControlCenterSheetController(
                                 }
                             }
                             .setNegativeButton(R.string.agy_btn_cancel, null)
-                        AntigravityDialogHelper.showThemed(b, activity)
+                        AntigravityDialogHelper.showThemed(b, activity, destructive = true)
                     }
                 }
                 row.addView(btnDelete)

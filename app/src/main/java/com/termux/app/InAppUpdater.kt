@@ -115,6 +115,14 @@ object InAppUpdater {
 
         var conn: HttpURLConnection? = null
         try {
+            // Verify checksum metadata exists before downloading a large APK.
+            onProgress(0, "Checking release checksums...")
+            val checksumsText = fetchTextFollowingRedirects(checksumsUrl)
+            val expectedSha = parseSha256ForAsset(checksumsText, assetName)
+                ?: return@withContext Result.failure(
+                    SecurityException("Release SHA256SUMS.txt does not contain $assetName")
+                )
+
             onProgress(0, "Connecting to GitHub Releases...")
             conn = openFollowingRedirects(apkUrl!!)
             val status = conn.responseCode
@@ -147,7 +155,7 @@ object InAppUpdater {
                             val speedStr = formatRate(speedBytesPerSec)
                             val dlMb = downloaded / (1024.0 * 1024.0)
                             if (totalBytes > 0L) {
-                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
                                 val totMb = totalBytes / (1024.0 * 1024.0)
                                 onProgress(
                                     pct,
@@ -162,10 +170,8 @@ object InAppUpdater {
             }
 
             val computedSha = digest.digest().joinToString("") { "%02x".format(it) }
-            onProgress(100, "Verifying SHA-256...")
-            val checksumsText = fetchTextFollowingRedirects(checksumsUrl)
-            val expectedSha = parseSha256ForAsset(checksumsText, assetName)
-            if (expectedSha == null || !expectedSha.equals(computedSha, ignoreCase = true)) {
+            onProgress(99, "Verifying SHA-256...")
+            if (!expectedSha.equals(computedSha, ignoreCase = true)) {
                 partFile.delete()
                 return@withContext Result.failure(SecurityException("APK SHA-256 checksum mismatch"))
             }
@@ -175,6 +181,7 @@ object InAppUpdater {
                 partFile.delete()
                 return@withContext Result.failure(IllegalStateException("Failed to finalize downloaded APK"))
             }
+            onProgress(100, "Verified")
             Result.success(targetFile)
         } catch (e: Exception) {
             runCatching { partFile.delete() }

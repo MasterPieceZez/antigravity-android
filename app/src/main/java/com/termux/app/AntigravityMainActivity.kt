@@ -1859,12 +1859,22 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
                     }.isSuccess
                     if (!launched) {
-                        copyToClipboard("Gram (TON) Donation Wallet", AntigravityDialogHelper.DONATE_GRAM_TON_ADDRESS)
-                        Toast.makeText(
-                            this@AntigravityMainActivity,
-                            getString(R.string.agy_donate_toast_no_wallet),
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val isTonUri = uri.scheme.equals("ton", ignoreCase = true)
+                        if (isTonUri) {
+                            copyToClipboard("Gram (TON) Donation Wallet", AntigravityDialogHelper.DONATE_GRAM_TON_ADDRESS)
+                            Toast.makeText(
+                                this@AntigravityMainActivity,
+                                getString(R.string.agy_donate_toast_no_wallet),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            copyToClipboard("Donation Link", uri.toString())
+                            Toast.makeText(
+                                this@AntigravityMainActivity,
+                                getString(R.string.agy_donate_toast_link_failed),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
                 override fun onVerifyCurrentLock(onVerified: () -> Unit) {
@@ -2059,10 +2069,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         btnSplashLogs.setOnClickListener {
             showHubLogsDialog()
         }
-        val retryReconnect = View.OnClickListener {
-            Toast.makeText(this, getString(R.string.agy_reconnect_banner_default), Toast.LENGTH_SHORT).show()
-            networkMonitor?.triggerManualRetry() ?: triggerHubReconnectIfNeeded(reloadIfSameUrl = true)
-        }
+        val retryReconnect = View.OnClickListener { triggerManualReconnect() }
         reconnectBanner.setOnClickListener(retryReconnect)
         findViewById<View>(R.id.btn_reconnect_retry)?.setOnClickListener(retryReconnect)
     }
@@ -2538,7 +2545,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         terminalController.hide()
         if (webView.visibility == View.VISIBLE) {
             pillController.setVisible(isFloatingPillModeEnabled() || !isHeaderControlsMounted)
-        } else if (AntigravityEngine.isAgyInstalled()) {
+        } else if (AntigravityEngine.isCustomHubMode(this) || AntigravityEngine.isAgyInstalled()) {
             bootAntigravityHub()
         } else {
             showOnboardingScreen()
@@ -2547,6 +2554,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun showRemoteHubDialog() {
         remoteHubController.show()
+    }
+
+    private fun triggerManualReconnect() {
+        Toast.makeText(this, getString(R.string.agy_reconnect_banner_default), Toast.LENGTH_SHORT).show()
+        networkMonitor?.triggerManualRetry() ?: triggerHubReconnectIfNeeded(reloadIfSameUrl = true)
+    }
+
+    private fun restoreReconnectBannerClickListener() {
+        reconnectBanner.setOnClickListener { triggerManualReconnect() }
     }
 
     private fun openSystemFilesApp() {
@@ -2907,7 +2923,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 message = getString(R.string.agy_account_save_failed)
             } finally {
                 hubViewModel.finishAccountSwitch(resolvedUrl)
-                reconnectBanner.setOnClickListener(null)
+                restoreReconnectBannerClickListener()
                 reconnectBanner.visibility = View.GONE
                 if (!isFinishing && !isDestroyed) {
                     if (recoveryFailed) message = getString(R.string.agy_account_recovery_failed)

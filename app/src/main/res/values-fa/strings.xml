@@ -265,10 +265,10 @@
     <!-- v1.2.1 Remote/Custom Hub & Shizuku Silent Updates -->
     <string name="agy_btn_remote_hub">هاب ریموت / سفارشی</string>
     <string name="agy_onboarding_remote_hub">اتصال به هاب ریموت / سفارشی</string>
-    <string name="agy_dialog_remote_hub_title">آدرس هاب ریموت / سفارشی</string>
-    <string name="agy_dialog_remote_hub_msg">اتصال مستقیم به یک هاب خارجی آنتی‌گرویتی (شبکه محلی، Tailscale، تونل SSH یا ریورس پراکسی) بدون نیاز به اجرای باینری محلی agy. سرور ریموت را با ANTIGRAVITY_CDE=true (و برای HTTPS با AGY_ALLOWED_DOMAINS) اجرا کنید و توکن /#t= را در آدرس قرار دهید.</string>
+    <string name="agy_dialog_remote_hub_title">هاب ریموت / سفارشی</string>
+    <string name="agy_dialog_remote_hub_msg">اتصال به ریموت کنترل گوگل، رایانه در شبکه محلی، Tailscale یا تونل SSH.</string>
     <string name="agy_dialog_remote_hub_hint">http://192.168.1.10:4400/#t=token</string>
-    <string name="agy_switch_expose_hub_lan">باز کردن هاب محلی روی شبکه (0.0.0.0 / ANTIGRAVITY_CDE=true)</string>
+    <string name="agy_switch_expose_hub_lan">اشتراک‌گذاری هاب محلی در شبکه (Wi-Fi)</string>
     <string name="agy_toast_expose_hub_lan_enabled">دسترسی شبکه‌ای هاب محلی فعال شد (0.0.0.0). در حال راه‌اندازی مجدد هاب…</string>
     <string name="agy_toast_expose_hub_lan_disabled">هاب محلی دوباره به localhost (127.0.0.1) محدود شد.</string>
     <string name="agy_toast_remote_hub_origin_blocked">هاب ریموت درخواست Origin را رد کرد (%1$s). هاب را روی سرور با ANTIGRAVITY_CDE=true (و برای HTTPS با AGY_ALLOWED_DOMAINS) اجرا کنید.</string>
@@ -302,7 +302,7 @@
     <string name="agy_qs_tile_online">هاب آنلاین</string>
     <string name="agy_qs_tile_stopped">متوقف شده</string>
     <string name="agy_status_resources_loading">حافظه و CLI: در حال بررسی…</string>
-    <string name="agy_status_resources_fmt">اپ: %1$d مگابایت • هاب: %2$s • نسخه: \u200E%3$s\u200E • قفل بیداری: %4$s • \u200E%5$s\u200E</string>
+    <string name="agy_status_resources_fmt">اپ: %1$d مگابایت • هاب: %2$s\nنسخه: \u200E%3$s\u200E • قفل بیداری: %4$s • \u200E%5$s\u200E</string>
     <string name="agy_switch_pull_to_refresh">کشیدن به پایین برای تازه‌سازی (Pull-to-Refresh)</string>
     <string name="agy_label_webview_zoom">اندازه متن WebView</string>
     <string name="agy_switch_idle_sleep">خواب خودکار (توقف هاب محلی پس از ۱۵ دقیقه در پس‌زمینه)</string>
@@ -428,11 +428,20 @@
     <string name="agy_btn_donate">♥ حمایت مالی (Gram / TON)</string>
     <string name="agy_donate_dialog_title">حمایت از آنتی‌گرویتی</string>
     <string name="agy_donate_network_badge">ارز: Gram (GRAM) • شبکه: TON</string>
-    <string name="agy_donate_dialog_msg">حمایت شما به توسعهٔ مداوم پروژه کمک می‌کند. لطفاً تنها Gram (GRAM) را روی شبکهٔ TON به آدرس زیر ارسال کنید:</string>
+    <string name="agy_donate_dialog_msg">حمایت شما به توسعهٔ مداوم پروژه کمک می‌کند. از طریق دارامت یا ارسال Gram (GRAM) روی شبکهٔ TON حمایت کنید:</string>
+    <string name="agy_donate_daramet_btn">حمایت در دارامت (%1$s)</string>
     <string name="agy_donate_btn_copy">کپی آدرس</string>
     <string name="agy_donate_btn_open_wallet">باز کردن کیف پول TON</string>
     <string name="agy_donate_toast_copied">آدرس کیف پول TON کپی شد</string>
     <string name="agy_donate_toast_no_wallet">اپ کیف پول TON یافت نشد — آدرس در کلیپ‌بورد کپی شد</string>
+    <string name="agy_donate_toast_link_failed">باز کردن پیوند ممکن نبود — در کلیپ‌بورد کپی شد</string>
+    <string name="agy_confirm_delete_profile_title">حذف پروفایل ذخیره‌شده؟</string>
+    <string name="agy_confirm_delete_profile_msg">آیا پروفایل %1$s از فهرست هاب‌های ریموت حذف شود؟</string>
+    <string name="agy_confirm_clear_hub_logins_title">پاک کردن ورودهای ذخیره‌شده؟</string>
+    <string name="agy_confirm_clear_hub_logins_msg">تمام نام‌های کاربری و رمزهای HTTP Basic Auth ذخیره‌شده برای هاب‌های سفارشی پاک می‌شوند.</string>
+    <string name="agy_confirm_qr_connect_title">اتصال به هاب اسکن‌شده؟</string>
+    <string name="agy_confirm_qr_connect_msg">آیا این آدرس هاب ریموت ذخیره و متصل شود؟\n\n%1$s</string>
+    <string name="agy_remote_setup_tip_short">نکته: روی میزبان ریموت ANTIGRAVITY_CDE=true را فعال کنید</string>
     <!-- v1.3.0 Completion Polish -->
     <string name="agy_lock_timeout_label">تاخیر قفل خودکار</string>
     <string name="agy_lock_timeout_dialog_title">زمان‌بندی قفل خودکار</string>

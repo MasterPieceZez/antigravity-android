@@ -73,6 +73,74 @@
         return s.replace(/(روز|ساعت|دقیقه|ثانیه)\s+(?=\d+\s*(?:روز|ساعت|دقیقه|ثانیه))/g, '$1 و ');
     }
 
+    var MODEL_NAME_MAP = {
+        'gemini helium': 'جمینای هلیوم',
+        'gemini 4 hydrogen': 'جمینای ۴ هیدروژن',
+        'gemini 3.8 flash': 'جمینای ۳.۸ فلش',
+        'gemini 4 carbon': 'جمینای ۴ کربن',
+        'gemini 4 argon': 'جمینای ۴ آرگون',
+        'gemini 4 neon': 'جمینای ۴ نئون',
+        'claude sonnet 4.6': 'کلود سونت ۴.۶',
+        'claude opus 4.6': 'کلود اوپوس ۴.۶',
+        'gpt-oss 120b': 'جی‌پی‌تی اوپن‌سورس ۱۲۰B'
+    };
+    var MODEL_TAG_MAP = {
+        'thinking': 'استدلالی',
+        'minimal': 'حداقل',
+        'low': 'کم',
+        'medium': 'متوسط',
+        'high': 'زیاد',
+        'extra high': 'خیلی زیاد',
+        'very high': 'خیلی زیاد',
+        'xhigh': 'خیلی زیاد',
+        'extra': 'بسیار زیاد',
+        'max': 'حداکثر'
+    };
+    var CLAUDE_FAM_MAP = { 'opus': 'اوپوس', 'sonnet': 'سونت', 'haiku': 'هایکو' };
+    var SANDBOX_PRESET_MAP = { 'default': 'پیش‌فرض', 'auto': 'خودکار', 'turbo': 'توربو', 'request review': 'درخواست بررسی' };
+    var RE_SEE_ALL = /^See all\s*\((\d+)\)$/i;
+    var RE_SHOW_ALL = /^Show all\s*\((\d+)\)$/i;
+    var RE_SHOW_MORE = /^Show more\s*\((\d+)\)$/i;
+    var RE_SHOW_SUBMITTED = /^Show submitted\s*\((\d+)\)$/i;
+    var RE_SIDEBAR_ITEM = /^Select Sidebar Item\s+(\d+)$/i;
+    var RE_CONVERSATIONS = /^(\d+)\s+conversations?$/i;
+    var RE_PINNED = /^(\d+)\s+pinned$/i;
+    var RE_FILES_CHANGED = /^(\d+)\s+files?\s+changed$/i;
+    var RE_FILES = /^(\d+)\s+files?$/i;
+    var RE_CHANGES = /^(\d+)\s+changes?$/i;
+    var RE_SEC_AGO = /^(\d+)\s*(?:s|sec|seconds?)\s+ago$/i;
+    var RE_MIN_AGO = /^(\d+)\s*(?:m|min|minutes?)\s+ago$/i;
+    var RE_HR_AGO = /^(\d+)\s*(?:h|hr|hours?)\s+ago$/i;
+    var RE_DAY_AGO = /^(\d+)\s*(?:d|days?)\s+ago$/i;
+    var RE_WK_AGO = /^(\d+)\s*(?:w|wk|weeks?)\s+ago$/i;
+    var RE_AI_CREDITS = /^Available AI credits:\s*(.+)$/i;
+    var RE_YOUR_PLAN = /^Your plan:\s*(.+)$/i;
+    var RE_PCT_LEFT = /^(\d+(?:\.\d+)?)%\s+left$/i;
+    var RE_PCT_REM = /^(\d+(?:\.\d+)?)%\s+remaining$/i;
+    var RE_PCT_USED = /^(\d+(?:\.\d+)?)%\s+used$/i;
+    var RE_RESETS_IN = /^Resets?\s+in\s+(.+?)\.?$/i;
+    var RE_REFRESHES_IN = /^Refreshes?\s+in\s+(.+?)\.?$/i;
+    var RE_EXPIRES_IN = /^Expires?\s+in\s+(.+?)\.?$/i;
+    var RE_H_LIMIT = /^(\d+)\s*h\s+limit$/i;
+    var RE_START_PRO = /^Start paid Pro for\s+(.+)$/i;
+    var RE_WEEKLY_USED = /^You have used some of your weekly limit,\s*it will fully refresh in\s+(.+?)\.?$/i;
+    var RE_5H_USED = /^You have used some of your 5-hour limit,\s*it will fully refresh in\s+(.+?)\.?$/i;
+    var RE_CHOOSE_VOICE = /^Choose\s+(.+?)'s\s+Voice$/i;
+    var RE_GEMINI_LIVE = /^Powered by Gemini Live\s*·\s*(.+)$/i;
+    var RE_SANDBOX_NEEDS = /^(Default|Auto|Turbo|Request Review)(?:\s+and\s+(Default|Auto|Turbo|Request Review))?\s+needs?\s+the\s+terminal\s+sandbox,\s+which\s+isn't\s+available\s+on\s+this\s+host\.$/i;
+    var RE_CREDITS_TOGGLE = /^When toggled on,\s+(.+?)\s+will use your AI credits to fulfill model requests once you're out of model quota\./i;
+    var RE_TAG_DEFAULT = /^(Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\s*\(Default\)$/i;
+    var RE_KNOWN_MODEL = /^(Gemini Helium|Gemini 4 Hydrogen|Gemini 3\.8 Flash|Gemini 4 Carbon|Gemini 4 Argon|Gemini 4 Neon|Claude Sonnet 4\.6|Claude Opus 4\.6|GPT-OSS 120B)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i;
+    var RE_CLAUDE_MODEL = /^Claude\s+(Opus|Sonnet|Haiku)\s+([0-9.]+)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i;
+    var RE_YES_AND_ALWAYS_CONV = /^Yes,\s*and always allow\s+'(.+?)'\s+in this conversation$/i;
+    var RE_YES_AND_ALWAYS = /^Yes,\s*and always allow\s+'(.+?)'$/i;
+    var RE_YES_ALLOW_CONV = /^Yes,\s*allow\s+'?(.+?)'?\s+in this conversation$/i;
+    var RE_YES_ALWAYS = /^Yes,\s*always allow\s+(.+?)$/i;
+    var RE_YES_RULE_CONV = /^Yes,\s*save rule for\s+'(.+?)'\s+in this conversation$/i;
+    var RE_YES_RULE_GLOBAL = /^Yes,\s*save rule for\s+'(.+?)'\s+globally$/i;
+    var RE_ALLOW_Q = /^Allow\s+(.+?)\?$/i;
+    var RE_SAVE_RULE_Q = /^Save rule to always allow\s+(.+?)\?$/i;
+
     function lookupPersian(norm) {
         if (!norm) return null;
         var dict = st.faDict;
@@ -80,129 +148,109 @@
             return dict[norm];
         }
         var m;
-        if ((m = norm.match(/^See all\s*\((\d+)\)$/i))) {
+        if ((m = norm.match(RE_SEE_ALL))) {
             return 'مشاهده همه (' + m[1] + ')';
         }
-        if ((m = norm.match(/^Show all\s*\((\d+)\)$/i))) {
+        if ((m = norm.match(RE_SHOW_ALL))) {
             return 'نمایش همه (' + m[1] + ')';
         }
-        if ((m = norm.match(/^Show more\s*\((\d+)\)$/i))) {
+        if ((m = norm.match(RE_SHOW_MORE))) {
             return 'نمایش بیشتر (' + m[1] + ')';
         }
-        if ((m = norm.match(/^Show submitted\s*\((\d+)\)$/i))) {
+        if ((m = norm.match(RE_SHOW_SUBMITTED))) {
             return 'نمایش ارسال‌شده‌ها (' + m[1] + ')';
         }
-        if ((m = norm.match(/^Select Sidebar Item\s+(\d+)$/i))) {
+        if ((m = norm.match(RE_SIDEBAR_ITEM))) {
             return 'انتخاب مورد ' + m[1] + ' نوار کناری';
         }
-        if ((m = norm.match(/^(\d+)\s+conversations?$/i))) {
+        if ((m = norm.match(RE_CONVERSATIONS))) {
             return m[1] + ' گفت‌وگو';
         }
-        if ((m = norm.match(/^(\d+)\s+pinned$/i))) {
+        if ((m = norm.match(RE_PINNED))) {
             return m[1] + ' سنجاق‌شده';
         }
-        if ((m = norm.match(/^(\d+)\s+files?$/i))) {
+        if ((m = norm.match(RE_FILES_CHANGED))) {
+            return '\u2066' + m[1] + '\u2069 فایل تغییر کرده';
+        }
+        if ((m = norm.match(RE_FILES))) {
             return m[1] + ' فایل';
         }
-        if ((m = norm.match(/^(\d+)\s+changes?$/i))) {
+        if ((m = norm.match(RE_CHANGES))) {
             return m[1] + ' تغییر';
         }
-        if ((m = norm.match(/^(\d+)\s*(?:s|sec|seconds?)\s+ago$/i))) {
+        if ((m = norm.match(RE_SEC_AGO))) {
             return m[1] + ' ثانیه پیش';
         }
-        if ((m = norm.match(/^(\d+)\s*(?:m|min|minutes?)\s+ago$/i))) {
+        if ((m = norm.match(RE_MIN_AGO))) {
             return m[1] + ' دقیقه پیش';
         }
-        if ((m = norm.match(/^(\d+)\s*(?:h|hr|hours?)\s+ago$/i))) {
+        if ((m = norm.match(RE_HR_AGO))) {
             return m[1] + ' ساعت پیش';
         }
-        if ((m = norm.match(/^(\d+)\s*(?:d|days?)\s+ago$/i))) {
+        if ((m = norm.match(RE_DAY_AGO))) {
             return m[1] + ' روز پیش';
         }
-        if ((m = norm.match(/^(\d+)\s*(?:w|wk|weeks?)\s+ago$/i))) {
+        if ((m = norm.match(RE_WK_AGO))) {
             return m[1] + ' هفته پیش';
         }
-        if ((m = norm.match(/^Available AI credits:\s*(.+)$/i))) {
+        if ((m = norm.match(RE_AI_CREDITS))) {
             return 'اعتبار هوش مصنوعی در دسترس: ' + m[1];
         }
-        if ((m = norm.match(/^Your plan:\s*(.+)$/i))) {
+        if ((m = norm.match(RE_YOUR_PLAN))) {
             return 'طرح شما: ' + m[1].replace(/\bTrial\b/gi, 'آزمایشی');
         }
-        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+left$/i))) {
+        if ((m = norm.match(RE_PCT_LEFT))) {
             return '\u2066' + m[1] + '%\u2069 باقی‌مانده';
         }
-        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+remaining$/i))) {
+        if ((m = norm.match(RE_PCT_REM))) {
             return '\u2066' + m[1] + '%\u2069 باقی‌مانده';
         }
-        if ((m = norm.match(/^(\d+(?:\.\d+)?)%\s+used$/i))) {
+        if ((m = norm.match(RE_PCT_USED))) {
             return '\u2066' + m[1] + '%\u2069 مصرف‌شده';
         }
-        if ((m = norm.match(/^Resets?\s+in\s+(.+?)\.?$/i))) {
+        if ((m = norm.match(RE_RESETS_IN))) {
             return 'بازنشانی در ' + translateDurationFa(m[1]);
         }
-        if ((m = norm.match(/^Refreshes?\s+in\s+(.+?)\.?$/i))) {
+        if ((m = norm.match(RE_REFRESHES_IN))) {
             return 'بازنشانی در ' + translateDurationFa(m[1]);
         }
-        if ((m = norm.match(/^Expires?\s+in\s+(.+?)\.?$/i))) {
+        if ((m = norm.match(RE_EXPIRES_IN))) {
             return 'انقضا در ' + translateDurationFa(m[1]);
         }
-        if ((m = norm.match(/^(\d+)\s*h\s+limit$/i))) {
+        if ((m = norm.match(RE_H_LIMIT))) {
             return 'سقف ' + m[1] + ' ساعته';
         }
-        if ((m = norm.match(/^Start paid Pro for\s+(.+)$/i))) {
+        if ((m = norm.match(RE_START_PRO))) {
             return 'شروع اشتراک پولی Pro برای ' + m[1];
         }
-        if ((m = norm.match(/^You have used some of your weekly limit,\s*it will fully refresh in\s+(.+?)\.?$/i))) {
+        if ((m = norm.match(RE_WEEKLY_USED))) {
             return 'بخشی از سهمیه هفتگی شما مصرف شده است و در ' + translateDurationFa(m[1]) + ' به‌طور کامل بازنشانی می‌شود.';
         }
-        if ((m = norm.match(/^You have used some of your 5-hour limit,\s*it will fully refresh in\s+(.+?)\.?$/i))) {
+        if ((m = norm.match(RE_5H_USED))) {
             return 'بخشی از سهمیه ۵ ساعته شما مصرف شده است و در ' + translateDurationFa(m[1]) + ' به‌طور کامل بازنشانی می‌شود.';
         }
-        if ((m = norm.match(/^Choose\s+(.+?)'s\s+Voice$/i))) {
+        if ((m = norm.match(RE_CHOOSE_VOICE))) {
             return 'انتخاب صدای ' + m[1];
         }
-        if ((m = norm.match(/^Powered by Gemini Live\s*·\s*(.+)$/i))) {
+        if ((m = norm.match(RE_GEMINI_LIVE))) {
             return 'با قدرت Gemini Live · ' + m[1];
         }
-        if ((m = norm.match(/^(Default|Auto|Turbo|Request Review)(?:\s+and\s+(Default|Auto|Turbo|Request Review))?\s+needs?\s+the\s+terminal\s+sandbox,\s+which\s+isn't\s+available\s+on\s+this\s+host\.$/i))) {
-            var mapPreset = { 'default': 'پیش‌فرض', 'auto': 'خودکار', 'turbo': 'توربو', 'request review': 'درخواست بررسی' };
-            var p1 = mapPreset[m[1].toLowerCase()] || m[1];
+        if ((m = norm.match(RE_SANDBOX_NEEDS))) {
+            var p1 = SANDBOX_PRESET_MAP[m[1].toLowerCase()] || m[1];
             if (m[2]) {
-                var p2 = mapPreset[m[2].toLowerCase()] || m[2];
+                var p2 = SANDBOX_PRESET_MAP[m[2].toLowerCase()] || m[2];
                 return 'حالت‌های ' + p1 + ' و ' + p2 + ' نیازمند سندباکس ترمینال هستند که در این میزبان در دسترس نیست.';
             }
             return 'حالت ' + p1 + ' نیازمند سندباکس ترمینال است که در این میزبان در دسترس نیست.';
         }
-        if ((m = norm.match(/^When toggled on,\s+(.+?)\s+will use your AI credits to fulfill model requests once you're out of model quota\./i))) {
+        if ((m = norm.match(RE_CREDITS_TOGGLE))) {
             return 'در صورت فعال بودن، پس از پایان سهمیه مدل از اعتبار هوش مصنوعی برای پاسخگویی استفاده می‌شود. همیشه ابتدا سهمیه مدل مصرف می‌شود.';
         }
-        var MODEL_NAME_MAP = {
-            'gemini 4 hydrogen': 'جمینای ۴ هیدروژن',
-            'gemini 3.8 flash': 'جمینای ۳.۸ فلش',
-            'gemini 4 carbon': 'جمینای ۴ کربن',
-            'gemini 4 argon': 'جمینای ۴ آرگون',
-            'gemini 4 neon': 'جمینای ۴ نئون',
-            'claude sonnet 4.6': 'کلود سونت ۴.۶',
-            'claude opus 4.6': 'کلود اوپوس ۴.۶',
-            'gpt-oss 120b': 'جی‌پی‌تی اوپن‌سورس ۱۲۰B'
-        };
-        var MODEL_TAG_MAP = {
-            'thinking': 'استدلالی',
-            'minimal': 'حداقل',
-            'low': 'کم',
-            'medium': 'متوسط',
-            'high': 'زیاد',
-            'extra high': 'خیلی زیاد',
-            'very high': 'خیلی زیاد',
-            'xhigh': 'خیلی زیاد',
-            'extra': 'بسیار زیاد',
-            'max': 'حداکثر'
-        };
-        if ((m = norm.match(/^(Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\s*\(Default\)$/i))) {
+        if ((m = norm.match(RE_TAG_DEFAULT))) {
             var defTag = MODEL_TAG_MAP[m[1].toLowerCase()] || m[1];
             return defTag + ' (پیش‌فرض)';
         }
-        if ((m = norm.match(/^(Gemini 4 Hydrogen|Gemini 3\.8 Flash|Gemini 4 Carbon|Gemini 4 Argon|Gemini 4 Neon|Claude Sonnet 4\.6|Claude Opus 4\.6|GPT-OSS 120B)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i))) {
+        if ((m = norm.match(RE_KNOWN_MODEL))) {
             var mName = MODEL_NAME_MAP[m[1].toLowerCase()] || m[1];
             if (m[2]) {
                 var mTag = MODEL_TAG_MAP[m[2].toLowerCase()] || m[2];
@@ -210,8 +258,8 @@
             }
             return mName;
         }
-        if ((m = norm.match(/^Claude\s+(Opus|Sonnet|Haiku)\s+([0-9.]+)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i))) {
-            var claudeFam = { 'opus': 'اوپوس', 'sonnet': 'سونت', 'haiku': 'هایکو' }[m[1].toLowerCase()] || m[1];
+        if ((m = norm.match(RE_CLAUDE_MODEL))) {
+            var claudeFam = CLAUDE_FAM_MAP[m[1].toLowerCase()] || m[1];
             var claudeName = 'کلود ' + claudeFam + ' ' + m[2];
             if (m[3]) {
                 var cTag = MODEL_TAG_MAP[m[3].toLowerCase()] || m[3];
@@ -219,28 +267,28 @@
             }
             return claudeName;
         }
-        if ((m = norm.match(/^Yes,\s*and always allow\s+'(.+?)'\s+in this conversation$/i))) {
+        if ((m = norm.match(RE_YES_AND_ALWAYS_CONV))) {
             return 'بله، و در این گفت‌وگو همیشه به «' + m[1] + '» اجازه بده';
         }
-        if ((m = norm.match(/^Yes,\s*and always allow\s+'(.+?)'$/i))) {
+        if ((m = norm.match(RE_YES_AND_ALWAYS))) {
             return 'بله، و همیشه به «' + m[1] + '» اجازه بده';
         }
-        if ((m = norm.match(/^Yes,\s*allow\s+'?(.+?)'?\s+in this conversation$/i))) {
+        if ((m = norm.match(RE_YES_ALLOW_CONV))) {
             return 'بله، در این گفت‌وگو به «' + m[1] + '» اجازه بده';
         }
-        if ((m = norm.match(/^Yes,\s*always allow\s+(.+?)$/i))) {
+        if ((m = norm.match(RE_YES_ALWAYS))) {
             return 'بله، همیشه به «' + m[1] + '» اجازه بده';
         }
-        if ((m = norm.match(/^Yes,\s*save rule for\s+'(.+?)'\s+in this conversation$/i))) {
+        if ((m = norm.match(RE_YES_RULE_CONV))) {
             return 'بله، ذخیره قانون برای «' + m[1] + '» در این گفت‌وگو';
         }
-        if ((m = norm.match(/^Yes,\s*save rule for\s+'(.+?)'\s+globally$/i))) {
+        if ((m = norm.match(RE_YES_RULE_GLOBAL))) {
             return 'بله، ذخیره قانون سراسری برای «' + m[1] + '»';
         }
-        if ((m = norm.match(/^Allow\s+(.+?)\?$/i))) {
+        if ((m = norm.match(RE_ALLOW_Q))) {
             return 'اجازه به ' + m[1] + '؟';
         }
-        if ((m = norm.match(/^Save rule to always allow\s+(.+?)\?$/i))) {
+        if ((m = norm.match(RE_SAVE_RULE_Q))) {
             return 'ذخیره قانون برای اجازه همیشگی به ' + m[1] + '؟';
         }
         return null;
@@ -424,28 +472,34 @@
     function lockLtrValues(root) {
         if (!root || root.nodeType !== 1) return;
         var checkEl = function(el) {
-            if (!el || el.nodeType !== 1) return;
+            if (!el || el.nodeType !== 1 || el.getAttribute('data-agy-kbd') === '1') return;
+            var tag = el.tagName;
+            var childCount = el.childElementCount;
+            if (childCount > 8) return;
+            var rawTxt = el.textContent;
+            if (!rawTxt || rawTxt.length > 48) return;
             if (isFastSkipProseNode(el)) return;
-            if (el.tagName === 'KBD' || (el.className && typeof el.className === 'string' && /shortcut|keybind|accelerator/i.test(el.className))) {
-                if (el.childElementCount === 0 || el.tagName === 'KBD') {
+            if (tag === 'KBD' || (el.className && typeof el.className === 'string' && /shortcut|keybind|accelerator/i.test(el.className))) {
+                if (childCount === 0 || tag === 'KBD') {
                     markChromeDir(el, 'ltr', 'data-agy-kbd');
                 }
                 return;
             }
-            if (el.childElementCount === 0) {
-                var t = (el.textContent || '').trim();
+            if (childCount === 0) {
+                var t = rawTxt.trim();
                 if (t && t.length <= 36 && LTR_VALUE_RE.test(t)) {
                     markChromeDir(el, 'ltr', 'data-agy-kbd');
                 }
-            } else if (el.childElementCount <= 8) {
-                var kt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+            } else {
+                var kt = rawTxt.replace(/\s+/g, ' ').trim();
                 if (kt && kt.length <= 36 && KBD_BADGE_RE.test(kt)) {
                     markChromeDir(el, 'ltr', 'data-agy-kbd');
                 }
             }
         };
         checkEl(root);
-        var candidates = root.querySelectorAll ? root.querySelectorAll('kbd, [class*="shortcut"], [class*="keybind"], [class*="accelerator"], span, code, div') : [];
+        if (root.childElementCount === 0) return;
+        var candidates = root.querySelectorAll ? root.querySelectorAll('kbd, [class*="shortcut"], [class*="keybind"], [class*="accelerator"], span, code') : [];
         for (var i = 0; i < candidates.length; i++) {
             checkEl(candidates[i]);
         }
@@ -515,6 +569,9 @@
         if (/^\s*left\s*$/i.test(full) && parent && parent.previousElementSibling && /\d+(?:\.\d+)?%/.test(parent.previousElementSibling.textContent || '')) {
             return ' باقی‌مانده';
         }
+        if (/^\s*files?\s+changed\s*$/i.test(raw) && /\d+\s+files?\s+changed\b/i.test(scopeText)) {
+            return ' فایل تغییر کرده';
+        }
         return null;
     }
 
@@ -537,7 +594,7 @@
         var parent = node.parentElement;
         if (!parent) return;
         var tag = parent.tagName;
-        if (tag === 'TEXTAREA' || tag === 'INPUT' || isExcludedChrome(parent)) return;
+        if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || isExcludedChrome(parent)) return;
         if (parent.closest && parent.closest('[contenteditable="true"]')) return;
         var raw = node.nodeValue;
         if (!raw) return;

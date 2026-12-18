@@ -73,15 +73,16 @@ object AntigravityDialogHelper {
         AlertDialog.Builder(context, R.style.Theme_Antigravity_Dialog)
 
     @JvmStatic
-    fun showThemed(builder: AlertDialog.Builder, context: Context): AlertDialog {
+    fun showThemed(builder: AlertDialog.Builder, context: Context, destructive: Boolean = false): AlertDialog {
         val dlg = builder.create()
-        dlg.setOnShowListener { applyTheme(dlg, context) }
+        dlg.setOnShowListener { applyTheme(dlg, context, destructive = destructive) }
         dlg.show()
         return dlg
     }
 
     @JvmStatic
-    fun applyTheme(dialog: AlertDialog, context: Context) {
+    @JvmOverloads
+    fun applyTheme(dialog: AlertDialog, context: Context, destructive: Boolean = false) {
         val p = resolvePalette(context)
         val dp = context.resources.displayMetrics.density
         val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
@@ -112,8 +113,9 @@ object AntigravityDialogHelper {
             lv.dividerHeight = strokePx
         }
 
+        val positiveColor = if (destructive) Color.parseColor("#EF4444") else p.accentColor
         dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.apply {
-            setTextColor(p.accentColor)
+            setTextColor(positiveColor)
             isAllCaps = false
         }
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.apply {
@@ -123,6 +125,16 @@ object AntigravityDialogHelper {
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL)?.apply {
             setTextColor(p.accentColor)
             isAllCaps = false
+        }
+        // Ensure RTL button bar places the primary/positive action at the natural end edge.
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.parent?.let { parent ->
+            if (parent is View) {
+                val isRtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                parent.layoutDirection = if (isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                if (parent is LinearLayout && isRtl) {
+                    parent.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }
+            }
         }
     }
 
@@ -232,6 +244,8 @@ object AntigravityDialogHelper {
 
     const val DONATE_GRAM_TON_ADDRESS = "UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM"
     const val DONATE_TON_TRANSFER_URI = "ton://transfer/$DONATE_GRAM_TON_ADDRESS"
+    const val DONATE_DARAMET_HANDLE = "@Masterpiecezez"
+    const val DONATE_DARAMET_URL = "https://daramet.com/Masterpiecezez"
 
     @JvmStatic
     fun showDonateDialog(
@@ -250,9 +264,49 @@ object AntigravityDialogHelper {
             setPadding(padH, (10 * dp).toInt(), padH, (6 * dp).toInt())
         }
 
+        val msgTv = TextView(context).apply {
+            text = context.getString(R.string.agy_donate_dialog_msg)
+            textSize = 13f
+            setTextColor(p.textSecondary)
+            setLineSpacing(2f * dp, 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(msgTv)
+
+        val darametBtn = TextView(context).apply {
+            text = context.getString(R.string.agy_donate_daramet_btn, DONATE_DARAMET_HANDLE)
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setPadding((14 * dp).toInt(), (11 * dp).toInt(), (14 * dp).toInt(), (11 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * dp
+                setColor(p.accentColor)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * dp).toInt() }
+            setOnClickListener {
+                onOpenWallet(Uri.parse(DONATE_DARAMET_URL))
+            }
+            setOnLongClickListener {
+                onCopyAddress(DONATE_DARAMET_URL)
+                true
+            }
+        }
+        root.addView(darametBtn)
+
         val networkPill = TextView(context).apply {
             text = context.getString(R.string.agy_donate_network_badge)
-            textSize = 12f
+            textSize = 11.5f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(p.accentColor)
             gravity = Gravity.CENTER
@@ -263,22 +317,14 @@ object AntigravityDialogHelper {
                 setColor(p.cardBg)
                 setStroke(strokePx, p.borderColor)
             }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (14 * dp).toInt() }
         }
         root.addView(networkPill)
 
-        val msgTv = TextView(context).apply {
-            text = context.getString(R.string.agy_donate_dialog_msg)
-            textSize = 13f
-            setTextColor(p.textSecondary)
-            setLineSpacing(2f * dp, 1f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (12 * dp).toInt() }
-        }
-        root.addView(msgTv)
-
-        val qrSizePx = (180 * dp).roundToInt().coerceIn(240, 560)
+        val qrSizePx = (168 * dp).roundToInt().coerceIn(220, 520)
         val qrBmp = generateQrBitmap(DONATE_GRAM_TON_ADDRESS, qrSizePx)
         if (qrBmp != null) {
             val qrFrame = LinearLayout(context).apply {
@@ -294,7 +340,7 @@ object AntigravityDialogHelper {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = (14 * dp).toInt() }
+                ).apply { topMargin = (10 * dp).toInt() }
                 addView(ImageView(context).apply {
                     setImageBitmap(qrBmp)
                     layoutParams = LinearLayout.LayoutParams(qrSizePx, qrSizePx)
@@ -321,13 +367,15 @@ object AntigravityDialogHelper {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (12 * dp).toInt() }
+            ).apply { topMargin = (10 * dp).toInt() }
         }
         root.addView(addrBox)
 
+        val scroll = ScrollView(context).apply { addView(root) }
+
         val b = builder(context)
             .setTitle(R.string.agy_donate_dialog_title)
-            .setView(root)
+            .setView(scroll)
             .setPositiveButton(R.string.agy_donate_btn_copy) { _, _ ->
                 onCopyAddress(DONATE_GRAM_TON_ADDRESS)
             }
@@ -399,13 +447,16 @@ object AntigravityDialogHelper {
     private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
         return runCatching {
             val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
-            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
-            for (x in 0 until sizePx) {
-                for (y in 0 until sizePx) {
-                    bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+            val pixels = IntArray(sizePx * sizePx)
+            for (y in 0 until sizePx) {
+                val offset = y * sizePx
+                for (x in 0 until sizePx) {
+                    pixels[offset + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
                 }
             }
-            bmp
+            Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565).apply {
+                setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
+            }
         }.getOrNull()
     }
 }

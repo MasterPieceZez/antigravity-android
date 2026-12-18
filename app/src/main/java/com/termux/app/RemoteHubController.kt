@@ -55,8 +55,15 @@ class RemoteHubController(
             return
         }
         if (normalized != null) {
-            RemoteHubProfileStore.saveProfile(activity, "", normalized)
-            connectToCustomUrl(normalized)
+            val confirmBuilder = AntigravityDialogHelper.builder(activity)
+                .setTitle(R.string.agy_confirm_qr_connect_title)
+                .setMessage(activity.getString(R.string.agy_confirm_qr_connect_msg, normalized))
+                .setPositiveButton(R.string.agy_btn_connect) { _, _ ->
+                    RemoteHubProfileStore.saveProfile(activity, "", normalized)
+                    connectToCustomUrl(normalized)
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+            AntigravityDialogHelper.showThemed(confirmBuilder, activity)
         } else {
             show(prefillUrl = raw)
         }
@@ -65,8 +72,10 @@ class RemoteHubController(
     fun show(prefillUrl: String? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         val currentCustom = prefillUrl ?: AntigravityEngine.getCustomHubUrl(activity)
+        val palette = AntigravityDialogHelper.resolvePalette(activity)
         val density = activity.resources.displayMetrics.density
         val pad = (20 * density).toInt()
+        val strokePx = (palette.borderWidthDp.coerceIn(1f, 2f) * density).toInt().coerceAtLeast(1)
         var dialog: AlertDialog? = null
 
         val btnRemoteControl = TextView(activity).apply {
@@ -75,7 +84,11 @@ class RemoteHubController(
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.agy_btn_primary)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(palette.accentColor)
+            }
             isClickable = true
             isFocusable = true
             setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
@@ -83,7 +96,7 @@ class RemoteHubController(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = (12 * density).toInt()
+                bottomMargin = (14 * density).toInt()
             }
             setOnClickListener {
                 dialog?.dismiss()
@@ -100,6 +113,9 @@ class RemoteHubController(
             hint = activity.getString(R.string.agy_remote_profile_name_hint)
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT
+            textSize = 13.5f
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
         }
 
         val urlInput = EditText(activity).apply {
@@ -107,17 +123,27 @@ class RemoteHubController(
             setText(currentCustom ?: "")
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            textSize = 13f
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         activeUrlInput = urlInput
 
         val btnScanQr = TextView(activity).apply {
             text = activity.getString(R.string.agy_btn_scan_qr)
-            setTextColor(activity.getColor(R.color.agy_accent))
+            setTextColor(palette.accentColor)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.agy_btn_secondary)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(palette.cardBg)
+                setStroke(strokePx, palette.borderColor)
+            }
             isClickable = true
             isFocusable = true
             setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
@@ -135,14 +161,23 @@ class RemoteHubController(
         val urlRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             addView(urlInput)
             addView(btnScanQr)
+        }
+
+        val tipText = TextView(activity).apply {
+            text = activity.getString(R.string.agy_remote_setup_tip_short)
+            setTextColor(palette.textSecondary)
+            textSize = 11f
+            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
         }
 
         val checkSaveProfile = CheckBox(activity).apply {
             text = activity.getString(R.string.agy_checkbox_save_profile)
             isChecked = true
             textSize = 12.5f
+            setTextColor(palette.textPrimary)
         }
 
         val profilesSection = LinearLayout(activity).apply {
@@ -161,29 +196,34 @@ class RemoteHubController(
             if (profiles.isEmpty()) return
             val header = TextView(activity).apply {
                 text = activity.getString(R.string.agy_remote_profiles_title)
-                setTextColor(activity.getColor(R.color.agy_text_secondary))
+                setTextColor(palette.textSecondary)
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setPadding(0, 0, 0, (4 * density).toInt())
+                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
             }
             profilesSection.addView(header)
             for (prof in profiles) {
                 val row = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setBackgroundResource(R.drawable.agy_btn_secondary)
-                    setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                        cornerRadius = 10f * density
+                        setColor(palette.cardBg)
+                        setStroke(strokePx, palette.borderColor)
+                    }
+                    setPadding((10 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = (4 * density).toInt()
+                        topMargin = (5 * density).toInt()
                     }
                 }
                 val label = TextView(activity).apply {
                     val origin = AntigravityEngine.extractOrigin(prof.url) ?: prof.url
                     text = if (prof.name == origin) prof.name else "${prof.name}  •  $origin"
-                    setTextColor(activity.getColor(R.color.agy_text_primary))
+                    setTextColor(palette.textPrimary)
                     textSize = 12f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -196,21 +236,28 @@ class RemoteHubController(
                 }
                 val btnEdit = TextView(activity).apply {
                     text = "✎"
-                    setTextColor(activity.getColor(R.color.agy_accent))
-                    textSize = 13f
-                    setPadding((10 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                    setTextColor(palette.accentColor)
+                    textSize = 13.5f
+                    setPadding((10 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
                     setOnClickListener {
                         showEditProfileDialog(prof) { renderProfiles() }
                     }
                 }
                 val btnDel = TextView(activity).apply {
                     text = "✕"
-                    setTextColor(activity.getColor(R.color.agy_text_secondary))
-                    textSize = 13f
-                    setPadding((8 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+                    setTextColor(Color.parseColor("#EF4444"))
+                    textSize = 13.5f
+                    setPadding((10 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                     setOnClickListener {
-                        RemoteHubProfileStore.removeProfile(activity, prof.id)
-                        renderProfiles()
+                        val confirmDel = AntigravityDialogHelper.builder(activity)
+                            .setTitle(R.string.agy_confirm_delete_profile_title)
+                            .setMessage(activity.getString(R.string.agy_confirm_delete_profile_msg, prof.name))
+                            .setPositiveButton(R.string.agy_btn_remove) { _, _ ->
+                                RemoteHubProfileStore.removeProfile(activity, prof.id)
+                                renderProfiles()
+                            }
+                            .setNegativeButton(R.string.agy_btn_cancel, null)
+                        AntigravityDialogHelper.showThemed(confirmDel, activity, destructive = true)
                     }
                 }
                 row.addView(label)
@@ -223,12 +270,17 @@ class RemoteHubController(
 
         val btnShowLanQr = TextView(activity).apply {
             text = activity.getString(R.string.agy_btn_show_lan_qr)
-            setTextColor(activity.getColor(R.color.agy_accent))
+            setTextColor(palette.accentColor)
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.agy_btn_secondary)
-            setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(palette.cardBg)
+                setStroke(strokePx, palette.borderColor)
+            }
+            setPadding((12 * density).toInt(), (9 * density).toInt(), (12 * density).toInt(), (9 * density).toInt())
             visibility = if (AntigravityEngine.isExposeHubLanEnabled(activity)) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -244,12 +296,13 @@ class RemoteHubController(
         val switchExposeLan = CheckBox(activity).apply {
             text = activity.getString(R.string.agy_switch_expose_hub_lan)
             isChecked = AntigravityEngine.isExposeHubLanEnabled(activity)
-            textSize = 13f
+            textSize = 12.5f
+            setTextColor(palette.textPrimary)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (10 * density).toInt()
+                topMargin = (4 * density).toInt()
             }
             setOnCheckedChangeListener { _, checked ->
                 AntigravityEngine.setExposeHubLanEnabled(activity, checked)
@@ -268,35 +321,60 @@ class RemoteHubController(
 
         val btnClearHttpAuth = TextView(activity).apply {
             text = activity.getString(R.string.agy_btn_clear_hub_logins)
-            setTextColor(activity.getColor(R.color.agy_text_secondary))
+            setTextColor(palette.textSecondary)
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.agy_btn_secondary)
-            setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 10f * density
+                setColor(palette.cardBg)
+                setStroke(strokePx, palette.borderColor)
+            }
+            setPadding((12 * density).toInt(), (9 * density).toInt(), (12 * density).toInt(), (9 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (8 * density).toInt()
+                topMargin = (10 * density).toInt()
             }
             setOnClickListener {
-                runCatching { WebViewDatabase.getInstance(activity).clearHttpAuthUsernamePassword() }
-                Toast.makeText(activity, activity.getString(R.string.agy_toast_hub_logins_cleared), Toast.LENGTH_SHORT).show()
+                val confirmClear = AntigravityDialogHelper.builder(activity)
+                    .setTitle(R.string.agy_confirm_clear_hub_logins_title)
+                    .setMessage(R.string.agy_confirm_clear_hub_logins_msg)
+                    .setPositiveButton(R.string.agy_btn_remove) { _, _ ->
+                        runCatching { WebViewDatabase.getInstance(activity).clearHttpAuthUsernamePassword() }
+                        Toast.makeText(activity, activity.getString(R.string.agy_toast_hub_logins_cleared), Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton(R.string.agy_btn_cancel, null)
+                AntigravityDialogHelper.showThemed(confirmClear, activity, destructive = true)
+            }
+        }
+
+        val divider = View(activity).apply {
+            setBackgroundColor(palette.borderColor)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                strokePx.coerceAtLeast(1)
+            ).apply {
+                topMargin = (12 * density).toInt()
+                bottomMargin = (4 * density).toInt()
             }
         }
 
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
+            setPadding(pad, pad / 2, pad, (6 * density).toInt())
             addView(btnRemoteControl)
             addView(nameInput)
             addView(urlRow)
+            addView(tipText)
             addView(checkSaveProfile)
             addView(profilesSection)
-            addView(btnClearHttpAuth)
+            addView(divider)
             addView(switchExposeLan)
             addView(btnShowLanQr)
+            addView(btnClearHttpAuth)
         }
         val scroll = ScrollView(activity).apply { addView(container) }
 
@@ -304,18 +382,7 @@ class RemoteHubController(
             .setTitle(R.string.agy_dialog_remote_hub_title)
             .setMessage(R.string.agy_dialog_remote_hub_msg)
             .setView(scroll)
-            .setPositiveButton(R.string.agy_btn_connect) { _, _ ->
-                val raw = urlInput.text?.toString()?.trim().orEmpty()
-                val normalized = AntigravityEngine.normalizeCustomHubUrl(raw)
-                if (normalized == null) {
-                    Toast.makeText(activity, activity.getString(R.string.agy_toast_remote_hub_invalid), Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                if (checkSaveProfile.isChecked && !AntigravityEngine.isRemoteControlUrl(normalized)) {
-                    RemoteHubProfileStore.saveProfile(activity, nameInput.text?.toString().orEmpty(), normalized)
-                }
-                connectToCustomUrl(normalized)
-            }
+            .setPositiveButton(R.string.agy_btn_connect, null)
             .setNegativeButton(R.string.agy_btn_cancel, null)
 
         if (AntigravityEngine.getCustomHubUrl(activity) != null) {
@@ -323,12 +390,30 @@ class RemoteHubController(
                 callbacks.onRestoreLocalHub()
             }
         }
-        dialog = builder.create()
-        dialog.setOnShowListener { AntigravityDialogHelper.applyTheme(dialog, activity) }
-        dialog.setOnDismissListener {
+        val createdDialog = builder.create()
+        dialog = createdDialog
+        createdDialog.setOnShowListener {
+            AntigravityDialogHelper.applyTheme(createdDialog, activity)
+            // Keep dialog open with inline error if the URL is invalid.
+            createdDialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val raw = urlInput.text?.toString()?.trim().orEmpty()
+                val normalized = AntigravityEngine.normalizeCustomHubUrl(raw)
+                if (normalized == null) {
+                    urlInput.error = activity.getString(R.string.agy_toast_remote_hub_invalid)
+                    urlInput.requestFocus()
+                    return@setOnClickListener
+                }
+                if (checkSaveProfile.isChecked && !AntigravityEngine.isRemoteControlUrl(normalized)) {
+                    RemoteHubProfileStore.saveProfile(activity, nameInput.text?.toString().orEmpty(), normalized)
+                }
+                createdDialog.dismiss()
+                connectToCustomUrl(normalized)
+            }
+        }
+        createdDialog.setOnDismissListener {
             if (activeUrlInput === urlInput) activeUrlInput = null
         }
-        dialog.show()
+        createdDialog.show()
     }
 
     private fun connectToCustomUrl(normalized: String) {
@@ -362,7 +447,6 @@ class RemoteHubController(
                     ).show()
                 }
                 AntigravityEngine.HubProbeResult.UNREACHABLE -> {
-                    AntigravityEngine.setCustomHubUrl(activity, normalized)
                     Toast.makeText(
                         activity,
                         activity.getString(R.string.agy_toast_remote_hub_unreachable, normalized),
@@ -425,6 +509,8 @@ class RemoteHubController(
             hint = activity.getString(R.string.agy_dialog_remote_hub_hint)
             setText(profile.url)
             setSingleLine(true)
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         val box = LinearLayout(activity).apply {
@@ -433,10 +519,15 @@ class RemoteHubController(
             addView(editName)
             addView(editUrl)
         }
-        val b = AntigravityDialogHelper.builder(activity)
+        val editDialog = AntigravityDialogHelper.builder(activity)
             .setTitle(R.string.agy_dialog_edit_profile_title)
             .setView(box)
-            .setPositiveButton(R.string.agy_btn_save) { _, _ ->
+            .setPositiveButton(R.string.agy_btn_save, null)
+            .setNegativeButton(R.string.agy_btn_cancel, null)
+            .create()
+        editDialog.setOnShowListener {
+            AntigravityDialogHelper.applyTheme(editDialog, activity)
+            editDialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
                 val rawUrl = editUrl.text?.toString()?.trim().orEmpty()
                 val updated = RemoteHubProfileStore.updateProfile(
                     activity,
@@ -445,13 +536,15 @@ class RemoteHubController(
                     rawUrl
                 )
                 if (updated == null) {
-                    Toast.makeText(activity, activity.getString(R.string.agy_toast_remote_hub_invalid), Toast.LENGTH_LONG).show()
+                    editUrl.error = activity.getString(R.string.agy_toast_remote_hub_invalid)
+                    editUrl.requestFocus()
                 } else {
+                    editDialog.dismiss()
                     onUpdated()
                 }
             }
-            .setNegativeButton(R.string.agy_btn_cancel, null)
-        AntigravityDialogHelper.showThemed(b, activity)
+        }
+        editDialog.show()
     }
 
     private fun findLocalLanIpv4(): String? {
@@ -472,13 +565,16 @@ class RemoteHubController(
     private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
         return runCatching {
             val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
-            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
-            for (x in 0 until sizePx) {
-                for (y in 0 until sizePx) {
-                    bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+            val pixels = IntArray(sizePx * sizePx)
+            for (y in 0 until sizePx) {
+                val offset = y * sizePx
+                for (x in 0 until sizePx) {
+                    pixels[offset + x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
                 }
             }
-            bmp
+            Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565).apply {
+                setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
+            }
         }.getOrNull()
     }
 }

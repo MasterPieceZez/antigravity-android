@@ -46,8 +46,9 @@ Then open Antigravity and choose **Import Backup / Port Termux (.tar.zst)**. Pat
 
 ## Support & Donations
 
-If you find Antigravity for Android useful, you can support ongoing development by sending **Gram (`GRAM`)** over the **TON** network:
+If you find Antigravity for Android useful, you can support ongoing development via **Daramet** or **Gram (`GRAM`)** over the **TON** network:
 
+- **Daramet:** [@Masterpiecezez](https://daramet.com/Masterpiecezez) (`https://daramet.com/Masterpiecezez`)
 - **Network:** TON (The Open Network)
 - **Asset:** Gram (`GRAM`)
 - **Wallet Address:** `UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM`

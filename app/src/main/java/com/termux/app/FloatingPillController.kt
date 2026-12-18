@@ -352,6 +352,6 @@ class FloatingPillController(
         context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_PILL_COLLAPSED, pillCollapsed)
             .apply()
-        floatingPill.post { snapToEdge(savePos = true) }
+        floatingPill.postDelayed({ snapToEdge(savePos = true) }, 210L)
     }
 }
