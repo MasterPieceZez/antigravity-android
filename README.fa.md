@@ -61,9 +61,9 @@ pkg install -y zstd tar && tar -cf - -C /data/data/com.termux/files --exclude='.
 
 ## حمایت مالی (Donation)
 
-اگر از آنتی‌گرویتی برای اندروید راضی هستید، می‌توانید از طریق **دارامت** یا ارسال **Gram (`GRAM`)** روی شبکه **TON** از توسعهٔ پروژه حمایت کنید:
+اگر از آنتی‌گرویتی برای اندروید راضی هستید، می‌توانید از طریق **دارمت** یا ارسال **Gram (`GRAM`)** روی شبکه **TON** از توسعهٔ پروژه حمایت کنید:
 
-- **دارامت (Daramet):** [@Masterpiecezez](https://daramet.com/Masterpiecezez) (`https://daramet.com/Masterpiecezez`)
+- **دارمت (Daramet):** [@Masterpiecezez](https://daramet.com/Masterpiecezez) (`https://daramet.com/Masterpiecezez`)
 - **شبکه:** TON (The Open Network)
 - **ارز:** Gram (`GRAM`)
 - **آدرس کیف پول:** `UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM`
