@@ -433,4 +433,25 @@
     <string name="agy_donate_btn_open_wallet">باز کردن کیف پول TON</string>
     <string name="agy_donate_toast_copied">آدرس کیف پول TON کپی شد</string>
     <string name="agy_donate_toast_no_wallet">اپ کیف پول TON یافت نشد — آدرس در کلیپ‌بورد کپی شد</string>
+    <!-- v1.3.0 Completion Polish -->
+    <string name="agy_lock_timeout_label">تاخیر قفل خودکار</string>
+    <string name="agy_lock_timeout_dialog_title">زمان‌بندی قفل خودکار</string>
+    <string name="agy_lock_timeout_immediate">فوری</string>
+    <string name="agy_lock_timeout_15s">۱۵ ثانیه</string>
+    <string name="agy_lock_timeout_1m">۱ دقیقه</string>
+    <string name="agy_lock_timeout_5m">۵ دقیقه</string>
+    <string name="agy_lock_switch_recents_privacy">مخفی‌سازی صفحه در برنامه‌های اخیر</string>
+    <string name="agy_switch_beta_updates">بررسی نسخه‌های آزمایشی (Beta)</string>
+    <string name="agy_btn_export_diagnostics">خروجی گزارش تشخیصی (سانسورشده)</string>
+    <string name="agy_toast_diagnostics_export_failed">خروجی گزارش تشخیصی ناموفق بود</string>
+    <string name="agy_btn_clear_hub_logins">پاک کردن ورودهای ذخیره‌شدهٔ هاب</string>
+    <string name="agy_toast_hub_logins_cleared">اطلاعات ورود HTTP پاک شد</string>
+    <string name="agy_dialog_edit_profile_title">ویرایش پروفایل ذخیره‌شده</string>
+    <string name="agy_btn_save">ذخیره</string>
+    <string name="agy_terminal_btn_paste">چسباندن</string>
+    <string name="agy_terminal_btn_clear">پاک کردن</string>
+    <string name="agy_control_center_version_footer">آنتی‌گرویتی v%1$s • تغییرات نسخه</string>
+    <string name="agy_changelog_dialog_title">تغییرات جدید آنتی‌گرویتی</string>
+    <string name="agy_changelog_version_pill">نسخه %1$s (ساخت %2$d)</string>
+    <string name="agy_changelog_v130_body">• قفل برنامه (بیومتریک، پین عددی و الگو) با تنظیم تاخیر قفل خودکار و محافظت در برنامه‌های اخیر\n• صفحه شروع انیمیشنی آفلاین آنتی‌گرویتی/جمینی با آزادسازی خودکار حافظه\n• طراحی جدید مرکز کنترل آکاردئونی، دیالوگ‌های هماهنگ با تم هاب و دکمه شناور روان\n• پنجره‌های بازشو OAuth و افزونه‌ها + پشتیبانی Basic Auth، تایید SSL خودامضا، ویرایش پروفایل و پاک‌سازی ورود در هاب ریموت\n• موتور فوری Smart BiDi و رابط فارسی + بومی‌سازی کامل فارسی و انگلیسی\n• اصلاح نام و نوع فایل دانلودی، خروجی گزارش تشخیصی سانسورشده، دریافت نسخه‌های بتا، دکمه‌های Paste/Clear در ترمینال و بخش حمایت مالی Gram (TON)</string>
 </resources>

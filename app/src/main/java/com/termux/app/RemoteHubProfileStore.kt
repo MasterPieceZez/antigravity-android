@@ -47,6 +47,29 @@ object RemoteHubProfileStore {
         return true
     }
 
+    fun updateProfile(
+        context: Context,
+        id: String,
+        name: String,
+        url: String
+    ): RemoteHubProfile? {
+        val normalized = AntigravityEngine.normalizeCustomHubUrl(url) ?: return null
+        val existing = listProfiles(context)
+        val idx = existing.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val cleanName = name.trim().ifBlank {
+            AntigravityEngine.extractOrigin(normalized)
+                ?.removePrefix("https://")
+                ?.removePrefix("http://")
+                ?: normalized
+        }
+        val edited = existing[idx].copy(name = cleanName, url = normalized)
+        val updated = existing.mapIndexed { i, p -> if (i == idx) edited else p }
+            .filterIndexed { i, p -> i == idx || !p.url.equals(normalized, ignoreCase = true) }
+        persist(context, updated)
+        return edited
+    }
+
     internal fun upsertProfile(
         existing: List<RemoteHubProfile>,
         name: String,

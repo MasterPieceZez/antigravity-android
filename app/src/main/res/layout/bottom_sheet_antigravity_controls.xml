@@ -555,6 +555,39 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <LinearLayout
+                    android:id="@+id/row_lock_timeout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="42dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/agy_lock_timeout_label"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/txt_lock_timeout_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:textColor="@color/agy_accent"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
                 <Switch
                     android:id="@+id/switch_lock_biometric_unlock"
                     android:layout_width="match_parent"
@@ -605,6 +638,16 @@
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_lock_recents_privacy"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_lock_switch_recents_privacy"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -927,6 +970,31 @@
                     android:textColor="@color/agy_text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/sheet_btn_export_diagnostics"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:gravity="center"
+                    android:minHeight="40dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/agy_btn_export_diagnostics"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Switch
+                    android:id="@+id/switch_beta_updates"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_beta_updates"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -1146,6 +1214,18 @@
             android:textColor="@color/agy_accent"
             android:textSize="12.5sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/sheet_txt_app_version"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingVertical="4dp"
+            android:textColor="@color/agy_text_secondary"
+            android:textSize="11.5sp" />
 
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

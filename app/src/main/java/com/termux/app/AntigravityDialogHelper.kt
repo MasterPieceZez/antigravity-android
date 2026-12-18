@@ -17,6 +17,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.termux.BuildConfig
 import com.termux.R
 import kotlin.math.roundToInt
 
@@ -335,6 +336,63 @@ object AntigravityDialogHelper {
             }
             .setNegativeButton(R.string.agy_btn_close, null)
 
+        return showThemed(b, context)
+    }
+
+    @JvmStatic
+    fun showChangelogDialog(context: Context): AlertDialog {
+        val p = resolvePalette(context)
+        val dp = context.resources.displayMetrics.density
+        val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
+        val padH = (20 * dp).toInt()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, (10 * dp).toInt(), padH, (6 * dp).toInt())
+        }
+
+        val verPill = TextView(context).apply {
+            text = context.getString(R.string.agy_changelog_version_pill, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(p.accentColor)
+            setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * dp
+                setColor(p.cardBg)
+                setStroke(strokePx, p.borderColor)
+            }
+        }
+        root.addView(verPill)
+
+        val scroll = ScrollView(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * dp
+                setColor(p.cardBg)
+                setStroke(strokePx, p.borderColor)
+            }
+            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (260 * dp).toInt()
+            ).apply { topMargin = (12 * dp).toInt() }
+        }
+        val bodyTv = TextView(context).apply {
+            text = context.getString(R.string.agy_changelog_v130_body)
+            textSize = 12.5f
+            setTextColor(p.textPrimary)
+            setLineSpacing(3f * dp, 1f)
+            setTextIsSelectable(true)
+        }
+        scroll.addView(bodyTv)
+        root.addView(scroll)
+
+        val b = builder(context)
+            .setTitle(R.string.agy_changelog_dialog_title)
+            .setView(root)
+            .setPositiveButton(R.string.agy_btn_close, null)
         return showThemed(b, context)
     }
 

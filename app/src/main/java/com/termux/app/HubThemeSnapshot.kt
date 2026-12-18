@@ -216,7 +216,8 @@ data class HubThemeSnapshot(
                         R.id.sheet_btn_donate -> accentColor
                         R.id.sheet_btn_clear_cache,
                         R.id.sheet_btn_reinstall_cli,
-                        R.id.sheet_btn_phantom_fix -> textSecondary
+                        R.id.sheet_btn_phantom_fix,
+                        R.id.sheet_btn_export_diagnostics -> textSecondary
                         else -> textPrimary
                     }
                     child.setTextColor(btnTextColor)
@@ -224,7 +225,8 @@ data class HubThemeSnapshot(
                 child is TextView -> {
                     if (child.id == R.id.txt_app_language_value ||
                         child.id == R.id.txt_idle_sleep_value ||
-                        child.id == R.id.txt_lock_mode_value
+                        child.id == R.id.txt_lock_mode_value ||
+                        child.id == R.id.txt_lock_timeout_value
                     ) {
                         child.setTextColor(accentColor)
                         continue
@@ -292,6 +294,7 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_cancel_backup_restore,
             R.id.sheet_btn_change_credential,
             R.id.sheet_btn_lock_now,
+            R.id.sheet_btn_export_diagnostics,
             R.id.sheet_btn_donate
         )
 

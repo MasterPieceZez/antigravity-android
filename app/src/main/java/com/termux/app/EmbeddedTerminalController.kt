@@ -90,14 +90,7 @@ class EmbeddedTerminalController(
         }
 
         override fun onPasteTextFromClipboard(session: TerminalSession?) {
-            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-            val clip = cm.primaryClip ?: return
-            if (clip.itemCount > 0) {
-                val text = clip.getItemAt(0)?.coerceToText(activity)?.toString()
-                if (!text.isNullOrEmpty()) {
-                    terminalView.mEmulator?.paste(text)
-                }
-            }
+            pasteFromClipboard()
         }
 
         override fun onBell(session: TerminalSession) {
@@ -193,6 +186,12 @@ class EmbeddedTerminalController(
             override fun logStackTrace(tag: String?, e: Exception?) { Logger.logStackTrace(tag ?: LOG_TAG, e) }
         })
 
+        activity.findViewById<View>(R.id.btn_term_paste)?.setOnClickListener {
+            pasteFromClipboard()
+        }
+        activity.findViewById<View>(R.id.btn_term_clear)?.setOnClickListener {
+            clearCurrentScreen()
+        }
         activity.findViewById<View>(R.id.btn_term_zoom_out).setOnClickListener {
             updateFontSize((terminalTextSize - 3).coerceIn(16, 56))
         }
@@ -316,6 +315,21 @@ class EmbeddedTerminalController(
         terminalContainer.visibility = View.GONE
         val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(terminalView.windowToken, 0)
+    }
+
+    private fun pasteFromClipboard() {
+        val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = cm.primaryClip ?: return
+        if (clip.itemCount > 0) {
+            val text = clip.getItemAt(0)?.coerceToText(activity)?.toString()
+            if (!text.isNullOrEmpty()) {
+                terminalView.mEmulator?.paste(text)
+            }
+        }
+    }
+
+    private fun clearCurrentScreen() {
+        terminalView.currentSession?.write("\u000c")
     }
 
     private fun updateFontSize(size: Int) {

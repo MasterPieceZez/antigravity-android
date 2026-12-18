@@ -8,6 +8,7 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.webkit.WebViewDatabase
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
@@ -193,17 +194,27 @@ class RemoteHubController(
                     RemoteHubProfileStore.saveProfile(activity, prof.name, prof.url)
                     connectToCustomUrl(prof.url)
                 }
+                val btnEdit = TextView(activity).apply {
+                    text = "✎"
+                    setTextColor(activity.getColor(R.color.agy_accent))
+                    textSize = 13f
+                    setPadding((10 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                    setOnClickListener {
+                        showEditProfileDialog(prof) { renderProfiles() }
+                    }
+                }
                 val btnDel = TextView(activity).apply {
                     text = "✕"
                     setTextColor(activity.getColor(R.color.agy_text_secondary))
                     textSize = 13f
-                    setPadding((10 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+                    setPadding((8 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
                     setOnClickListener {
                         RemoteHubProfileStore.removeProfile(activity, prof.id)
                         renderProfiles()
                     }
                 }
                 row.addView(label)
+                row.addView(btnEdit)
                 row.addView(btnDel)
                 profilesSection.addView(row)
             }
@@ -255,6 +266,26 @@ class RemoteHubController(
             }
         }
 
+        val btnClearHttpAuth = TextView(activity).apply {
+            text = activity.getString(R.string.agy_btn_clear_hub_logins)
+            setTextColor(activity.getColor(R.color.agy_text_secondary))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.agy_btn_secondary)
+            setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (8 * density).toInt()
+            }
+            setOnClickListener {
+                runCatching { WebViewDatabase.getInstance(activity).clearHttpAuthUsernamePassword() }
+                Toast.makeText(activity, activity.getString(R.string.agy_toast_hub_logins_cleared), Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val container = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
@@ -263,6 +294,7 @@ class RemoteHubController(
             addView(urlRow)
             addView(checkSaveProfile)
             addView(profilesSection)
+            addView(btnClearHttpAuth)
             addView(switchExposeLan)
             addView(btnShowLanQr)
         }
@@ -378,6 +410,48 @@ class RemoteHubController(
             .setView(container)
             .setPositiveButton(R.string.agy_btn_close, null)
         AntigravityDialogHelper.showThemed(qrBuilder, activity)
+    }
+
+    private fun showEditProfileDialog(profile: RemoteHubProfile, onUpdated: () -> Unit) {
+        val density = activity.resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val editName = EditText(activity).apply {
+            hint = activity.getString(R.string.agy_remote_profile_name_hint)
+            setText(profile.name)
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val editUrl = EditText(activity).apply {
+            hint = activity.getString(R.string.agy_dialog_remote_hub_hint)
+            setText(profile.url)
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val box = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(editName)
+            addView(editUrl)
+        }
+        val b = AntigravityDialogHelper.builder(activity)
+            .setTitle(R.string.agy_dialog_edit_profile_title)
+            .setView(box)
+            .setPositiveButton(R.string.agy_btn_save) { _, _ ->
+                val rawUrl = editUrl.text?.toString()?.trim().orEmpty()
+                val updated = RemoteHubProfileStore.updateProfile(
+                    activity,
+                    profile.id,
+                    editName.text?.toString().orEmpty(),
+                    rawUrl
+                )
+                if (updated == null) {
+                    Toast.makeText(activity, activity.getString(R.string.agy_toast_remote_hub_invalid), Toast.LENGTH_LONG).show()
+                } else {
+                    onUpdated()
+                }
+            }
+            .setNegativeButton(R.string.agy_btn_cancel, null)
+        AntigravityDialogHelper.showThemed(b, activity)
     }
 
     private fun findLocalLanIpv4(): String? {

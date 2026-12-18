@@ -15,16 +15,17 @@ An unofficial standalone Android app for Google Antigravity (`agy`). It bundles 
 ## What's included
 
 - Bundles the Termux bootstrap, foreground service, and terminal session into one APK under its own package ID (`com.agy.os`), so it works alongside stock Termux.
-- Opens the local Hub (`localhost:4400`) in a fullscreen WebView with external browser handoff for OAuth logins and native file uploads/downloads.
-- Installs the official Antigravity CLI automatically with live download progress (`%`) and transfer speed reporting.
+- Opens the local Hub (`localhost:4400`) or saved Remote/Custom Hubs in a fullscreen WebView with in-app OAuth/addon popups, HTTP Basic Auth & self-signed SSL prompts, QR pairing, and native file uploads/downloads (with RFC 5987 & magic-byte MIME repair).
+- Installs the official Antigravity CLI automatically with an offline animated loading splash, live download progress (`%`), and transfer speed reporting.
 - Supports multi-account credential snapshots encrypted with Android Keystore and automatic quota-exhaustion failover between accounts.
-- Includes a native in-app APK updater (`InAppUpdater`) that downloads releases directly from GitHub, verifies `SHA256SUMS.txt`, and launches the Android package installer.
+- Includes **App Lock** (Biometric, Numeric PIN, or 3×3 Pattern) with configurable auto-lock delay and Recent Apps privacy (`FLAG_SECURE`).
+- Includes an accordion **Control Center** themed to match the Hub, a native in-app APK updater (`InAppUpdater`) with `SHA256SUMS.txt` verification and opt-in beta channel, and **one-tap Redacted Diagnostics export**.
 - Includes an opt-in experimental region eligibility bypass in Control Center gated behind an explicit disclaimer dialog.
-- Features a **Smart BiDi/RTL engine** (default ON) with an offline **Vazirmatn** font scoped to Persian/Arabic Unicode ranges, strict LTR locking for code blocks/diffs/terminals, native Persian (`fa`) Android localization, and an opt-in **Persian UI (فارسی)** toggle in Control Center for React-safe Hub chrome translation.
-- Supports microphone input in the WebView for speech-to-text, plus Android notifications when background agent tasks finish.
-- Includes a built-in terminal (openable from the floating control pill) with extra keys (`ESC`, `TAB`, sticky `CTRL`/`ALT`, arrows, symbols) and font zoom controls.
+- Features an instant `document-start` **Smart BiDi/RTL engine** (default ON) with an offline **Vazirmatn** font scoped to Persian/Arabic Unicode ranges, strict LTR locking for code blocks/diffs/terminals, native Persian (`fa`) Android localization, and an opt-in **Persian UI (فارسی)** toggle in Control Center for React-safe Hub chrome translation.
+- Supports microphone input in the WebView for speech-to-text, idle Hub sleep/auto-wakelock, and Android notifications when background agent tasks finish.
+- Includes a multi-tab built-in terminal (openable from the morphing floating control pill) with Paste/Clear actions, extra keys (`ESC`, `TAB`, sticky `CTRL`/`ALT`, arrows, symbols), and font zoom controls.
 - Lets you share files into Antigravity via Android's Share sheet (`~/inbox` or `Download/AntigravityInbox`).
-- Bundles `zstd` 1.5.7 for offline `.tar.zst` backups, restores, and migrating an existing Termux setup.
+- Bundles `zstd` 1.5.7 for offline selective or full `.tar.zst` backups, restores, and migrating an existing Termux setup.
 
 ## Setup
 

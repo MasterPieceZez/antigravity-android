@@ -39,7 +39,10 @@ class AntigravityLockController(
     private val onUnlocked: () -> Unit = {}
 ) {
     companion object {
-        private const val BACKGROUND_RELOCK_GRACE_MS = 15_000L
+        internal fun shouldRelockAfterBackground(awayMs: Long, timeoutMs: Long): Boolean {
+            if (awayMs < 0L) return false
+            return timeoutMs <= 0L || awayMs >= timeoutMs
+        }
     }
 
     private var locked = false
@@ -92,7 +95,8 @@ class AntigravityLockController(
         backgroundedAtElapsedMs = 0L
         if (!suppressed && bgAt > 0L) {
             val awayMs = SystemClock.elapsedRealtime() - bgAt
-            if (awayMs >= BACKGROUND_RELOCK_GRACE_MS) {
+            val timeoutMs = AntigravityLockStore.getRelockTimeoutMs(activity)
+            if (shouldRelockAfterBackground(awayMs, timeoutMs)) {
                 showLockOverlay(autoTriggerBiometric = true)
             }
         }

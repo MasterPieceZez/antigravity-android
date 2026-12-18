@@ -39,12 +39,16 @@ object AntigravityLockStore {
     private const val KEY_PIN_LEN = "app_lock_pin_len"
     private const val KEY_FAIL_COUNT = "app_lock_fail_count"
     private const val KEY_COOLDOWN_UNTIL_MS = "app_lock_cooldown_until_ms"
+    private const val KEY_RELOCK_TIMEOUT_SEC = "app_lock_relock_timeout_sec"
+    private const val KEY_RECENTS_PRIVACY = "app_lock_recents_privacy"
 
     const val MIN_PIN_LEN = 4
     const val MAX_PIN_LEN = 8
     const val MIN_PATTERN_NODES = 4
     const val MAX_ATTEMPTS_BEFORE_COOLDOWN = 5
     const val COOLDOWN_DURATION_MS = 30_000L
+    const val DEFAULT_RELOCK_TIMEOUT_SEC = 15
+    val RELOCK_TIMEOUT_OPTIONS_SECONDS = listOf(0, 15, 60, 300)
     private const val HASH_ROUNDS = 1000
 
     private val random = SecureRandom()
@@ -67,6 +71,25 @@ object AntigravityLockStore {
 
     fun setBiometricQuickUnlockEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_BIOMETRIC_QUICK, enabled).apply()
+    }
+
+    fun getRelockTimeoutSeconds(context: Context): Int {
+        val raw = prefs(context).getInt(KEY_RELOCK_TIMEOUT_SEC, DEFAULT_RELOCK_TIMEOUT_SEC)
+        return if (raw in RELOCK_TIMEOUT_OPTIONS_SECONDS) raw else DEFAULT_RELOCK_TIMEOUT_SEC
+    }
+
+    fun setRelockTimeoutSeconds(context: Context, seconds: Int) {
+        val normalized = if (seconds in RELOCK_TIMEOUT_OPTIONS_SECONDS) seconds else DEFAULT_RELOCK_TIMEOUT_SEC
+        prefs(context).edit().putInt(KEY_RELOCK_TIMEOUT_SEC, normalized).apply()
+    }
+
+    fun getRelockTimeoutMs(context: Context): Long = getRelockTimeoutSeconds(context) * 1000L
+
+    fun isRecentsPrivacyEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_RECENTS_PRIVACY, false)
+
+    fun setRecentsPrivacyEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_RECENTS_PRIVACY, enabled).apply()
     }
 
     fun getSavedPinLength(context: Context): Int =

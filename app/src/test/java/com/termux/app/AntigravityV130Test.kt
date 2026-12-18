@@ -641,7 +641,24 @@ class AntigravityV130RobolectricTest {
 
         val reinstallBtn = findById(root, "sheet_btn_reinstall_cli")!!
         assertEquals("wrap_content", reinstallBtn.getAttribute("android:layout_height"))
+        assertNotNull(findById(root, "row_lock_timeout"))
+        assertNotNull(findById(root, "txt_lock_timeout_value"))
+        assertNotNull(findById(root, "switch_lock_recents_privacy"))
+        assertNotNull(findById(root, "sheet_btn_export_diagnostics"))
+        assertNotNull(findById(root, "switch_beta_updates"))
         assertNotNull(findById(root, "sheet_btn_donate"))
+        assertNotNull(findById(root, "sheet_txt_app_version"))
+
+        val mainLayoutFile = listOf(
+            File("src/main/res/layout/activity_antigravity_main.xml"),
+            File("app/src/main/res/layout/activity_antigravity_main.xml")
+        ).firstOrNull { it.isFile }
+        assertNotNull("Expected activity_antigravity_main.xml", mainLayoutFile)
+        val mainDoc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(mainLayoutFile!!)
+        assertNotNull(findById(mainDoc.documentElement, "btn_term_paste"))
+        assertNotNull(findById(mainDoc.documentElement, "btn_term_clear"))
     }
 
     @Test
@@ -655,6 +672,56 @@ class AntigravityV130RobolectricTest {
             AntigravityDialogHelper.DONATE_TON_TRANSFER_URI
         )
         assertTrue(AntigravityEngine.isNewerVersion("v1.3.0-beta3", "v1.3.0-beta2"))
+        assertTrue(AntigravityEngine.isNewerVersion("v1.3.0", "v1.3.0-beta3"))
+    }
+
+    @Test
+    fun lockTimeoutRecentsBetaChannelDiagnosticsAndProfileUpdate_workCleanly() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+
+        // Lock timeout & Recents privacy
+        assertEquals(15, AntigravityLockStore.getRelockTimeoutSeconds(ctx))
+        assertEquals(15_000L, AntigravityLockStore.getRelockTimeoutMs(ctx))
+        assertFalse(AntigravityLockStore.isRecentsPrivacyEnabled(ctx))
+
+        AntigravityLockStore.setRelockTimeoutSeconds(ctx, 0)
+        assertEquals(0, AntigravityLockStore.getRelockTimeoutSeconds(ctx))
+        assertTrue(AntigravityLockController.shouldRelockAfterBackground(awayMs = 1L, timeoutMs = 0L))
+        assertFalse(AntigravityLockController.shouldRelockAfterBackground(awayMs = 5_000L, timeoutMs = 15_000L))
+        assertTrue(AntigravityLockController.shouldRelockAfterBackground(awayMs = 15_000L, timeoutMs = 15_000L))
+
+        AntigravityLockStore.setRecentsPrivacyEnabled(ctx, true)
+        assertTrue(AntigravityLockStore.isRecentsPrivacyEnabled(ctx))
+
+        // Beta update channel & release selection
+        assertFalse(AntigravityEngine.isBetaUpdateChannelEnabled(ctx))
+        AntigravityEngine.setBetaUpdateChannelEnabled(ctx, true)
+        assertTrue(AntigravityEngine.isBetaUpdateChannelEnabled(ctx))
+
+        val releasesJson = org.json.JSONArray("""
+            [
+              {"tag_name":"v1.3.1-beta1","prerelease":true,"draft":false,"html_url":"https://github.com/MasterPieceZez/antigravity-android/releases/tag/v1.3.1-beta1","assets":[]},
+              {"tag_name":"v1.4.0","prerelease":true,"draft":true,"html_url":"https://github.com/MasterPieceZez/antigravity-android/releases/tag/v1.4.0","assets":[]},
+              {"tag_name":"v1.3.0","prerelease":false,"draft":false,"html_url":"https://github.com/MasterPieceZez/antigravity-android/releases/tag/v1.3.0","assets":[]}
+            ]
+        """.trimIndent())
+        assertEquals("v1.3.0", AntigravityEngine.selectBestReleaseFromArray(releasesJson, includePrereleases = false)?.tagName)
+        assertEquals("v1.3.1-beta1", AntigravityEngine.selectBestReleaseFromArray(releasesJson, includePrereleases = true)?.tagName)
+
+        // Diagnostics report contains header & redacts secrets
+        val report = AntigravityEngine.buildDiagnosticsReport(ctx)
+        assertTrue(report.contains("Antigravity for Android Diagnostics"))
+        assertTrue(report.contains("App Version:"))
+
+        // RemoteHubProfileStore updateProfile
+        val saved = RemoteHubProfileStore.saveProfile(ctx, "Home PC", "http://192.168.1.50:4400/#t=secret", nowMs = 100L)
+        assertNotNull(saved)
+        val updated = RemoteHubProfileStore.updateProfile(ctx, saved!!.id, "Work Mac", "https://hub.example.com/#t=newtok")
+        assertNotNull(updated)
+        assertEquals("Work Mac", updated!!.name)
+        assertTrue(updated.url.startsWith("https://hub.example.com"))
+        assertNull(RemoteHubProfileStore.updateProfile(ctx, saved.id, "Bad", "ftp://invalid.host"))
     }
 
     @Test

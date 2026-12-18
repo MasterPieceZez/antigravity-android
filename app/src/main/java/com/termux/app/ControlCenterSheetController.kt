@@ -73,6 +73,8 @@ class ControlCenterSheetController(
         fun onSetupPattern(onConfigured: () -> Unit)
         fun onTriggerBiometricVerify(allowDeviceCredential: Boolean, onError: (String) -> Unit, onVerified: () -> Unit)
         fun onLockNow()
+        fun onApplyRecentsPrivacy(enabled: Boolean)
+        fun onExportDiagnostics()
         fun onSheetDismissed(dialog: BottomSheetDialog)
     }
 
@@ -272,16 +274,26 @@ class ControlCenterSheetController(
         // Security & App Lock
         val rowLockMode = view.findViewById<View>(R.id.row_lock_mode)
         val txtLockModeValue = view.findViewById<TextView>(R.id.txt_lock_mode_value)
+        val rowLockTimeout = view.findViewById<View>(R.id.row_lock_timeout)
+        val txtLockTimeoutValue = view.findViewById<TextView>(R.id.txt_lock_timeout_value)
         val switchLockBioQuick = view.findViewById<Switch>(R.id.switch_lock_biometric_unlock)
         val rowSecurityActions = view.findViewById<View>(R.id.row_security_lock_actions)
         val btnChangeCredential = view.findViewById<View>(R.id.sheet_btn_change_credential)
         val btnLockNow = view.findViewById<View>(R.id.sheet_btn_lock_now)
+        val switchRecentsPrivacy = view.findViewById<Switch>(R.id.switch_lock_recents_privacy)
 
         fun formatLockMethodLabel(method: AppLockMethod): String = when (method) {
             AppLockMethod.NONE -> activity.getString(R.string.agy_lock_method_off)
             AppLockMethod.BIOMETRIC_ONLY -> activity.getString(R.string.agy_lock_method_biometric)
             AppLockMethod.NUMERIC_PIN -> activity.getString(R.string.agy_lock_method_pin)
             AppLockMethod.PATTERN -> activity.getString(R.string.agy_lock_method_pattern)
+        }
+
+        fun formatLockTimeoutLabel(seconds: Int): String = when (seconds) {
+            0 -> activity.getString(R.string.agy_lock_timeout_immediate)
+            60 -> activity.getString(R.string.agy_lock_timeout_1m)
+            300 -> activity.getString(R.string.agy_lock_timeout_5m)
+            else -> activity.getString(R.string.agy_lock_timeout_15s)
         }
 
         fun refreshSecuritySection() {
@@ -292,6 +304,8 @@ class ControlCenterSheetController(
 
             val canBio = AntigravityLockStore.canUseBiometricPrompt(activity, allowDeviceCredential = false)
             val hasSecretCred = method == AppLockMethod.NUMERIC_PIN || method == AppLockMethod.PATTERN
+            rowLockTimeout.visibility = if (method != AppLockMethod.NONE) View.VISIBLE else View.GONE
+            txtLockTimeoutValue.text = formatLockTimeoutLabel(AntigravityLockStore.getRelockTimeoutSeconds(activity))
             switchLockBioQuick.visibility = if (hasSecretCred && canBio) View.VISIBLE else View.GONE
             switchLockBioQuick.isChecked = AntigravityLockStore.isBiometricQuickUnlockEnabled(activity)
 
@@ -300,6 +314,29 @@ class ControlCenterSheetController(
         }
 
         refreshSecuritySection()
+
+        switchRecentsPrivacy.isChecked = AntigravityLockStore.isRecentsPrivacyEnabled(activity)
+        switchRecentsPrivacy.setOnCheckedChangeListener { _, checked ->
+            AntigravityLockStore.setRecentsPrivacyEnabled(activity, checked)
+            callbacks.onApplyRecentsPrivacy(checked)
+        }
+
+        rowLockTimeout.setOnClickListener {
+            val options = AntigravityLockStore.RELOCK_TIMEOUT_OPTIONS_SECONDS
+            val labels = options.map { formatLockTimeoutLabel(it) }.toTypedArray()
+            val curSec = AntigravityLockStore.getRelockTimeoutSeconds(activity)
+            val curIdx = options.indexOf(curSec).coerceAtLeast(0)
+            val b = AntigravityDialogHelper.builder(activity)
+                .setTitle(R.string.agy_lock_timeout_dialog_title)
+                .setSingleChoiceItems(labels, curIdx) { d, which ->
+                    val chosenSec = options[which]
+                    AntigravityLockStore.setRelockTimeoutSeconds(activity, chosenSec)
+                    txtLockTimeoutValue.text = formatLockTimeoutLabel(chosenSec)
+                    d.dismiss()
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+            AntigravityDialogHelper.showThemed(b, activity)
+        }
 
         switchLockBioQuick.setOnCheckedChangeListener { _, checked ->
             AntigravityLockStore.setBiometricQuickUnlockEnabled(activity, checked)
@@ -648,6 +685,17 @@ class ControlCenterSheetController(
             AntigravityDialogHelper.showThemed(b, activity)
         }
 
+        view.findViewById<View>(R.id.sheet_btn_export_diagnostics).setOnClickListener {
+            dialog.dismiss()
+            callbacks.onExportDiagnostics()
+        }
+
+        val switchBetaUpdates = view.findViewById<Switch>(R.id.switch_beta_updates)
+        switchBetaUpdates.isChecked = AntigravityEngine.isBetaUpdateChannelEnabled(activity)
+        switchBetaUpdates.setOnCheckedChangeListener { _, checked ->
+            AntigravityEngine.setBetaUpdateChannelEnabled(activity, checked)
+        }
+
         // Offline Backup & Restore
         view.findViewById<View>(R.id.sheet_btn_backup_full).setOnClickListener {
             callbacks.onRunBackup(BackupMode.FULL, progressBar, statusText)
@@ -711,6 +759,12 @@ class ControlCenterSheetController(
                     callbacks.onOpenDonateWallet(uri)
                 }
             )
+        }
+
+        val txtAppVersion = view.findViewById<TextView>(R.id.sheet_txt_app_version)
+        txtAppVersion.text = activity.getString(R.string.agy_control_center_version_footer, BuildConfig.VERSION_NAME)
+        txtAppVersion.setOnClickListener {
+            AntigravityDialogHelper.showChangelogDialog(activity)
         }
 
         dialog.setOnShowListener {

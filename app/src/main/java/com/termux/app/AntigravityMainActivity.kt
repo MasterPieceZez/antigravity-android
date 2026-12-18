@@ -66,6 +66,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.util.component1
 import androidx.core.util.component2
 import androidx.core.view.ViewCompat
@@ -348,6 +349,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         hubViewModel.setSetupDismissed(prefs.getBoolean(KEY_SETUP_DISMISSED, false))
         pendingTerminalRestore = savedInstanceState?.getBoolean(STATE_TERMINAL_VISIBLE, false) == true
         applyKeepScreenOn(prefs.getBoolean(KEY_KEEP_SCREEN_ON, false))
+        applyRecentsPrivacy(AntigravityLockStore.isRecentsPrivacyEnabled(this))
 
         AntigravityNotifier.isActivityForeground = true
         AntigravityNotifier.createChannel(this)
@@ -567,6 +569,14 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun applyRecentsPrivacy(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
@@ -1878,6 +1888,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onLockNow() {
                     if (::lockController.isInitialized) lockController.lockNow()
                 }
+                override fun onApplyRecentsPrivacy(enabled: Boolean) {
+                    applyRecentsPrivacy(enabled)
+                }
+                override fun onExportDiagnostics() {
+                    exportRedactedDiagnostics()
+                }
                 override fun onSheetDismissed(dialog: BottomSheetDialog) {
                     if (pendingRestoreDialog === dialog) {
                         pendingRestoreDialog = null
@@ -2617,6 +2633,58 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
                 .setNegativeButton(R.string.agy_btn_close, null)
             AntigravityDialogHelper.showThemed(logsBuilder, this@AntigravityMainActivity)
+        }
+    }
+
+    private fun exportRedactedDiagnostics() {
+        lifecycleScope.launch {
+            val fileResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val snapshot = runCatching {
+                        AntigravityResourceMonitor.capture(
+                            this@AntigravityMainActivity,
+                            termuxService?.isWakeLockHeld() == true
+                        )
+                    }.getOrNull()
+                    val report = AntigravityEngine.buildDiagnosticsReport(this@AntigravityMainActivity, snapshot)
+                    val dir = File(cacheDir, "diagnostics")
+                    if (!dir.exists()) dir.mkdirs()
+                    dir.listFiles()?.forEach { old -> runCatching { old.delete() } }
+                    val outFile = File(dir, "antigravity-diagnostics-${System.currentTimeMillis()}.txt")
+                    outFile.writeText(report, Charsets.UTF_8)
+                    outFile
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            fileResult.onSuccess { outFile ->
+                if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
+                val uri = FileProvider.getUriForFile(
+                    this@AntigravityMainActivity,
+                    "${BuildConfig.APPLICATION_ID}.fileprovider",
+                    outFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Antigravity Diagnostics (Redacted)")
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    startActivity(Intent.createChooser(shareIntent, getString(R.string.agy_btn_export_diagnostics)))
+                }.onFailure {
+                    Toast.makeText(
+                        this@AntigravityMainActivity,
+                        getString(R.string.agy_toast_diagnostics_export_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }.onFailure {
+                Toast.makeText(
+                    this@AntigravityMainActivity,
+                    getString(R.string.agy_toast_diagnostics_export_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 

@@ -316,4 +316,25 @@
     <string name="agy_donate_btn_open_wallet">Open TON Wallet</string>
     <string name="agy_donate_toast_copied">TON wallet address copied</string>
     <string name="agy_donate_toast_no_wallet">No TON wallet app found — address copied to clipboard</string>
+    <!-- v1.3.0 Completion Polish -->
+    <string name="agy_lock_timeout_label">Auto-lock delay</string>
+    <string name="agy_lock_timeout_dialog_title">Auto-Lock Delay</string>
+    <string name="agy_lock_timeout_immediate">Immediate</string>
+    <string name="agy_lock_timeout_15s">15 seconds</string>
+    <string name="agy_lock_timeout_1m">1 minute</string>
+    <string name="agy_lock_timeout_5m">5 minutes</string>
+    <string name="agy_lock_switch_recents_privacy">Hide screen in Recent Apps</string>
+    <string name="agy_switch_beta_updates">Check pre-release (Beta) updates</string>
+    <string name="agy_btn_export_diagnostics">Export Redacted Diagnostics</string>
+    <string name="agy_toast_diagnostics_export_failed">Unable to export diagnostics</string>
+    <string name="agy_btn_clear_hub_logins">Clear Saved Hub Logins</string>
+    <string name="agy_toast_hub_logins_cleared">Saved HTTP logins cleared</string>
+    <string name="agy_dialog_edit_profile_title">Edit Saved Profile</string>
+    <string name="agy_btn_save">Save</string>
+    <string name="agy_terminal_btn_paste">Paste</string>
+    <string name="agy_terminal_btn_clear">Clear</string>
+    <string name="agy_control_center_version_footer">Antigravity v%1$s • What\'s New</string>
+    <string name="agy_changelog_dialog_title">What\'s New in Antigravity</string>
+    <string name="agy_changelog_version_pill">Version %1$s (build %2$d)</string>
+    <string name="agy_changelog_v130_body">• App Lock (Biometric, Numeric PIN &amp; 3×3 Pattern) with configurable auto-lock delay and Recent Apps privacy\n• Offline animated Antigravity/Gemini splash screen with lazy memory reclaim\n• Redesigned accordion Control Center, Hub-themed dialogs, and smooth morphing floating pill\n• In-app OAuth &amp; addon popups + Remote Hub Basic Auth, self-signed SSL prompt, profile editing, and credential clearing\n• Instant Smart BiDi &amp; Persian UI translations + native English/Persian localization\n• Download filename/MIME repair, redacted diagnostics export, opt-in beta updates, multi-tab terminal Paste/Clear, and Gram (TON) support</string>
 </resources>
