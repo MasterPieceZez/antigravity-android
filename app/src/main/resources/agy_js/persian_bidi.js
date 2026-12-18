@@ -73,8 +73,23 @@
         return s.replace(/(روز|ساعت|دقیقه|ثانیه)\s+(?=\d+\s*(?:روز|ساعت|دقیقه|ثانیه))/g, '$1 و ');
     }
 
+    var GEMINI_WORD_MAP = {
+        'helium': 'هلیوم',
+        'hydrogen': 'هیدروژن',
+        'carbon': 'کربن',
+        'argon': 'آرگون',
+        'neon': 'نئون',
+        'lithium': 'لیتیوم',
+        'nitrogen': 'نیتروژن',
+        'oxygen': 'اکسیژن',
+        'silicon': 'سیلیکون',
+        'flash': 'فلش',
+        'pro': 'پرو',
+        'ultra': 'اولترا'
+    };
     var MODEL_NAME_MAP = {
         'gemini helium': 'جمینای هلیوم',
+        'gemini 4 helium': 'جمینای ۴ هلیوم',
         'gemini 4 hydrogen': 'جمینای ۴ هیدروژن',
         'gemini 3.8 flash': 'جمینای ۳.۸ فلش',
         'gemini 4 carbon': 'جمینای ۴ کربن',
@@ -130,7 +145,8 @@
     var RE_SANDBOX_NEEDS = /^(Default|Auto|Turbo|Request Review)(?:\s+and\s+(Default|Auto|Turbo|Request Review))?\s+needs?\s+the\s+terminal\s+sandbox,\s+which\s+isn't\s+available\s+on\s+this\s+host\.$/i;
     var RE_CREDITS_TOGGLE = /^When toggled on,\s+(.+?)\s+will use your AI credits to fulfill model requests once you're out of model quota\./i;
     var RE_TAG_DEFAULT = /^(Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\s*\(Default\)$/i;
-    var RE_KNOWN_MODEL = /^(Gemini Helium|Gemini 4 Hydrogen|Gemini 3\.8 Flash|Gemini 4 Carbon|Gemini 4 Argon|Gemini 4 Neon|Claude Sonnet 4\.6|Claude Opus 4\.6|GPT-OSS 120B)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i;
+    var RE_KNOWN_MODEL = /^(Gemini Helium|Gemini 4 Helium|Gemini 4 Hydrogen|Gemini 3\.8 Flash|Gemini 4 Carbon|Gemini 4 Argon|Gemini 4 Neon|Claude Sonnet 4\.6|Claude Opus 4\.6|GPT-OSS 120B)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i;
+    var RE_GEMINI_MODEL = /^Gemini(?:\s+([0-9.]+))?\s+(Helium|Hydrogen|Carbon|Argon|Neon|Lithium|Nitrogen|Oxygen|Silicon|Flash|Pro|Ultra)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i;
     var RE_CLAUDE_MODEL = /^Claude\s+(Opus|Sonnet|Haiku)\s+([0-9.]+)(?:\s*\((Thinking|Minimal|Low|Medium|High|Extra High|Very High|XHigh|Extra|Max)\))?$/i;
     var RE_YES_AND_ALWAYS_CONV = /^Yes,\s*and always allow\s+'(.+?)'\s+in this conversation$/i;
     var RE_YES_AND_ALWAYS = /^Yes,\s*and always allow\s+'(.+?)'$/i;
@@ -257,6 +273,15 @@
                 return mName + ' (' + mTag + ')';
             }
             return mName;
+        }
+        if ((m = norm.match(RE_GEMINI_MODEL))) {
+            var gWord = GEMINI_WORD_MAP[m[2].toLowerCase()] || m[2];
+            var gName = m[1] ? ('جمینای ' + m[1] + ' ' + gWord) : ('جمینای ' + gWord);
+            if (m[3]) {
+                var gTag = MODEL_TAG_MAP[m[3].toLowerCase()] || m[3];
+                return gName + ' (' + gTag + ')';
+            }
+            return gName;
         }
         if ((m = norm.match(RE_CLAUDE_MODEL))) {
             var claudeFam = CLAUDE_FAM_MAP[m[1].toLowerCase()] || m[1];
