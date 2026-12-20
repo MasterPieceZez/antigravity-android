@@ -803,7 +803,7 @@ object AntigravityEngine {
             }
             val cachedEtag = prefs?.getString(etagKey, null)?.trim()
             val cachedJson = prefs?.getString(cacheKey, null)?.trim()
-            conn = URL(endpoint).openConnection() as HttpURLConnection
+            conn = URL(endpoint).openConnection(AntigravityProxyManager.getJavaNetProxy(context)) as HttpURLConnection
             conn.connectTimeout = 5000
             conn.readTimeout = 8000
             conn.requestMethod = "GET"
@@ -930,7 +930,7 @@ object AntigravityEngine {
             val cachedEtag = prefs?.getString("announcement_etag", null)?.trim()
             val cachedJson = prefs?.getString("announcement_cached_json", null)?.trim()
             conn = URL("https://raw.githubusercontent.com/MasterPieceZez/antigravity-android/main/announcement.json")
-                .openConnection() as HttpURLConnection
+                .openConnection(AntigravityProxyManager.getJavaNetProxy(context)) as HttpURLConnection
             conn.connectTimeout = 5000
             conn.readTimeout = 8000
             conn.requestMethod = "GET"
@@ -1107,6 +1107,7 @@ object AntigravityEngine {
                 val pb = ProcessBuilder(BASH_BIN, "$BRIDGE_DIR/start_hub.sh")
                 pb.directory(File(HOME_DIR))
                 pb.environment().putAll(buildTermuxEnv())
+                AntigravityProxyManager.applyHubEnvOverrides(context, pb.environment())
                 if (isExposeHubLanEnabled(context)) {
                     pb.environment()["ANTIGRAVITY_CDE"] = "true"
                 }
@@ -1424,6 +1425,7 @@ EOF
             }
             pb.directory(File(HOME_DIR))
             pb.environment().putAll(buildTermuxEnv())
+            AntigravityProxyManager.applyDownloadsEnvOverrides(context, pb.environment())
             pb.redirectErrorStream(true)
             val proc = pb.start()
             activeInstallProcess.set(proc)

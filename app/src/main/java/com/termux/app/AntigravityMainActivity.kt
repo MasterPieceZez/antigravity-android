@@ -304,10 +304,34 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    private var pendingProxyQrCallback: ((String) -> Unit)? = null
+    private var pendingProxyCoreImportCallback: ((Result<String>) -> Unit)? = null
+
     private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result?.contents
-        if (!contents.isNullOrBlank() && ::remoteHubController.isInitialized) {
-            remoteHubController.onQrScanned(contents)
+        val proxyCb = pendingProxyQrCallback
+        pendingProxyQrCallback = null
+        if (!contents.isNullOrBlank()) {
+            if (proxyCb != null) {
+                proxyCb(contents)
+            } else if (::remoteHubController.isInitialized) {
+                remoteHubController.onQrScanned(contents)
+            }
+        }
+    }
+
+    private val proxyCorePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val cb = pendingProxyCoreImportCallback
+        pendingProxyCoreImportCallback = null
+        if (uri != null && cb != null) {
+            lifecycleScope.launch {
+                val res = AntigravityProxyManager.importCoreFromUri(this@AntigravityMainActivity, uri)
+                if (!isFinishing && !isDestroyed) {
+                    cb(res)
+                }
+            }
         }
     }
 
@@ -1904,6 +1928,45 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onExportDiagnostics() {
                     exportRedactedDiagnostics()
                 }
+                override fun onScanProxyQr(onScanned: (String) -> Unit) {
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
+                    pendingProxyQrCallback = onScanned
+                    val opts = ScanOptions().apply {
+                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        setPrompt(getString(R.string.agy_proxy_btn_scan_qr))
+                        setBeepEnabled(false)
+                        setOrientationLocked(false)
+                    }
+                    qrScannerLauncher.launch(opts)
+                }
+                override fun onImportProxyCoreFile(onImported: (Result<String>) -> Unit) {
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
+                    pendingProxyCoreImportCallback = onImported
+                    proxyCorePickerLauncher.launch(arrayOf("*/*"))
+                }
+                override fun onProxyHubRoutingChanged() {
+                    val customUrl = AntigravityEngine.getCustomHubUrl(this@AntigravityMainActivity)
+                    if (customUrl != null || isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
+                    isHubRestartInFlight = true
+                    txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
+                    reconnectBanner.visibility = View.VISIBLE
+                    lifecycleScope.launch {
+                        try {
+                            val newUrl = AntigravityEngine.restartHub(this@AntigravityMainActivity) { oauthUrl ->
+                                openOAuthUrlOnUi(oauthUrl, txtReconnectBanner)
+                            }
+                            if (isFinishing || isDestroyed) return@launch
+                            if (newUrl != null) {
+                                hubViewModel.setCurrentHubUrl(newUrl)
+                                hardResetAndLoadHubUrl(newUrl, clearSession = false)
+                            } else {
+                                reconnectBanner.visibility = View.GONE
+                            }
+                        } finally {
+                            isHubRestartInFlight = false
+                        }
+                    }
+                }
                 override fun onSheetDismissed(dialog: BottomSheetDialog) {
                     if (pendingRestoreDialog === dialog) {
                         pendingRestoreDialog = null
@@ -2480,6 +2543,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             AntigravityEngine.externalUrlHandlerActive = true
             var resolvedHubUrl: String? = null
             try {
+                if (AntigravityProxyManager.isEnabled(this@AntigravityMainActivity) &&
+                    !AntigravityProxyManager.isRunning() &&
+                    AntigravityProxyManager.isCoreInstalled() &&
+                    AntigravityProxyManager.getActiveProfile(this@AntigravityMainActivity) != null
+                ) {
+                    AntigravityProxyManager.start(this@AntigravityMainActivity)
+                } else {
+                    AntigravityProxyManager.applyWebViewProxy(this@AntigravityMainActivity)
+                }
                 val customHubUrl = AntigravityEngine.syncCustomHubOrigin(this@AntigravityMainActivity)
                 val hubUrl = if (customHubUrl != null) {
                     val label = AntigravityEngine.extractOrigin(customHubUrl) ?: customHubUrl

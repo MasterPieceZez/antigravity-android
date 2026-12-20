@@ -808,6 +808,321 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Dropdown 4: V2Ray / Proxy (In-App) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/agy_card_bg"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <LinearLayout
+                android:id="@+id/header_proxy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="2dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/agy_section_proxy"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/summary_proxy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
+                    android:maxWidth="140dp"
+                    android:maxLines="1"
+                    android:text="@string/agy_proxy_summary_off"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    android:id="@+id/chevron_proxy"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="▾"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/body_proxy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/dot_proxy"
+                        android:layout_width="8dp"
+                        android:layout_height="8dp"
+                        android:background="@drawable/agy_dot_off" />
+
+                    <TextView
+                        android:id="@+id/txt_proxy_status"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/agy_proxy_status_stopped"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switch_proxy_enabled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="38dp"
+                    android:text="@string/agy_proxy_switch_enable"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/txt_proxy_core_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/agy_proxy_core_missing"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <ProgressBar
+                    android:id="@+id/progress_proxy_core"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:max="100"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btn_proxy_install_core"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/agy_proxy_btn_install_core"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_proxy_import_core"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/agy_proxy_btn_import_core"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/agy_proxy_profiles_header"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btn_proxy_paste"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/agy_proxy_btn_paste"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_proxy_scan_qr"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/agy_proxy_btn_scan_qr"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btn_proxy_sub"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/agy_proxy_btn_sub"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_proxy_ping"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:minHeight="36dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/agy_proxy_btn_ping"
+                        android:textColor="@color/agy_text_primary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txt_proxy_profiles_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/agy_proxy_profiles_empty"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp" />
+
+                <LinearLayout
+                    android:id="@+id/list_proxy_profiles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/agy_proxy_routing_header"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <Switch
+                    android:id="@+id/switch_proxy_scope_hub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:minHeight="34dp"
+                    android:text="@string/agy_proxy_scope_hub"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_proxy_scope_downloads"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="34dp"
+                    android:text="@string/agy_proxy_scope_downloads"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_proxy_scope_webview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="34dp"
+                    android:text="@string/agy_proxy_scope_webview"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_proxy_scope_terminal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="34dp"
+                    android:text="@string/agy_proxy_scope_terminal"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/agy_proxy_note_in_app"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- Dropdown 5: Hub, Logs & Updates -->
         <LinearLayout
             android:layout_width="match_parent"

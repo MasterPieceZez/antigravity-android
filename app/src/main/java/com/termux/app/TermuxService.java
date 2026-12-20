@@ -640,7 +640,15 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         // Otherwise if command was manually started by the user like by adding a new terminal session,
         // then no need to set stdout
         TermuxSession newTermuxSession = TermuxSession.execute(this, executionCommand, getTermuxTerminalSessionClient(),
-            this, new TermuxShellEnvironment(), null, executionCommand.isPluginExecutionCommand);
+            this, new TermuxShellEnvironment() {
+                @NonNull
+                @Override
+                public java.util.HashMap<String, String> getEnvironment(@NonNull Context currentPackageContext, boolean isFailSafe) {
+                    java.util.HashMap<String, String> env = super.getEnvironment(currentPackageContext, isFailSafe);
+                    AntigravityProxyManager.INSTANCE.applyTerminalEnvOverrides(currentPackageContext, env);
+                    return env;
+                }
+            }, null, executionCommand.isPluginExecutionCommand);
         if (newTermuxSession == null) {
             Logger.logError(LOG_TAG, "Failed to execute new TermuxSession command for:\n" + executionCommand.getCommandIdAndLabelLogString());
             // If the execution command was started for a plugin, then process the error

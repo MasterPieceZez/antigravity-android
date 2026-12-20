@@ -10,6 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
@@ -116,15 +117,16 @@ object InAppUpdater {
         var conn: HttpURLConnection? = null
         try {
             // Verify checksum metadata exists before downloading a large APK.
+            val proxy = AntigravityProxyManager.getJavaNetProxy(context)
             onProgress(0, "Checking release checksums...")
-            val checksumsText = fetchTextFollowingRedirects(checksumsUrl)
+            val checksumsText = fetchTextFollowingRedirects(checksumsUrl, proxy)
             val expectedSha = parseSha256ForAsset(checksumsText, assetName)
                 ?: return@withContext Result.failure(
                     SecurityException("Release SHA256SUMS.txt does not contain $assetName")
                 )
 
             onProgress(0, "Connecting to GitHub Releases...")
-            conn = openFollowingRedirects(apkUrl!!)
+            conn = openFollowingRedirects(apkUrl!!, proxy)
             val status = conn.responseCode
             if (status !in 200..299) {
                 return@withContext Result.failure(IllegalStateException("Download failed (HTTP $status)"))
@@ -192,14 +194,18 @@ object InAppUpdater {
         }
     }
 
-    private fun openFollowingRedirects(startUrl: String, maxRedirects: Int = 5): HttpURLConnection {
+    private fun openFollowingRedirects(
+        startUrl: String,
+        proxy: Proxy = Proxy.NO_PROXY,
+        maxRedirects: Int = 5
+    ): HttpURLConnection {
         var currentUrl = startUrl
         for (hop in 0..maxRedirects) {
             val allowed = if (hop == 0) isAllowedUpdateUrl(currentUrl) else isAllowedRedirectUrl(currentUrl)
             if (!allowed) {
                 throw SecurityException("Untrusted update host or path: $currentUrl")
             }
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(currentUrl).openConnection(proxy) as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 connectTimeout = 10_000
                 readTimeout = 30_000
@@ -226,8 +232,8 @@ object InAppUpdater {
         throw IllegalStateException("Too many redirects while downloading update")
     }
 
-    private fun fetchTextFollowingRedirects(url: String): String {
-        val conn = openFollowingRedirects(url)
+    private fun fetchTextFollowingRedirects(url: String, proxy: Proxy = Proxy.NO_PROXY): String {
+        val conn = openFollowingRedirects(url, proxy)
         return try {
             val code = conn.responseCode
             if (code !in 200..299) {

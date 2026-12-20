@@ -1,0 +1,182 @@
+package com.termux.app
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.util.Base64
+
+@RunWith(RobolectricTestRunner::class)
+class AntigravityProxyTest {
+
+    @Test
+    fun parseVlessReality_buildsValidXrayConfig() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@edge.example.com:443" +
+            "?encryption=none&security=reality&sni=www.cloudflare.com&fp=chrome" +
+            "&pbk=ABCDEF123456&sid=01ab&flow=xtls-rprx-vision&type=tcp#DE-Reality"
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(uri).getOrThrow()
+        assertEquals("vless", parsed.protocol)
+        assertEquals("DE-Reality", parsed.name)
+        assertEquals("edge.example.com", parsed.server)
+        assertEquals(443, parsed.port)
+
+        val fullJson = V2RayConfigBuilder.buildFullXrayConfigJson(uri, socksPort = 10808, httpPort = 10809).getOrThrow()
+        val root = JSONObject(fullJson)
+        val inbounds = root.getJSONArray("inbounds")
+        assertEquals(2, inbounds.length())
+        assertEquals(10808, inbounds.getJSONObject(0).getInt("port"))
+        assertEquals(10809, inbounds.getJSONObject(1).getInt("port"))
+
+        val proxyOutbound = root.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("vless", proxyOutbound.getString("protocol"))
+        val reality = proxyOutbound.getJSONObject("streamSettings").getJSONObject("realitySettings")
+        assertEquals("www.cloudflare.com", reality.getString("serverName"))
+        assertEquals("ABCDEF123456", reality.getString("publicKey"))
+        assertEquals("01ab", reality.getString("shortId"))
+        assertTrue(root.has("routing"))
+    }
+
+    @Test
+    fun parseVlessWsTls_parsesHostAndPath() {
+        val uri = "vless://aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee@cdn.example.com:8443" +
+            "?type=ws&security=tls&sni=cdn.example.com&host=ws.example.com&path=%2Fws-ray#WS-Node"
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(uri).getOrThrow()
+        assertEquals("vless", parsed.protocol)
+        val ws = parsed.outboundJson.getJSONObject("streamSettings").getJSONObject("wsSettings")
+        assertEquals("/ws-ray", ws.getString("path"))
+        assertEquals("ws.example.com", ws.getJSONObject("headers").getString("Host"))
+    }
+
+    @Test
+    fun parseVmess_decodesBase64Json() {
+        val json = JSONObject()
+            .put("v", "2")
+            .put("ps", "NL-VMess")
+            .put("add", "nl.example.org")
+            .put("port", "443")
+            .put("id", "99999999-8888-7777-6666-555555555555")
+            .put("aid", "0")
+            .put("net", "ws")
+            .put("host", "nl.example.org")
+            .put("path", "/vm")
+            .put("tls", "tls")
+            .toString()
+        val uri = "vmess://" + Base64.getEncoder().encodeToString(json.toByteArray(Charsets.UTF_8))
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(uri).getOrThrow()
+        assertEquals("vmess", parsed.protocol)
+        assertEquals("NL-VMess", parsed.name)
+        assertEquals("nl.example.org", parsed.server)
+        assertEquals(443, parsed.port)
+    }
+
+    @Test
+    fun parseTrojanGrpc_parsesServiceNameAndPassword() {
+        val uri = "trojan://superPass123@tr.example.com:443?type=grpc&serviceName=mygrpc&sni=tr.example.com#Trojan-gRPC"
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(uri).getOrThrow()
+        assertEquals("trojan", parsed.protocol)
+        assertEquals("Trojan-gRPC", parsed.name)
+        val grpc = parsed.outboundJson.getJSONObject("streamSettings").getJSONObject("grpcSettings")
+        assertEquals("mygrpc", grpc.getString("serviceName"))
+    }
+
+    @Test
+    fun parseShadowsocks_sip002AndLegacy() {
+        val creds = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("aes-256-gcm:mySecretPw".toByteArray(Charsets.UTF_8))
+        val sip002 = "ss://$creds@ss.example.com:8388#SS-SIP002"
+        val p1 = V2RayConfigBuilder.parseShareLinkOrJson(sip002).getOrThrow()
+        assertEquals("ss", p1.protocol)
+        assertEquals("SS-SIP002", p1.name)
+        assertEquals("ss.example.com", p1.server)
+        assertEquals(8388, p1.port)
+
+        val legacyPayload = Base64.getEncoder()
+            .encodeToString("chacha20-ietf-poly1305:pw2@legacy.example.com:9443".toByteArray(Charsets.UTF_8))
+        val p2 = V2RayConfigBuilder.parseShareLinkOrJson("ss://$legacyPayload#Legacy").getOrThrow()
+        assertEquals("legacy.example.com", p2.server)
+        assertEquals(9443, p2.port)
+    }
+
+    @Test
+    fun buildFullXrayConfigJson_overridesRawJsonInbounds() {
+        val rawJson = """
+            {
+              "remarks": "Custom Xray",
+              "inbounds": [{"port": 9999, "protocol": "socks"}],
+              "outbounds": [{
+                "tag": "proxy",
+                "protocol": "vless",
+                "settings": {"vnext": [{"address": "1.2.3.4", "port": 443, "users": [{"id": "abc"}]}]}
+              }]
+            }
+        """.trimIndent()
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(rawJson).getOrThrow()
+        assertEquals("Custom Xray", parsed.name)
+        val built = JSONObject(V2RayConfigBuilder.buildFullXrayConfigJson(rawJson, 10808, 10809).getOrThrow())
+        val inbounds = built.getJSONArray("inbounds")
+        assertEquals(10808, inbounds.getJSONObject(0).getInt("port"))
+        assertEquals(10809, inbounds.getJSONObject(1).getInt("port"))
+        assertTrue(built.has("routing"))
+    }
+
+    @Test
+    fun subscriptionBody_decodesBase64AndFiltersSupportedLinks() {
+        val content = """
+            vless://11111111-2222-3333-4444-555555555555@a.example.com:443#One
+            http://ignored.example.com/foo
+            trojan://pass@b.example.com:443#Two
+        """.trimIndent()
+        val encoded = Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8))
+        val parsed = V2RayConfigBuilder.parseSubscriptionBody(encoded)
+        assertEquals(2, parsed.size)
+        assertTrue(parsed[0].startsWith("vless://"))
+        assertTrue(parsed[1].startsWith("trojan://"))
+    }
+
+    @Test
+    fun dgstAndAbiHelpers_matchOfficialXrayFormat() {
+        val dgst = """
+            MD5= 2e6eba61e5901bf311d4d3b417da1e49
+            SHA2-256= EDCEFC25B9B3195B11E18624C8269A969D6AABC39C6298A9A5AB29DE15D46F3B
+        """.trimIndent()
+        assertEquals(
+            "edcefc25b9b3195b11e18624c8269a969d6aabc39c6298a9a5ab29de15d46f3b",
+            V2RayConfigBuilder.parseDgstSha256(dgst)
+        )
+        assertEquals("Xray-android-arm64-v8a.zip", V2RayConfigBuilder.selectXrayAssetName(arrayOf("arm64-v8a")))
+        assertEquals("Xray-android-amd64.zip", V2RayConfigBuilder.selectXrayAssetName(arrayOf("x86_64")))
+        assertNull(V2RayConfigBuilder.selectXrayAssetName(arrayOf("armeabi-v7a")))
+    }
+
+    @Test
+    fun proxyEnvVars_includeLocalhostBypass() {
+        val env = V2RayConfigBuilder.buildProxyEnvVars(httpPort = 10809, socksPort = 10808)
+        assertEquals("http://127.0.0.1:10809", env["HTTPS_PROXY"])
+        assertEquals("socks5h://127.0.0.1:10808", env["ALL_PROXY"])
+        assertNotNull(env["NO_PROXY"])
+        assertTrue(env["NO_PROXY"]!!.contains("127.0.0.1"))
+        assertTrue(env["NO_PROXY"]!!.contains("localhost"))
+    }
+
+    @Test
+    fun logRedactor_masksV2RayUrisAndJsonCredentials() {
+        val raw = """
+            Added vless://11111111-2222-3333-4444-555555555555@secret.host:443?pbk=PUBKEY123#MyNode
+            {"id":"11111111-2222-3333-4444-555555555555","password":"trojanSecret","publicKey":"realPub","shortId":"abcd"}
+            {"id":"session-42"}
+        """.trimIndent()
+        val redacted = AntigravityLogRedactor.redact(raw)
+        assertFalse(redacted.contains("secret.host"))
+        assertFalse(redacted.contains("11111111-2222-3333-4444-555555555555"))
+        assertFalse(redacted.contains("trojanSecret"))
+        assertFalse(redacted.contains("realPub"))
+        assertFalse(redacted.contains("abcd"))
+        assertTrue(redacted.contains("[REDACTED_PROXY_URI]"))
+        assertTrue(redacted.contains("session-42"))
+    }
+}

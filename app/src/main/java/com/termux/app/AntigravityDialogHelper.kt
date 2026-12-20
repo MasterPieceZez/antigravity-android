@@ -428,7 +428,7 @@ object AntigravityDialogHelper {
             ).apply { topMargin = (12 * dp).toInt() }
         }
         val bodyTv = TextView(context).apply {
-            text = context.getString(R.string.agy_changelog_v131_body)
+            text = context.getString(R.string.agy_changelog_v132_beta_body)
             textSize = 12.5f
             setTextColor(p.textPrimary)
             setLineSpacing(3f * dp, 1f)

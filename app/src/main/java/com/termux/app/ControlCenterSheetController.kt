@@ -76,6 +76,9 @@ class ControlCenterSheetController(
         fun onLockNow()
         fun onApplyRecentsPrivacy(enabled: Boolean)
         fun onExportDiagnostics()
+        fun onScanProxyQr(onScanned: (String) -> Unit)
+        fun onImportProxyCoreFile(onImported: (Result<String>) -> Unit)
+        fun onProxyHubRoutingChanged()
         fun onSheetDismissed(dialog: BottomSheetDialog)
     }
 
@@ -106,6 +109,7 @@ class ControlCenterSheetController(
         val summaryDisplay = view.findViewById<TextView>(R.id.summary_display)
         val summarySecurity = view.findViewById<TextView>(R.id.summary_security)
         val summaryPower = view.findViewById<TextView>(R.id.summary_power)
+        val summaryProxy = view.findViewById<TextView>(R.id.summary_proxy)
         val summaryHubTools = view.findViewById<TextView>(R.id.summary_hub_tools)
         val summaryBackup = view.findViewById<TextView>(R.id.summary_backup)
 
@@ -135,6 +139,12 @@ class ControlCenterSheetController(
                 view.findViewById(R.id.body_power),
                 view.findViewById(R.id.chevron_power),
                 summaryPower
+            ),
+            DropdownSection(
+                view.findViewById(R.id.header_proxy),
+                view.findViewById(R.id.body_proxy),
+                view.findViewById(R.id.chevron_proxy),
+                summaryProxy
             ),
             DropdownSection(
                 view.findViewById(R.id.header_hub_tools),
@@ -549,6 +559,391 @@ class ControlCenterSheetController(
         btnCancelOp.setOnClickListener {
             callbacks.onCancelBackupRestore()
         }
+
+        // V2Ray / Proxy (In-App)
+        val dotProxy = view.findViewById<View>(R.id.dot_proxy)
+        val txtProxyStatus = view.findViewById<TextView>(R.id.txt_proxy_status)
+        val switchProxyEnabled = view.findViewById<Switch>(R.id.switch_proxy_enabled)
+        val txtProxyCoreStatus = view.findViewById<TextView>(R.id.txt_proxy_core_status)
+        val progressProxyCore = view.findViewById<ProgressBar>(R.id.progress_proxy_core)
+        val btnProxyInstallCore = view.findViewById<TextView>(R.id.btn_proxy_install_core)
+        val btnProxyImportCore = view.findViewById<TextView>(R.id.btn_proxy_import_core)
+        val btnProxyPaste = view.findViewById<View>(R.id.btn_proxy_paste)
+        val btnProxyScanQr = view.findViewById<View>(R.id.btn_proxy_scan_qr)
+        val btnProxySub = view.findViewById<View>(R.id.btn_proxy_sub)
+        val btnProxyPing = view.findViewById<View>(R.id.btn_proxy_ping)
+        val txtProxyProfilesEmpty = view.findViewById<TextView>(R.id.txt_proxy_profiles_empty)
+        val listProxyProfiles = view.findViewById<LinearLayout>(R.id.list_proxy_profiles)
+        val switchScopeHub = view.findViewById<Switch>(R.id.switch_proxy_scope_hub)
+        val switchScopeDownloads = view.findViewById<Switch>(R.id.switch_proxy_scope_downloads)
+        val switchScopeWebView = view.findViewById<Switch>(R.id.switch_proxy_scope_webview)
+        val switchScopeTerminal = view.findViewById<Switch>(R.id.switch_proxy_scope_terminal)
+
+        var suppressProxyToggle = false
+        var lastPingMs: Long? = null
+
+        fun refreshProxyUi() {
+            if (activity.isFinishing || activity.isDestroyed) return
+            val coreInstalled = AntigravityProxyManager.isCoreInstalled()
+            val coreVer = AntigravityProxyManager.getInstalledCoreVersion() ?: "installed"
+            val enabled = AntigravityProxyManager.isEnabled(activity)
+            val running = AntigravityProxyManager.isRunning()
+            val profiles = AntigravityProxyManager.listProfiles(activity)
+            val active = AntigravityProxyManager.getActiveProfile(activity)
+
+            txtProxyCoreStatus.text = if (coreInstalled) {
+                activity.getString(R.string.agy_proxy_core_installed, coreVer)
+            } else {
+                activity.getString(R.string.agy_proxy_core_missing)
+            }
+            btnProxyInstallCore.text = activity.getString(
+                if (coreInstalled) R.string.agy_proxy_btn_update_core else R.string.agy_proxy_btn_install_core
+            )
+
+            dotProxy.setBackgroundResource(if (running) R.drawable.agy_dot_ok else R.drawable.agy_dot_off)
+            if (running && active != null) {
+                val ping = lastPingMs ?: active.lastLatencyMs.takeIf { it > 0 }
+                txtProxyStatus.text = if (ping != null) {
+                    activity.getString(R.string.agy_proxy_status_running_ping, active.protocol.uppercase(), ping)
+                } else {
+                    activity.getString(R.string.agy_proxy_status_running, active.protocol.uppercase(), AntigravityProxyManager.HTTP_PORT)
+                }
+                summaryProxy.text = if (ping != null) {
+                    "${active.protocol.uppercase()} • ${ping}ms"
+                } else {
+                    "${active.protocol.uppercase()} • ${activity.getString(R.string.agy_proxy_summary_on)}"
+                }
+            } else {
+                txtProxyStatus.text = activity.getString(R.string.agy_proxy_status_stopped)
+                summaryProxy.text = when {
+                    !coreInstalled -> activity.getString(R.string.agy_proxy_summary_no_core)
+                    enabled -> activity.getString(R.string.agy_proxy_summary_on)
+                    else -> activity.getString(R.string.agy_proxy_summary_off)
+                }
+            }
+
+            suppressProxyToggle = true
+            switchProxyEnabled.isChecked = enabled
+            suppressProxyToggle = false
+
+            val scope = AntigravityProxyManager.getRoutingScope(activity)
+            switchScopeHub.isChecked = scope.hubEnabled
+            switchScopeDownloads.isChecked = scope.downloadsEnabled
+            switchScopeWebView.isChecked = scope.webViewEnabled
+            switchScopeTerminal.isChecked = scope.terminalEnabled
+
+            txtProxyProfilesEmpty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
+            listProxyProfiles.removeAllViews()
+            val dp = activity.resources.displayMetrics.density
+            val snap = HubThemeSnapshot.load(activity)
+            for (p in profiles) {
+                val isActive = p.id == active?.id
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding((10 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
+                    setBackgroundResource(R.drawable.agy_card_bg)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (5 * dp).toInt() }
+                    setOnClickListener {
+                        AntigravityProxyManager.setActiveProfileId(activity, p.id)
+                        lastPingMs = null
+                        if (AntigravityProxyManager.isEnabled(activity) && AntigravityProxyManager.isCoreInstalled()) {
+                            activity.lifecycleScope.launch {
+                                val res = AntigravityProxyManager.start(activity, p)
+                                if (res.isSuccess) {
+                                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_started), Toast.LENGTH_SHORT).show()
+                                    if (AntigravityProxyManager.getRoutingScope(activity).hubEnabled) {
+                                        callbacks.onProxyHubRoutingChanged()
+                                    }
+                                } else {
+                                    Toast.makeText(
+                                        activity,
+                                        activity.getString(R.string.agy_proxy_toast_failed, res.exceptionOrNull()?.message ?: "unknown"),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                refreshProxyUi()
+                            }
+                        } else {
+                            refreshProxyUi()
+                        }
+                    }
+                }
+                val latSuffix = if (p.lastLatencyMs > 0) " • ${p.lastLatencyMs}ms" else ""
+                val marker = if (isActive) "● " else "○ "
+                val label = TextView(activity).apply {
+                    text = "$marker${p.name} (${p.protocol.uppercase()}$latSuffix)"
+                    textSize = 12f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(
+                        if (isActive) (snap?.accentColor ?: activity.getColor(R.color.agy_accent))
+                        else (snap?.textPrimary ?: activity.getColor(R.color.agy_text_primary))
+                    )
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                row.addView(label)
+                snap?.applyToAccountRow(row, label, isActive)
+
+                val btnDel = TextView(activity).apply {
+                    text = "✕"
+                    textSize = 13f
+                    setTextColor(snap?.textSecondary ?: activity.getColor(R.color.agy_text_secondary))
+                    setPadding((10 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt())
+                    setOnClickListener {
+                        AntigravityProxyManager.removeProfile(activity, p.id)
+                        if (isActive && AntigravityProxyManager.isRunning()) {
+                            AntigravityProxyManager.stop(activity)
+                            AntigravityProxyManager.setEnabled(activity, false)
+                        }
+                        Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_deleted), Toast.LENGTH_SHORT).show()
+                        refreshProxyUi()
+                    }
+                }
+                row.addView(btnDel)
+                listProxyProfiles.addView(row)
+            }
+        }
+
+        fun addRawConfigAndRefresh(raw: String) {
+            val res = AntigravityProxyManager.addProfileFromRaw(activity, raw)
+            res.onSuccess { p ->
+                Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_added, p.name), Toast.LENGTH_SHORT).show()
+                refreshProxyUi()
+            }.onFailure { err ->
+                Toast.makeText(
+                    activity,
+                    activity.getString(R.string.agy_proxy_toast_failed, err.message ?: "invalid"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        switchProxyEnabled.setOnCheckedChangeListener { _, checked ->
+            if (suppressProxyToggle) return@setOnCheckedChangeListener
+            if (checked) {
+                if (!AntigravityProxyManager.isCoreInstalled()) {
+                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_need_core), Toast.LENGTH_SHORT).show()
+                    suppressProxyToggle = true
+                    switchProxyEnabled.isChecked = false
+                    suppressProxyToggle = false
+                    return@setOnCheckedChangeListener
+                }
+                val active = AntigravityProxyManager.getActiveProfile(activity)
+                if (active == null) {
+                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_need_profile), Toast.LENGTH_SHORT).show()
+                    suppressProxyToggle = true
+                    switchProxyEnabled.isChecked = false
+                    suppressProxyToggle = false
+                    return@setOnCheckedChangeListener
+                }
+                AntigravityProxyManager.setEnabled(activity, true)
+                activity.lifecycleScope.launch {
+                    val res = AntigravityProxyManager.start(activity, active)
+                    if (res.isSuccess) {
+                        Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_started), Toast.LENGTH_SHORT).show()
+                        if (AntigravityProxyManager.getRoutingScope(activity).hubEnabled) {
+                            callbacks.onProxyHubRoutingChanged()
+                        }
+                    } else {
+                        AntigravityProxyManager.setEnabled(activity, false)
+                        Toast.makeText(
+                            activity,
+                            activity.getString(R.string.agy_proxy_toast_failed, res.exceptionOrNull()?.message ?: "unknown"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    refreshProxyUi()
+                }
+            } else {
+                val hadHub = AntigravityProxyManager.getRoutingScope(activity).hubEnabled && AntigravityProxyManager.isRunning()
+                AntigravityProxyManager.setEnabled(activity, false)
+                AntigravityProxyManager.stop(activity)
+                lastPingMs = null
+                Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_stopped), Toast.LENGTH_SHORT).show()
+                if (hadHub) {
+                    callbacks.onProxyHubRoutingChanged()
+                }
+                refreshProxyUi()
+            }
+        }
+
+        btnProxyInstallCore.setOnClickListener {
+            btnProxyInstallCore.isEnabled = false
+            progressProxyCore.visibility = View.VISIBLE
+            progressProxyCore.progress = 5
+            activity.lifecycleScope.launch {
+                val res = AntigravityProxyManager.downloadAndInstallCore(activity) { pct, status ->
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            progressProxyCore.progress = pct
+                            txtProxyCoreStatus.text = status
+                        }
+                    }
+                }
+                btnProxyInstallCore.isEnabled = true
+                progressProxyCore.visibility = View.GONE
+                res.onSuccess { ver ->
+                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_core_ok, ver), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.agy_proxy_toast_core_fail, err.message ?: "unknown"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                refreshProxyUi()
+            }
+        }
+
+        btnProxyImportCore.setOnClickListener {
+            callbacks.onImportProxyCoreFile { res ->
+                res.onSuccess { ver ->
+                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_core_ok, ver), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.agy_proxy_toast_core_fail, err.message ?: "unknown"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                refreshProxyUi()
+            }
+        }
+
+        btnProxyPaste.setOnClickListener {
+            val dp = activity.resources.displayMetrics.density
+            val input = android.widget.EditText(activity).apply {
+                hint = activity.getString(R.string.agy_proxy_dialog_paste_hint)
+                minLines = 3
+                maxLines = 8
+                textSize = 12.5f
+                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+                textDirection = View.TEXT_DIRECTION_LTR
+            }
+            val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString()?.trim().orEmpty()
+            if (clipText.startsWith("vless://", true) ||
+                clipText.startsWith("vmess://", true) ||
+                clipText.startsWith("trojan://", true) ||
+                clipText.startsWith("ss://", true) ||
+                clipText.startsWith("{")
+            ) {
+                input.setText(clipText)
+            }
+            val b = AntigravityDialogHelper.builder(activity)
+                .setTitle(R.string.agy_proxy_dialog_paste_title)
+                .setView(input)
+                .setPositiveButton(R.string.agy_btn_save) { _, _ ->
+                    addRawConfigAndRefresh(input.text?.toString().orEmpty())
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+            AntigravityDialogHelper.showThemed(b, activity)
+        }
+
+        btnProxyScanQr.setOnClickListener {
+            callbacks.onScanProxyQr { scanned ->
+                addRawConfigAndRefresh(scanned)
+            }
+        }
+
+        btnProxySub.setOnClickListener {
+            val dp = activity.resources.displayMetrics.density
+            val input = android.widget.EditText(activity).apply {
+                hint = activity.getString(R.string.agy_proxy_dialog_sub_hint)
+                setSingleLine(true)
+                textSize = 13f
+                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
+                textDirection = View.TEXT_DIRECTION_LTR
+            }
+            val b = AntigravityDialogHelper.builder(activity)
+                .setTitle(R.string.agy_proxy_dialog_sub_title)
+                .setView(input)
+                .setPositiveButton(R.string.agy_btn_save) { _, _ ->
+                    val url = input.text?.toString()?.trim().orEmpty()
+                    if (url.isNotEmpty()) {
+                        activity.lifecycleScope.launch {
+                            val res = AntigravityProxyManager.importSubscription(activity, url)
+                            res.onSuccess { count ->
+                                Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_sub_added, count), Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    activity,
+                                    activity.getString(R.string.agy_proxy_toast_failed, err.message ?: "error"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            refreshProxyUi()
+                        }
+                    }
+                }
+                .setNegativeButton(R.string.agy_btn_cancel, null)
+            AntigravityDialogHelper.showThemed(b, activity)
+        }
+
+        btnProxyPing.setOnClickListener {
+            btnProxyPing.isEnabled = false
+            activity.lifecycleScope.launch {
+                val res = AntigravityProxyManager.testLatencyMs()
+                btnProxyPing.isEnabled = true
+                res.onSuccess { ms ->
+                    lastPingMs = ms
+                    AntigravityProxyManager.getActiveProfile(activity)?.let {
+                        AntigravityProxyManager.updateProfileLatency(activity, it.id, ms)
+                    }
+                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_ping_ok, ms), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    lastPingMs = null
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.agy_proxy_toast_ping_fail, err.message ?: "timeout"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                refreshProxyUi()
+            }
+        }
+
+        fun saveScopeAndApply(updated: ProxyRoutingScope, hubChanged: Boolean, webViewChanged: Boolean) {
+            AntigravityProxyManager.setRoutingScope(activity, updated)
+            if (webViewChanged) {
+                AntigravityProxyManager.applyWebViewProxy(activity)
+            }
+            if (hubChanged && AntigravityProxyManager.isRunning()) {
+                callbacks.onProxyHubRoutingChanged()
+            }
+            refreshProxyUi()
+        }
+
+        switchScopeHub.setOnCheckedChangeListener { _, checked ->
+            val cur = AntigravityProxyManager.getRoutingScope(activity)
+            if (cur.hubEnabled != checked) {
+                saveScopeAndApply(cur.copy(hubEnabled = checked), hubChanged = true, webViewChanged = false)
+            }
+        }
+        switchScopeDownloads.setOnCheckedChangeListener { _, checked ->
+            val cur = AntigravityProxyManager.getRoutingScope(activity)
+            if (cur.downloadsEnabled != checked) {
+                saveScopeAndApply(cur.copy(downloadsEnabled = checked), hubChanged = false, webViewChanged = false)
+            }
+        }
+        switchScopeWebView.setOnCheckedChangeListener { _, checked ->
+            val cur = AntigravityProxyManager.getRoutingScope(activity)
+            if (cur.webViewEnabled != checked) {
+                saveScopeAndApply(cur.copy(webViewEnabled = checked), hubChanged = false, webViewChanged = true)
+            }
+        }
+        switchScopeTerminal.setOnCheckedChangeListener { _, checked ->
+            val cur = AntigravityProxyManager.getRoutingScope(activity)
+            if (cur.terminalEnabled != checked) {
+                saveScopeAndApply(cur.copy(terminalEnabled = checked), hubChanged = false, webViewChanged = false)
+            }
+        }
+
+        refreshProxyUi()
 
         val txtResources = view.findViewById<TextView>(R.id.txt_status_resources)
         val abiLabel = Build.SUPPORTED_ABIS.firstOrNull() ?: "Linux"
