@@ -1044,6 +1044,8 @@ object BackupRestoreEngine {
                 tarCmd.add("--exclude=./home/$PORTABLE_ACCOUNTS_DIR_NAME")
                 tarCmd.add("--exclude=./home/.gemini/antigravity-cli/antigravity-oauth-token")
                 tarCmd.add("--exclude=./home/.gemini/jetski-standalone-oauth-token")
+                tarCmd.add("--exclude=./home/.gemini/oauth_creds.json")
+                tarCmd.add("--exclude=./home/.gemini/google_accounts.json")
                 tarCmd.add("--exclude=./home/.config/antigravity/credential-user-scope")
             }
             if (mode == BackupMode.CONFIG_PROJECTS) {

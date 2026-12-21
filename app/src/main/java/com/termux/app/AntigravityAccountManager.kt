@@ -3,8 +3,12 @@ package com.termux.app
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.os.Looper
 import android.system.Os
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -230,8 +234,17 @@ class AntigravityAccountManager(
     private val jetskiTokenFile: File
         get() = File(homeDir, ".gemini/jetski-standalone-oauth-token")
 
+    private val oauthCredsFile: File
+        get() = File(homeDir, ".gemini/oauth_creds.json")
+
+    private val googleAccountsFile: File
+        get() = File(homeDir, ".gemini/google_accounts.json")
+
     private val userScopeFile: File
         get() = File(homeDir, ".config/antigravity/credential-user-scope")
+
+    private val standardCredentialFiles: List<File>
+        get() = listOf(primaryTokenFile, jetskiTokenFile, oauthCredsFile, googleAccountsFile, userScopeFile)
 
     fun isAutoSwitchEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -248,6 +261,12 @@ class AntigravityAccountManager(
     fun getActiveEmail(): String? {
         return readEmailFromTokenFile(primaryTokenFile)
             ?: readEmailFromTokenFile(jetskiTokenFile)
+            ?: readEmailFromTokenFile(oauthCredsFile)
+            ?: readEmailFromGoogleAccountsFile(googleAccountsFile)
+            ?: discoverExtraTokenFiles().firstNotNullOfOrNull { readEmailFromTokenFile(it) }
+            ?: readEmailFromUserScopeFile(userScopeFile)
+            ?: matchActiveRefreshTokenToSavedAccount()
+            ?: fetchEmailFromGoogleUserInfo()
     }
 
     /**
@@ -265,8 +284,7 @@ class AntigravityAccountManager(
         val list = ArrayList<AccountProfile>(dirs.size)
         for (dir in dirs) {
             val meta = readMeta(dir, dir.name, null) ?: continue
-            val hasCreds = File(dir, FILE_PRIMARY_TOKEN).isFile || File(dir, FILE_JETSKI_TOKEN).isFile
-            if (!hasCreds) continue
+            if (!hasSnapshotCredentials(dir)) continue
             val isAct = activeEmail != null && meta.email.equals(activeEmail, ignoreCase = true)
             list.add(meta.copy(isActive = isAct))
         }
@@ -294,18 +312,34 @@ class AntigravityAccountManager(
 
         val snapPrimary = File(targetDir, FILE_PRIMARY_TOKEN)
         val snapJetski = File(targetDir, FILE_JETSKI_TOKEN)
+        val snapOauthCreds = File(targetDir, FILE_OAUTH_CREDS)
+        val snapGoogleAccounts = File(targetDir, FILE_GOOGLE_ACCOUNTS)
         val snapScope = File(targetDir, FILE_USER_SCOPE)
-        if (!snapPrimary.isFile && !snapJetski.isFile) return null
+        val extraEntries = readDecryptedExtraCredentials(File(targetDir, DIR_EXTRA_CREDS)) ?: return null
+        if (!snapPrimary.isFile && !snapJetski.isFile && !snapOauthCreds.isFile && extraEntries.isEmpty()) return null
 
         // Decrypt all present snapshot files into memory first so a Keystore failure
         // never corrupts or partially overwrites the currently active OAuth files.
         val decPrimary = readDecryptedCredential(snapPrimary) ?: return null
         val decJetski = readDecryptedCredential(snapJetski) ?: return null
+        val decOauthCreds = readDecryptedCredential(snapOauthCreds) ?: return null
+        val decGoogleAccounts = readDecryptedCredential(snapGoogleAccounts) ?: return null
         val decScope = readDecryptedCredential(snapScope) ?: return null
+
+        // Remove any previously discovered extra token files that do not belong to the target snapshot.
+        for (extraFile in discoverExtraTokenFiles()) {
+            runCatching { extraFile.delete() }
+        }
 
         applyDecryptedCredential(decPrimary, primaryTokenFile)
         applyDecryptedCredential(decJetski, jetskiTokenFile)
+        applyDecryptedCredential(decOauthCreds, oauthCredsFile)
+        applyDecryptedCredential(decGoogleAccounts, googleAccountsFile)
         applyDecryptedCredential(decScope, userScopeFile)
+        for ((relPath, bytes) in extraEntries) {
+            val targetFile = resolveSafeHomeChild(relPath) ?: continue
+            atomicWriteBytes(targetFile, bytes)
+        }
 
         val now = System.currentTimeMillis()
         val updated = targetMeta.copy(
@@ -318,9 +352,30 @@ class AntigravityAccountManager(
         return updated
     }
 
-    private fun hasActiveFiles() = primaryTokenFile.exists() || jetskiTokenFile.exists() || userScopeFile.exists()
+    private fun hasActiveFiles(): Boolean =
+        primaryTokenFile.exists() ||
+            jetskiTokenFile.exists() ||
+            oauthCredsFile.exists() ||
+            googleAccountsFile.exists() ||
+            userScopeFile.exists() ||
+            discoverExtraTokenFiles().isNotEmpty()
 
-    private fun hasActiveTokenFiles() = primaryTokenFile.exists() || jetskiTokenFile.exists()
+    private fun hasActiveTokenFiles(): Boolean =
+        primaryTokenFile.isFile ||
+            jetskiTokenFile.isFile ||
+            oauthCredsFile.isFile ||
+            discoverExtraTokenFiles().isNotEmpty()
+
+    private fun hasSnapshotCredentials(dir: File): Boolean {
+        if (File(dir, FILE_PRIMARY_TOKEN).isFile ||
+            File(dir, FILE_JETSKI_TOKEN).isFile ||
+            File(dir, FILE_OAUTH_CREDS).isFile
+        ) {
+            return true
+        }
+        val extraDir = File(dir, DIR_EXTRA_CREDS)
+        return extraDir.isDirectory && (extraDir.listFiles()?.any { it.isFile } == true)
+    }
 
     /** Null means first sign-in. Failure to preserve an existing account aborts the operation. */
     fun prepareForNewAccountLogin(): AccountProfile? = synchronized(lock) {
@@ -328,14 +383,20 @@ class AntigravityAccountManager(
             if (userScopeFile.exists()) {
                 runCatching { userScopeFile.delete() }
             }
+            if (googleAccountsFile.exists()) {
+                runCatching { googleAccountsFile.delete() }
+            }
             return null
         }
         val saved = checkNotNull(captureActiveAccountLockedIfPresent()) { "Cannot save the current account" }
         check(listAccounts(refreshActive = false).any { it.id == saved.id && it.isActive }) {
             "Current profile was not saved"
         }
+        val filesToClear = ArrayList<File>(standardCredentialFiles.size + 4)
+        filesToClear.addAll(standardCredentialFiles)
+        filesToClear.addAll(discoverExtraTokenFiles())
         try {
-            for (file in listOf(primaryTokenFile, jetskiTokenFile, userScopeFile)) {
+            for (file in filesToClear) {
                 check(!file.exists() || file.delete()) { "Cannot prepare a new sign-in" }
             }
         } catch (e: Exception) {
@@ -368,8 +429,15 @@ class AntigravityAccountManager(
         for (dir in dirs) {
             val decPrimary = readDecryptedCredential(File(dir, FILE_PRIMARY_TOKEN)) ?: continue
             val decJetski = readDecryptedCredential(File(dir, FILE_JETSKI_TOKEN)) ?: continue
+            val decOauthCreds = readDecryptedCredential(File(dir, FILE_OAUTH_CREDS)) ?: continue
+            val decGoogleAccounts = readDecryptedCredential(File(dir, FILE_GOOGLE_ACCOUNTS)) ?: continue
             val decScope = readDecryptedCredential(File(dir, FILE_USER_SCOPE)) ?: continue
-            if (decPrimary is DecryptedCredential.Absent && decJetski is DecryptedCredential.Absent) {
+            val decExtras = readDecryptedExtraCredentials(File(dir, DIR_EXTRA_CREDS)) ?: continue
+            if (decPrimary is DecryptedCredential.Absent &&
+                decJetski is DecryptedCredential.Absent &&
+                decOauthCreds is DecryptedCredential.Absent &&
+                decExtras.isEmpty()
+            ) {
                 continue
             }
             val meta = readMeta(dir, dir.name, null) ?: continue
@@ -382,8 +450,21 @@ class AntigravityAccountManager(
             if (decJetski is DecryptedCredential.Present) {
                 atomicWriteBytes(File(outDir, FILE_JETSKI_TOKEN), decJetski.bytes)
             }
+            if (decOauthCreds is DecryptedCredential.Present) {
+                atomicWriteBytes(File(outDir, FILE_OAUTH_CREDS), decOauthCreds.bytes)
+            }
+            if (decGoogleAccounts is DecryptedCredential.Present) {
+                atomicWriteBytes(File(outDir, FILE_GOOGLE_ACCOUNTS), decGoogleAccounts.bytes)
+            }
             if (decScope is DecryptedCredential.Present) {
                 atomicWriteBytes(File(outDir, FILE_USER_SCOPE), decScope.bytes)
+            }
+            if (decExtras.isNotEmpty()) {
+                val outExtra = File(outDir, DIR_EXTRA_CREDS)
+                ensureSecureDir(outExtra)
+                for ((relPath, bytes) in decExtras) {
+                    atomicWriteBytes(File(outExtra, encodeRelPath(relPath)), bytes)
+                }
             }
             writeMeta(outDir, meta)
             exported++
@@ -401,11 +482,18 @@ class AntigravityAccountManager(
         for (dir in dirs) {
             val srcPrimary = File(dir, FILE_PRIMARY_TOKEN)
             val srcJetski = File(dir, FILE_JETSKI_TOKEN)
+            val srcOauthCreds = File(dir, FILE_OAUTH_CREDS)
+            val srcGoogleAccounts = File(dir, FILE_GOOGLE_ACCOUNTS)
             val srcScope = File(dir, FILE_USER_SCOPE)
-            if (!srcPrimary.isFile && !srcJetski.isFile) continue
+            val srcExtraDir = File(dir, DIR_EXTRA_CREDS)
+            val srcExtraFiles = srcExtraDir.listFiles()?.filter { it.isFile }.orEmpty()
+            if (!srcPrimary.isFile && !srcJetski.isFile && !srcOauthCreds.isFile && srcExtraFiles.isEmpty()) continue
 
             val fallbackEmail = readEmailFromTokenFile(srcPrimary, encrypted = false)
                 ?: readEmailFromTokenFile(srcJetski, encrypted = false)
+                ?: readEmailFromTokenFile(srcOauthCreds, encrypted = false)
+                ?: readEmailFromGoogleAccountsFile(srcGoogleAccounts, encrypted = false)
+                ?: srcExtraFiles.firstNotNullOfOrNull { readEmailFromTokenFile(it, encrypted = false) }
             val meta = readMeta(dir, dir.name, fallbackEmail) ?: continue
             val targetId = accountIdForEmail(meta.email)
             val dstDir = File(accountsRoot, targetId)
@@ -414,8 +502,21 @@ class AntigravityAccountManager(
 
             val okPrimary = copyCredentialIfPresent(srcPrimary, File(dstDir, FILE_PRIMARY_TOKEN))
             val okJetski = copyCredentialIfPresent(srcJetski, File(dstDir, FILE_JETSKI_TOKEN))
+            val okOauthCreds = copyCredentialIfPresent(srcOauthCreds, File(dstDir, FILE_OAUTH_CREDS))
+            val okGoogleAccounts = copyCredentialIfPresent(srcGoogleAccounts, File(dstDir, FILE_GOOGLE_ACCOUNTS))
             val okScope = copyCredentialIfPresent(srcScope, File(dstDir, FILE_USER_SCOPE))
-            if (!okPrimary || !okJetski || !okScope) continue
+            var okExtras = true
+            if (srcExtraFiles.isNotEmpty()) {
+                val dstExtraDir = File(dstDir, DIR_EXTRA_CREDS)
+                ensureSecureDir(dstExtraDir)
+                for (ef in srcExtraFiles) {
+                    if (!copyCredentialIfPresent(ef, File(dstExtraDir, ef.name))) {
+                        okExtras = false
+                        break
+                    }
+                }
+            }
+            if (!okPrimary || !okJetski || !okOauthCreds || !okGoogleAccounts || !okScope || !okExtras) continue
 
             writeMeta(dstDir, meta.copy(id = targetId))
             imported++
@@ -426,13 +527,16 @@ class AntigravityAccountManager(
     /**
      * Self-heals account state after an in-place (Lite) app update or backup restore:
      * 1. Captures the currently active account using the current (resilient) cipher.
-     * 2. Removes an orphaned credential-user-scope file when no OAuth token files exist.
+     * 2. Removes an orphaned credential-user-scope / google_accounts.json file when no OAuth token files exist.
      * 3. Prunes inactive snapshots whose credentials cannot be decrypted on this device/ROM.
      */
     fun reconcileAccountsAfterUpdateOrRestore(): Int = synchronized(lock) {
         var repaired = 0
         if (!hasActiveTokenFiles()) {
             if (userScopeFile.exists() && runCatching { userScopeFile.delete() }.getOrDefault(false)) {
+                repaired++
+            }
+            if (googleAccountsFile.exists() && runCatching { googleAccountsFile.delete() }.getOrDefault(false)) {
                 repaired++
             }
         } else {
@@ -447,18 +551,19 @@ class AntigravityAccountManager(
             if (meta != null && activeEmail != null && meta.email.equals(activeEmail, ignoreCase = true)) {
                 continue
             }
-            val snapPrimary = File(dir, FILE_PRIMARY_TOKEN)
-            val snapJetski = File(dir, FILE_JETSKI_TOKEN)
-            val hasAnyToken = snapPrimary.isFile || snapJetski.isFile
-            if (!hasAnyToken) {
+            if (!hasSnapshotCredentials(dir)) {
                 if (dir.deleteRecursively()) repaired++
                 continue
             }
-            val snapScope = File(dir, FILE_USER_SCOPE)
-            val decPrimary = readDecryptedCredential(snapPrimary)
-            val decJetski = readDecryptedCredential(snapJetski)
-            val decScope = readDecryptedCredential(snapScope)
-            if (decPrimary == null || decJetski == null || decScope == null) {
+            val decPrimary = readDecryptedCredential(File(dir, FILE_PRIMARY_TOKEN))
+            val decJetski = readDecryptedCredential(File(dir, FILE_JETSKI_TOKEN))
+            val decOauthCreds = readDecryptedCredential(File(dir, FILE_OAUTH_CREDS))
+            val decGoogleAccounts = readDecryptedCredential(File(dir, FILE_GOOGLE_ACCOUNTS))
+            val decScope = readDecryptedCredential(File(dir, FILE_USER_SCOPE))
+            val decExtras = readDecryptedExtraCredentials(File(dir, DIR_EXTRA_CREDS))
+            if (decPrimary == null || decJetski == null || decOauthCreds == null ||
+                decGoogleAccounts == null || decScope == null || decExtras == null
+            ) {
                 if (dir.deleteRecursively()) repaired++
             }
         }
@@ -486,8 +591,7 @@ class AntigravityAccountManager(
         val candidates = (accountsRoot.listFiles()?.filter { it.isDirectory } ?: emptyList())
             .mapNotNull { dir ->
                 val meta = readMeta(dir, dir.name, null) ?: return@mapNotNull null
-                val hasCreds = File(dir, FILE_PRIMARY_TOKEN).isFile || File(dir, FILE_JETSKI_TOKEN).isFile
-                if (!hasCreds || meta.id == current.id) null else meta
+                if (!hasSnapshotCredentials(dir) || meta.id == current.id) null else meta
             }
 
         if (candidates.isEmpty()) return null
@@ -533,8 +637,27 @@ class AntigravityAccountManager(
 
         val okPrimary = copyCredentialIfPresent(primaryTokenFile, File(dir, FILE_PRIMARY_TOKEN))
         val okJetski = copyCredentialIfPresent(jetskiTokenFile, File(dir, FILE_JETSKI_TOKEN))
+        val okOauthCreds = copyCredentialIfPresent(oauthCredsFile, File(dir, FILE_OAUTH_CREDS))
+        val okGoogleAccounts = copyCredentialIfPresent(googleAccountsFile, File(dir, FILE_GOOGLE_ACCOUNTS))
         val okScope = copyCredentialIfPresent(userScopeFile, File(dir, FILE_USER_SCOPE))
-        if (!okPrimary || !okJetski || !okScope) return null
+        if (!okPrimary || !okJetski || !okOauthCreds || !okGoogleAccounts || !okScope) return null
+
+        val extras = discoverExtraTokenFiles()
+        val extraDir = File(dir, DIR_EXTRA_CREDS)
+        if (extras.isNotEmpty()) {
+            ensureSecureDir(extraDir)
+            val homeCanon = runCatching { homeDir.canonicalPath }.getOrDefault(homeDir.absolutePath)
+            for (ef in extras) {
+                val efCanon = runCatching { ef.canonicalPath }.getOrDefault(ef.absolutePath)
+                if (!efCanon.startsWith("$homeCanon/")) continue
+                val rel = efCanon.removePrefix("$homeCanon/")
+                if (!copyCredentialIfPresent(ef, File(extraDir, encodeRelPath(rel)))) {
+                    return null
+                }
+            }
+        } else if (extraDir.exists()) {
+            runCatching { extraDir.deleteRecursively() }
+        }
 
         val now = System.currentTimeMillis()
         val existing = readMeta(dir, id, email)
@@ -551,7 +674,122 @@ class AntigravityAccountManager(
         return updated
     }
 
+    /**
+     * Dynamically discovers any additional OAuth token files written by newer agy/Gemini CLI
+     * releases under ~/.gemini/ or ~/.config/antigravity/ (depth <= 2, <= 64 KB).
+     */
+    private fun discoverExtraTokenFiles(): List<File> {
+        val knownPaths = standardCredentialFiles.map { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }.toSet()
+        val roots = listOf(File(homeDir, ".gemini"), File(homeDir, ".config/antigravity"))
+        val found = ArrayList<File>()
+        for (root in roots) {
+            if (!root.isDirectory) continue
+            scanDirForTokenFiles(root, depth = 0, maxDepth = 2, knownPaths = knownPaths, out = found)
+        }
+        return found
+    }
+
+    private fun scanDirForTokenFiles(
+        dir: File,
+        depth: Int,
+        maxDepth: Int,
+        knownPaths: Set<String>,
+        out: MutableList<File>
+    ) {
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            val name = child.name
+            if (child.isDirectory) {
+                if (depth < maxDepth && name !in IGNORED_SCAN_DIRS) {
+                    scanDirForTokenFiles(child, depth + 1, maxDepth, knownPaths, out)
+                }
+                continue
+            }
+            if (!child.isFile) continue
+            if (name in IGNORED_SCAN_FILES || name.endsWith(".tmp") || name.endsWith(".log") || name.endsWith(".bak")) {
+                continue
+            }
+            val size = child.length()
+            if (size !in 16..MAX_DISCOVERED_TOKEN_BYTES) continue
+            val canon = runCatching { child.canonicalPath }.getOrDefault(child.absolutePath)
+            if (canon in knownPaths) continue
+            val looksLikeToken = runCatching {
+                val text = child.readText(Charsets.UTF_8)
+                text.contains("\"refresh_token\"") ||
+                    text.contains("\"access_token\"") ||
+                    text.contains("\"id_token\"") ||
+                    text.contains("\"id_token_email\"")
+            }.getOrDefault(false)
+            if (looksLikeToken) {
+                out.add(child)
+            }
+        }
+    }
+
+    private fun readDecryptedExtraCredentials(extraDir: File): Map<String, ByteArray>? {
+        if (!extraDir.isDirectory) return emptyMap()
+        val files = extraDir.listFiles()?.filter { it.isFile }.orEmpty()
+        if (files.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<String, ByteArray>(files.size)
+        for (f in files) {
+            val relPath = decodeRelPath(f.name) ?: continue
+            val dec = readDecryptedCredential(f) ?: return null
+            if (dec is DecryptedCredential.Present) {
+                result[relPath] = dec.bytes
+            }
+        }
+        return result
+    }
+
+    private fun resolveSafeHomeChild(relPath: String): File? {
+        if (relPath.isBlank() || relPath.startsWith("/") || relPath.contains("..")) return null
+        val target = File(homeDir, relPath)
+        val homeCanon = runCatching { homeDir.canonicalPath }.getOrDefault(homeDir.absolutePath)
+        val targetCanon = runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)
+        return if (targetCanon.startsWith("$homeCanon/")) target else null
+    }
+
+    private fun encodeRelPath(relPath: String): String {
+        val sb = StringBuilder(relPath.length * 2)
+        for (b in relPath.toByteArray(Charsets.UTF_8)) {
+            sb.append(String.format("%02x", b.toInt() and 0xFF))
+        }
+        return "ex_$sb"
+    }
+
+    private fun decodeRelPath(encoded: String): String? {
+        if (!encoded.startsWith("ex_")) return null
+        val hex = encoded.removePrefix("ex_")
+        if (hex.isEmpty() || hex.length % 2 != 0) return null
+        val bytes = ByteArray(hex.length / 2)
+        for (i in bytes.indices) {
+            val v = hex.substring(i * 2, i * 2 + 2).toIntOrNull(16) ?: return null
+            bytes[i] = v.toByte()
+        }
+        return bytes.toString(Charsets.UTF_8)
+    }
+
     private fun readEmailFromTokenFile(file: File, encrypted: Boolean = false): String? {
+        val content = readCredentialText(file, encrypted) ?: return null
+        return extractEmailFromTokenJson(content)
+    }
+
+    private fun readEmailFromGoogleAccountsFile(file: File, encrypted: Boolean = false): String? {
+        val content = readCredentialText(file, encrypted) ?: return null
+        GOOGLE_ACCOUNTS_ACTIVE_REGEX.find(content)?.groupValues?.getOrNull(1)
+            ?.let { unescapeJson(it).trim() }
+            ?.takeIf { it.contains('@') }
+            ?.let { return it }
+        return extractEmailFromTokenJson(content)
+    }
+
+    private fun readEmailFromUserScopeFile(file: File): String? {
+        val content = readCredentialText(file, encrypted = false) ?: return null
+        extractEmailFromTokenJson(content)?.let { return it }
+        return PLAIN_EMAIL_REGEX.find(content)?.value?.trim()?.takeIf { it.contains('@') }
+    }
+
+    private fun readCredentialText(file: File, encrypted: Boolean = false): String? {
         if (!file.isFile) return null
         return runCatching {
             val rawBytes = file.readBytes()
@@ -560,10 +798,89 @@ class AntigravityAccountManager(
             } else {
                 rawBytes
             }
-            val content = plainBytes.toString(Charsets.UTF_8)
-            extractEmailFromTokenJson(content)
+            plainBytes.toString(Charsets.UTF_8)
         }.getOrNull()
     }
+
+    /**
+     * When Google silently refreshes an OAuth access token (~hourly), the refresh response often
+     * omits `id_token` and `id_token_email`, while keeping the same `refresh_token`.
+     * Match the active `refresh_token` against saved snapshots to preserve account identity.
+     */
+    private fun matchActiveRefreshTokenToSavedAccount(): String? {
+        val activeTokens = buildList {
+            for (f in listOf(primaryTokenFile, jetskiTokenFile, oauthCredsFile) + discoverExtraTokenFiles()) {
+                val txt = readCredentialText(f, encrypted = false) ?: continue
+                extractRefreshToken(txt)?.let { add(it) }
+            }
+        }
+        if (activeTokens.isEmpty()) return null
+        val dirs = accountsRoot.listFiles()?.filter { it.isDirectory } ?: return null
+        for (dir in dirs) {
+            val meta = readMeta(dir, dir.name, null) ?: continue
+            val snapFiles = listOf(
+                File(dir, FILE_PRIMARY_TOKEN),
+                File(dir, FILE_JETSKI_TOKEN),
+                File(dir, FILE_OAUTH_CREDS)
+            ) + File(dir, DIR_EXTRA_CREDS).listFiles()?.filter { it.isFile }.orEmpty()
+            for (sf in snapFiles) {
+                val txt = readCredentialText(sf, encrypted = true) ?: continue
+                val savedRefresh = extractRefreshToken(txt) ?: continue
+                if (savedRefresh in activeTokens) {
+                    return meta.email
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Last-resort recovery for a live Google OAuth token whose `id_token`/`id_token_email` was
+     * stripped by a silent refresh and whose `refresh_token` is not yet in any saved snapshot.
+     * Only runs off the main thread for real Google access tokens (`ya29.*`) and caches results.
+     */
+    private fun fetchEmailFromGoogleUserInfo(): String? {
+        val isMainThread = runCatching { Looper.getMainLooper()?.thread == Thread.currentThread() }.getOrDefault(false)
+        if (isMainThread) return null
+
+        val accessToken = (listOf(primaryTokenFile, jetskiTokenFile, oauthCredsFile) + discoverExtraTokenFiles())
+            .firstNotNullOfOrNull { f ->
+                val txt = readCredentialText(f, encrypted = false) ?: return@firstNotNullOfOrNull null
+                extractAccessToken(txt)?.takeIf { it.startsWith("ya29.") }
+            } ?: return null
+
+        val cacheKey = accountIdForEmail(accessToken)
+        userInfoEmailCache[cacheKey]?.let { return it }
+
+        return runCatching {
+            val conn = (URL("https://www.googleapis.com/oauth2/v2/userinfo").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 3000
+                readTimeout = 3000
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching null
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                extractEmailFromTokenJson(body)?.also { email ->
+                    userInfoEmailCache[cacheKey] = email
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    private fun extractRefreshToken(content: String): String? =
+        REFRESH_TOKEN_JSON_REGEX.find(content)?.groupValues?.getOrNull(1)
+            ?.let { unescapeJson(it).trim() }
+            ?.takeIf { it.length >= 12 }
+
+    private fun extractAccessToken(content: String): String? =
+        ACCESS_TOKEN_JSON_REGEX.find(content)?.groupValues?.getOrNull(1)
+            ?.let { unescapeJson(it).trim() }
+            ?.takeIf { it.length >= 16 }
 
     private fun extractEmailFromTokenJson(content: String): String? {
         EMAIL_JSON_REGEX.find(content)?.groupValues?.getOrNull(1)
@@ -627,8 +944,11 @@ class AntigravityAccountManager(
     private fun readMeta(dir: File, fallbackId: String, fallbackEmail: String?): AccountProfile? {
         val metaFile = File(dir, FILE_META)
         if (!metaFile.isFile) {
-            val email = fallbackEmail ?: readEmailFromTokenFile(File(dir, FILE_PRIMARY_TOKEN), encrypted = true)
+            val email = fallbackEmail
+                ?: readEmailFromTokenFile(File(dir, FILE_PRIMARY_TOKEN), encrypted = true)
                 ?: readEmailFromTokenFile(File(dir, FILE_JETSKI_TOKEN), encrypted = true)
+                ?: readEmailFromTokenFile(File(dir, FILE_OAUTH_CREDS), encrypted = true)
+                ?: readEmailFromGoogleAccountsFile(File(dir, FILE_GOOGLE_ACCOUNTS), encrypted = true)
                 ?: return null
             val now = System.currentTimeMillis()
             return AccountProfile(
@@ -795,15 +1115,28 @@ class AntigravityAccountManager(
         private const val FILE_META = "meta.json"
         private const val FILE_PRIMARY_TOKEN = "antigravity-oauth-token"
         private const val FILE_JETSKI_TOKEN = "jetski-standalone-oauth-token"
+        private const val FILE_OAUTH_CREDS = "oauth_creds.json"
+        private const val FILE_GOOGLE_ACCOUNTS = "google_accounts.json"
         private const val FILE_USER_SCOPE = "credential-user-scope"
+        private const val DIR_EXTRA_CREDS = "extra_creds"
+        private const val MAX_DISCOVERED_TOKEN_BYTES = 65536L
         const val DEFAULT_QUOTA_COOLDOWN_MS = 30L * 60L * 1000L
+
+        private val IGNORED_SCAN_DIRS = setOf("conversations", "brain", "skills", "tmp", "cache", "logs", "plugins", "extensions")
+        private val IGNORED_SCAN_FILES = setOf("settings.json", "config.json", "mcp_config.json", "mcp_oauth_tokens.json", "projects.json", "installation_id")
+        private val userInfoEmailCache = ConcurrentHashMap<String, String>()
+
         private val EMAIL_JSON_REGEX = Regex(""""id_token_email"\s*:\s*"([^"]+)"""")
+        private val GOOGLE_ACCOUNTS_ACTIVE_REGEX = Regex(""""active"\s*:\s*"([^"]+)"""")
         private val FALLBACK_EMAIL_JSON_REGEXES = listOf(
             Regex(""""account_email"\s*:\s*"([^"]+)""""),
             Regex(""""user_email"\s*:\s*"([^"]+)""""),
             Regex(""""email"\s*:\s*"([^"]+)"""")
         )
         private val ID_TOKEN_JSON_REGEX = Regex(""""id_token"\s*:\s*"([^"]+)"""")
+        private val REFRESH_TOKEN_JSON_REGEX = Regex(""""refresh_token"\s*:\s*"([^"]+)"""")
+        private val ACCESS_TOKEN_JSON_REGEX = Regex(""""access_token"\s*:\s*"([^"]+)"""")
+        private val PLAIN_EMAIL_REGEX = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
 
         fun accountIdForEmail(email: String): String {
             val digest = MessageDigest.getInstance("SHA-256")

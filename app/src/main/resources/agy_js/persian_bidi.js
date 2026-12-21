@@ -1,15 +1,25 @@
 (function() {
     var enableBidi = /*__ENABLE_BIDI__*/false;
     var enablePersianUi = /*__ENABLE_PERSIAN_UI__*/false;
+    var enableRtlUi = /*__ENABLE_RTL_UI__*/false;
+    var targetLang = /*__TARGET_LANG__*/"";
+    var dictAssetUrl = /*__FA_DICT_URL__*/"";
     var inlineDict = /*__INLINE_DICT__*/null;
     if (window.__agyBidiInstalled && typeof window.__agyApplyBidiConfig === 'function') {
-        if (inlineDict && typeof inlineDict === 'object' && window.__agyBidiState) {
-            window.__agyBidiState.faDict = inlineDict;
+        if (window.__agyBidiState) {
+            window.__agyBidiState.dictUrl = dictAssetUrl;
+            window.__agyBidiState.faDict = (inlineDict && typeof inlineDict === 'object') ? inlineDict : null;
+            window.__agyBidiState.faDictLoading = false;
         }
-        window.__agyApplyBidiConfig(enableBidi, enablePersianUi);
+        window.__agyApplyBidiConfig(enableBidi, enablePersianUi, enableRtlUi, targetLang, dictAssetUrl);
         return;
     }
-    window.__agyBidiCfg = { enableBidi: enableBidi, enablePersianUi: enablePersianUi };
+    window.__agyBidiCfg = {
+        enableBidi: enableBidi,
+        enablePersianUi: enablePersianUi,
+        enableRtlUi: enableRtlUi,
+        targetLang: targetLang || (enablePersianUi ? 'fa' : 'en')
+    };
 
     var st = window.__agyBidiState || (window.__agyBidiState = {
         origText: new WeakMap(),
@@ -18,6 +28,7 @@
         origChromeDir: new WeakMap(),
         faDict: null,
         faDictLoading: false,
+        dictUrl: dictAssetUrl,
         observerInstalled: false,
         observer: null,
         applying: false,
@@ -40,9 +51,9 @@
     var LTR_VALUE_RE = /^(?:(?:Ctrl|Cmd|Alt|Shift|Meta|CmdOrCtrl|Opt|⌘|⌥|⌃|⇧)(?:\s*\+\s*[^\s]+)+|#[0-9a-fA-F]{3,8}|-?\d+(?:\.\d+)?(?:px|rem|em|vh|vw|%|ms|s))$/i;
 
     function ensureFaDictLoaded() {
-        if (st.faDict || st.faDictLoading) return;
+        if (st.faDict || st.faDictLoading || !st.dictUrl) return;
         st.faDictLoading = true;
-        fetch(/*__FA_DICT_URL__*/"", { cache: 'force-cache' })
+        fetch(st.dictUrl, { cache: 'force-cache' })
             .then(function(r) { return r.ok ? r.json() : null; })
             .then(function(dict) {
                 st.faDictLoading = false;
@@ -157,13 +168,47 @@
     var RE_ALLOW_Q = /^Allow\s+(.+?)\?$/i;
     var RE_SAVE_RULE_Q = /^Save rule to always allow\s+(.+?)\?$/i;
 
+    var DYNAMIC_L10N = {
+        'ar': { seeAll: 'عرض الكل', showAll: 'إظهار الكل', showMore: 'إظهار المزيد', convs: 'محادثات', pinned: 'مثبّتة', filesChanged: 'ملفات معدّلة', files: 'ملفات', changes: 'تغييرات', secAgo: 'ثانية مضت', minAgo: 'دقيقة مضت', hrAgo: 'ساعة مضت', dayAgo: 'يوم مضى', wkAgo: 'أسبوع مضى', left: 'متبقي', used: 'مستخدم', resetsIn: 'إعادة التعيين خلال ' },
+        'he': { seeAll: 'הצג הכל', showAll: 'הצג הכל', showMore: 'הצג עוד', convs: 'שיחות', pinned: 'נעוצות', filesChanged: 'קבצים שונו', files: 'קבצים', changes: 'שינויים', secAgo: 'שניות', minAgo: 'דקות', hrAgo: 'שעות', dayAgo: 'ימים', wkAgo: 'שבועות', left: 'נותר', used: 'בשימוש', resetsIn: 'מתאפס בעוד ' },
+        'ru': { seeAll: 'Показать все', showAll: 'Показать все', showMore: 'Показать ещё', convs: 'чатов', pinned: 'закреплено', filesChanged: 'файлов изменено', files: 'файлов', changes: 'изменений', secAgo: 'сек. назад', minAgo: 'мин. назад', hrAgo: 'ч. назад', dayAgo: 'дн. назад', wkAgo: 'нед. назад', left: 'осталось', used: 'использовано', resetsIn: 'Сброс через ' },
+        'zh-CN': { seeAll: '查看全部', showAll: '显示全部', showMore: '显示更多', convs: '个对话', pinned: '已置顶', filesChanged: '个文件已更改', files: '个文件', changes: '处更改', secAgo: '秒前', minAgo: '分钟前', hrAgo: '小时前', dayAgo: '天前', wkAgo: '周前', left: '剩余', used: '已用', resetsIn: '重置倒计时 ' },
+        'es': { seeAll: 'Ver todo', showAll: 'Mostrar todo', showMore: 'Mostrar más', convs: 'conversaciones', pinned: 'fijadas', filesChanged: 'archivos modificados', files: 'archivos', changes: 'cambios', secAgo: 's atrás', minAgo: 'min atrás', hrAgo: 'h atrás', dayAgo: 'd atrás', wkAgo: 'sem atrás', left: 'restante', used: 'usado', resetsIn: 'Se restablece en ' },
+        'tr': { seeAll: 'Tümünü gör', showAll: 'Tümünü göster', showMore: 'Daha fazla göster', convs: 'sohbet', pinned: 'sabitlendi', filesChanged: 'dosya değişti', files: 'dosya', changes: 'değişiklik', secAgo: 'sn önce', minAgo: 'dk önce', hrAgo: 'sa önce', dayAgo: 'gün önce', wkAgo: 'hf önce', left: 'kaldı', used: 'kullanıldı', resetsIn: 'Sıfırlanma: ' },
+        'hi': { seeAll: 'सभी देखें', showAll: 'सभी दिखाएं', showMore: 'और दिखाएं', convs: 'चैट', pinned: 'पिन किए गए', filesChanged: 'फ़ाइलें बदलीं', files: 'फ़ाइलें', changes: 'बदलाव', secAgo: 'सेकंड पहले', minAgo: 'मिनट पहले', hrAgo: 'घंटे पहले', dayAgo: 'दिन पहले', wkAgo: 'सप्ताह पहले', left: 'शेष', used: 'उपयोग किया गया', resetsIn: 'रीसेट: ' }
+    };
+
     function lookupPersian(norm) {
         if (!norm) return null;
         var dict = st.faDict;
         if (dict && Object.prototype.hasOwnProperty.call(dict, norm)) {
             return dict[norm];
         }
+        var lang = (window.__agyBidiCfg && window.__agyBidiCfg.targetLang) || 'fa';
         var m;
+        if (lang !== 'fa') {
+            var l10n = DYNAMIC_L10N[lang];
+            if (!l10n) return null;
+            if ((m = norm.match(RE_SEE_ALL))) return l10n.seeAll + ' (' + m[1] + ')';
+            if ((m = norm.match(RE_SHOW_ALL))) return l10n.showAll + ' (' + m[1] + ')';
+            if ((m = norm.match(RE_SHOW_MORE))) return l10n.showMore + ' (' + m[1] + ')';
+            if ((m = norm.match(RE_CONVERSATIONS))) return m[1] + ' ' + l10n.convs;
+            if ((m = norm.match(RE_PINNED))) return m[1] + ' ' + l10n.pinned;
+            if ((m = norm.match(RE_FILES_CHANGED))) return m[1] + ' ' + l10n.filesChanged;
+            if ((m = norm.match(RE_FILES))) return m[1] + ' ' + l10n.files;
+            if ((m = norm.match(RE_CHANGES))) return m[1] + ' ' + l10n.changes;
+            if ((m = norm.match(RE_SEC_AGO))) return m[1] + ' ' + l10n.secAgo;
+            if ((m = norm.match(RE_MIN_AGO))) return m[1] + ' ' + l10n.minAgo;
+            if ((m = norm.match(RE_HR_AGO))) return m[1] + ' ' + l10n.hrAgo;
+            if ((m = norm.match(RE_DAY_AGO))) return m[1] + ' ' + l10n.dayAgo;
+            if ((m = norm.match(RE_WK_AGO))) return m[1] + ' ' + l10n.wkAgo;
+            if ((m = norm.match(RE_PCT_LEFT))) return m[1] + '% ' + l10n.left;
+            if ((m = norm.match(RE_PCT_REM))) return m[1] + '% ' + l10n.left;
+            if ((m = norm.match(RE_PCT_USED))) return m[1] + '% ' + l10n.used;
+            if ((m = norm.match(RE_RESETS_IN))) return l10n.resetsIn + m[1];
+            if ((m = norm.match(RE_REFRESHES_IN))) return l10n.resetsIn + m[1];
+            return null;
+        }
         if ((m = norm.match(RE_SEE_ALL))) {
             return 'مشاهده همه (' + m[1] + ')';
         }
@@ -353,7 +398,7 @@
                 '}'
             );
         }
-        if (cfg.enablePersianUi) {
+        if (cfg.enableRtlUi) {
             css.push(
                 '[data-agy-fa-rtl="1"] {' +
                 ' direction: rtl;' +
@@ -623,7 +668,8 @@
         if (parent.closest && parent.closest('[contenteditable="true"]')) return;
         var raw = node.nodeValue;
         if (!raw) return;
-        var splitFa = lookupInlineSplitFa(raw, parent);
+        var curLang = (window.__agyBidiCfg && window.__agyBidiCfg.targetLang) || 'fa';
+        var splitFa = (curLang === 'fa') ? lookupInlineSplitFa(raw, parent) : null;
         if (splitFa) {
             st.hasTranslated = true;
             var sRec = st.origText.get(node);
@@ -658,9 +704,11 @@
         if (node.nodeValue !== nextVal) {
             node.nodeValue = nextVal;
         }
-        var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
-        if (!rtlHost.closest('[data-agy-kbd="1"]')) {
-            markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
+        if (window.__agyBidiCfg && window.__agyBidiCfg.enableRtlUi) {
+            var rtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+            if (!rtlHost.closest('[data-agy-kbd="1"]')) {
+                markChromeDir(rtlHost, 'rtl', 'data-agy-fa-rtl');
+            }
         }
     }
 
@@ -694,7 +742,7 @@
                 if (val !== fa) {
                     el.setAttribute(attr, fa);
                 }
-                if (attr === 'placeholder' && el.tagName !== 'TEXTAREA' && !(el.closest && el.closest('[contenteditable="true"]'))) {
+                if (window.__agyBidiCfg && window.__agyBidiCfg.enableRtlUi && attr === 'placeholder' && el.tagName !== 'TEXTAREA' && !(el.closest && el.closest('[contenteditable="true"]'))) {
                     markChromeDir(el, 'rtl', 'data-agy-fa-rtl');
                 }
             }
@@ -734,10 +782,16 @@
                 applyBidi(cfg, document.body);
                 if (cfg.enablePersianUi) {
                     st.hasTranslated = true;
-                    applyPanelRtl(document.body);
+                    if (cfg.enableRtlUi) {
+                        applyPanelRtl(document.body);
+                    } else {
+                        restoreChromeDirs(document.body);
+                    }
                     translateTextNodes(document.body, true);
                     translateAttributes(document.body, true);
-                    lockLtrValues(document.body);
+                    if (cfg.enableRtlUi) {
+                        lockLtrValues(document.body);
+                    }
                 } else if (st.hasTranslated) {
                     translateTextNodes(document.body, false);
                     translateAttributes(document.body, false);
@@ -831,10 +885,10 @@
                         applyBidi(cfg, rootNode);
                     }
                     if (cfg.enablePersianUi) {
-                        applyPanelRtl(rootNode);
+                        if (cfg.enableRtlUi) applyPanelRtl(rootNode);
                         translateTextNodes(rootNode, true);
                         translateAttributes(rootNode, true);
-                        lockLtrValues(rootNode);
+                        if (cfg.enableRtlUi) lockLtrValues(rootNode);
                     }
                 }
             }
@@ -929,11 +983,31 @@
         applyAll();
         ensureObserver();
     };
-    window.__agyApplyBidiConfig = function(nextBidi, nextPersianUi) {
-        var cfg = window.__agyBidiCfg || (window.__agyBidiCfg = { enableBidi: false, enablePersianUi: false });
-        var changed = (cfg.enableBidi !== !!nextBidi) || (cfg.enablePersianUi !== !!nextPersianUi);
+    window.__agyApplyBidiConfig = function(nextBidi, nextPersianUi, nextRtlUi, nextLang, nextDictUrl) {
+        var cfg = window.__agyBidiCfg || (window.__agyBidiCfg = { enableBidi: false, enablePersianUi: false, enableRtlUi: false, targetLang: 'en' });
+        var resolvedLang = nextLang || (nextPersianUi ? 'fa' : 'en');
+        var resolvedRtl = (typeof nextRtlUi === 'boolean') ? nextRtlUi : (resolvedLang === 'fa' || resolvedLang === 'ar' || resolvedLang === 'he');
+        var langChanged = (cfg.targetLang !== resolvedLang) || (cfg.enablePersianUi !== !!nextPersianUi) || (cfg.enableRtlUi !== resolvedRtl);
+        var changed = langChanged || (cfg.enableBidi !== !!nextBidi);
+        if (typeof nextDictUrl === 'string') {
+            st.dictUrl = nextDictUrl;
+        }
+        if (langChanged && st.hasTranslated && document.body) {
+            // Restore original English strings before applying a different target language
+            st.applying = true;
+            try {
+                translateTextNodes(document.body, false);
+                translateAttributes(document.body, false);
+                restoreChromeDirs(document.body);
+                st.hasTranslated = false;
+            } catch (e) {} finally {
+                st.applying = false;
+            }
+        }
         cfg.enableBidi = !!nextBidi;
         cfg.enablePersianUi = !!nextPersianUi;
+        cfg.enableRtlUi = resolvedRtl;
+        cfg.targetLang = resolvedLang;
         if (changed) {
             applyAll();
         }

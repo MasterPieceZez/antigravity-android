@@ -44,7 +44,6 @@ class ControlCenterSheetController(
         fun onApplyKeepScreenOn(enabled: Boolean)
         fun onApplyCpuWakeLock(enabled: Boolean)
         fun onApplyBidiRtl(enabled: Boolean)
-        fun onApplyPersianUi(enabled: Boolean)
         fun onApplyFloatingPillMode(enabled: Boolean)
         fun onApplyPullToRefresh(enabled: Boolean)
         fun onApplyWebViewTextZoom(zoomPercent: Int)
@@ -231,7 +230,6 @@ class ControlCenterSheetController(
 
         // Display & Language
         val switchBidiRtl = view.findViewById<Switch>(R.id.switch_bidi_rtl)
-        val switchPersianUi = view.findViewById<Switch>(R.id.switch_persian_ui)
         val switchFloatingPill = view.findViewById<Switch>(R.id.switch_floating_pill)
         val switchPullToRefresh = view.findViewById<Switch>(R.id.switch_pull_to_refresh)
         val txtZoomValue = view.findViewById<TextView>(R.id.txt_webview_zoom_value)
@@ -257,7 +255,6 @@ class ControlCenterSheetController(
         }
 
         switchBidiRtl.isChecked = AntigravityJsBridge.isBidiRtlEnabled(activity)
-        switchPersianUi.isChecked = AntigravityJsBridge.isPersianUiEnabled(activity)
         switchFloatingPill.isChecked = prefs.getBoolean("use_floating_pill", false)
         switchPullToRefresh.isChecked = prefs.getBoolean("pull_to_refresh_enabled", false)
         txtZoomValue.text = "${savedZoom}%"
@@ -268,11 +265,6 @@ class ControlCenterSheetController(
             prefs.edit().putBoolean("bidi_rtl_user_override", !checked).apply()
             AntigravityJsBridge.setBidiRtlEnabled(activity, checked)
             callbacks.onApplyBidiRtl(checked)
-        }
-        switchPersianUi.setOnCheckedChangeListener { _, checked ->
-            AntigravityJsBridge.setPersianUiEnabled(activity, checked)
-            dialog.dismiss()
-            callbacks.onApplyPersianUi(checked)
         }
 
         val rowAppLang = view.findViewById<View>(R.id.row_app_language)

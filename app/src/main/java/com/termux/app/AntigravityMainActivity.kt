@@ -357,6 +357,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AntigravityLocaleHelper.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         AntigravityLocaleHelper.applySavedLocale(this)
         super.onCreate(savedInstanceState)
@@ -445,8 +449,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val currentVer = BuildConfig.VERSION_NAME
         val currentTag = "v$currentVer"
-        val usePersian = AntigravityJsBridge.isPersianUiEnabled(this) ||
-            java.util.Locale.getDefault().language.equals("fa", ignoreCase = true)
+        val usePersian = AntigravityLocaleHelper.resolveEffectiveLanguage(this) == AntigravityLocaleHelper.LOCALE_FA
 
         lifecycleScope.launch {
             val now = System.currentTimeMillis()
@@ -659,13 +662,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return false
         val allowedOrigins = AntigravityEngine.getAllowedHubOrigins(this)
         val enableBidi = AntigravityJsBridge.isBidiRtlEnabled(this)
-        val enablePersianUi = AntigravityJsBridge.isPersianUiEnabled(this)
-        val key = "$enableBidi:$enablePersianUi:${allowedOrigins.sorted().joinToString(",")}"
+        val hubLang = AntigravityLocaleHelper.resolveEffectiveLanguage(this)
+        val key = "$enableBidi:$hubLang:${allowedOrigins.sorted().joinToString(",")}"
         if (!force && persianBidiScriptHandler != null && lastDocStartBidiKey == key) {
             return false
         }
         runCatching { persianBidiScriptHandler?.remove() }
-        val script = AntigravityJsBridge.buildPersianBidiJs(this, enableBidi, enablePersianUi)
+        val script = AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang)
         persianBidiScriptHandler = runCatching {
             WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOrigins)
         }.getOrNull()
@@ -679,14 +682,14 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val docStartActive = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
             persianBidiScriptHandler != null
         if (docStartActive && !docStartUpdated) {
-            // Document-start already injected identical script + fa.json; trigger fast refresh only.
+            // Document-start already injected identical script + language dict; trigger fast refresh only.
             webView.evaluateJavascript("window.__agyBidiRefresh && window.__agyBidiRefresh();", null)
             return
         }
         val enableBidi = AntigravityJsBridge.isBidiRtlEnabled(this)
-        val enablePersianUi = AntigravityJsBridge.isPersianUiEnabled(this)
+        val hubLang = AntigravityLocaleHelper.resolveEffectiveLanguage(this)
         webView.evaluateJavascript(
-            AntigravityJsBridge.buildPersianBidiJs(this, enableBidi, enablePersianUi),
+            AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang),
             null
         )
     }
@@ -1737,13 +1740,6 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onApplyBidiRtl(enabled: Boolean) {
                     injectPersianBidiBridge()
                 }
-                override fun onApplyPersianUi(enabled: Boolean) {
-                    injectPersianBidiBridge()
-                    AntigravityLocaleHelper.setSelectedLanguage(
-                        this@AntigravityMainActivity,
-                        if (enabled) AntigravityLocaleHelper.LOCALE_FA else AntigravityLocaleHelper.LOCALE_SYSTEM
-                    )
-                }
                 override fun onApplyFloatingPillMode(enabled: Boolean) {
                     if (AntigravityFileHelper.isTrustedHubUri(currentTrustedHubUrl ?: webView.url)) {
                         webView.evaluateJavascript(
@@ -1853,20 +1849,21 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onBrowseFiles() = openSystemFilesApp()
                 override fun isWakeLockHeld(): Boolean = termuxService?.isWakeLockHeld() == true
                 override fun onAppLanguageChanged(localeTag: String) {
-                    if (localeTag == AntigravityLocaleHelper.LOCALE_FA) {
-                        AntigravityJsBridge.setPersianUiEnabled(this@AntigravityMainActivity, true)
-                    } else if (localeTag != AntigravityLocaleHelper.LOCALE_SYSTEM) {
-                        AntigravityJsBridge.setPersianUiEnabled(this@AntigravityMainActivity, false)
-                    }
-                    val isRtlLang = localeTag == AntigravityLocaleHelper.LOCALE_FA ||
-                        localeTag == AntigravityLocaleHelper.LOCALE_AR ||
-                        localeTag == AntigravityLocaleHelper.LOCALE_HE
+                    val effectiveLang = AntigravityLocaleHelper.resolveEffectiveLanguage(this@AntigravityMainActivity)
+                    val isRtlLang = AntigravityLocaleHelper.isRtlLanguage(effectiveLang)
                     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     if (isRtlLang && !prefs.getBoolean("bidi_rtl_user_override", false)) {
                         AntigravityJsBridge.setBidiRtlEnabled(this@AntigravityMainActivity, true)
                     }
                     if (webView.visibility == View.VISIBLE) {
                         injectPersianBidiBridge()
+                    }
+                    // Ensure all Android views/dialogs reload resources immediately even on ROMs
+                    // where AppCompatDelegate.setApplicationLocales() does not auto-recreate.
+                    window.decorView.post {
+                        if (!isFinishing && !isDestroyed) {
+                            recreate()
+                        }
                     }
                 }
                 override fun onReinstallCliConfirmed() {

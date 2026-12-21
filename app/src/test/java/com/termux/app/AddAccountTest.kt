@@ -284,4 +284,65 @@ class AddAccountTest {
         assertNotNull(captured)
         assertEquals("jwt.user@example.test", captured!!.email)
     }
+
+    @Test
+    fun oauthCredsAndGoogleAccountsJsonAreDetectedSavedAndCleared() {
+        val oauthCreds = File(home, ".gemini/oauth_creds.json")
+        val googleAccounts = File(home, ".gemini/google_accounts.json")
+        oauthCreds.parentFile!!.mkdirs()
+        oauthCreds.writeText("""{"access_token":"tok1234567890123456","refresh_token":"1//0refreshTokenAlpha"}""")
+        googleAccounts.writeText("""{"active":"oauth.user@example.test","old":[]}""")
+
+        val accounts = manager()
+        assertEquals("oauth.user@example.test", accounts.getActiveEmail())
+        val listed = accounts.listAccounts(refreshActive = true)
+        assertEquals(1, listed.size)
+        assertEquals("oauth.user@example.test", listed.single().email)
+        assertTrue(listed.single().isActive)
+
+        val prepared = accounts.prepareForNewAccountLogin()
+        assertEquals("oauth.user@example.test", prepared?.email)
+        assertFalse(oauthCreds.exists())
+        assertFalse(googleAccounts.exists())
+        assertNull(accounts.getActiveEmail())
+
+        val restored = accounts.restoreSavedAccount(prepared!!.id)
+        assertNotNull(restored)
+        assertTrue(oauthCreds.isFile)
+        assertTrue(googleAccounts.isFile)
+        assertEquals("oauth.user@example.test", accounts.getActiveEmail())
+    }
+
+    @Test
+    fun silentRefreshWithoutIdTokenMatchesSavedRefreshToken() {
+        active.parentFile!!.mkdirs()
+        active.writeText("""{"id_token_email":"refreshed@example.test","refresh_token":"1//0sharedRefreshTokenXYZ"}""")
+        val accounts = manager()
+        assertNotNull(accounts.captureActiveAccount())
+
+        // Simulate hourly token refresh where id_token and id_token_email are omitted
+        active.writeText("""{"access_token":"new_tok_1234567890","refresh_token":"1//0sharedRefreshTokenXYZ"}""")
+        assertEquals("refreshed@example.test", accounts.getActiveEmail())
+        val prepared = accounts.prepareForNewAccountLogin()
+        assertEquals("refreshed@example.test", prepared?.email)
+        assertFalse(active.exists())
+    }
+
+    @Test
+    fun extraDiscoveredTokenFileIsCapturedClearedAndRestored() {
+        val extra = File(home, ".gemini/antigravity/session_oauth.json")
+        extra.parentFile!!.mkdirs()
+        extra.writeText("""{"email":"extra.path@example.test","refresh_token":"1//0extraRefreshToken999"}""")
+
+        val accounts = manager()
+        assertEquals("extra.path@example.test", accounts.getActiveEmail())
+        val prepared = accounts.prepareForNewAccountLogin()
+        assertEquals("extra.path@example.test", prepared?.email)
+        assertFalse(extra.exists())
+
+        val restored = accounts.restoreSavedAccount(prepared!!.id)
+        assertNotNull(restored)
+        assertTrue(extra.isFile)
+        assertEquals("extra.path@example.test", accounts.getActiveEmail())
+    }
 }
