@@ -281,6 +281,7 @@
     <string name="agy_label_webview_zoom">WebView Text Scale</string>
     <string name="agy_switch_idle_sleep">Idle Sleep (stop local Hub after 15m in background)</string>
     <string name="agy_btn_backup_workspace">Config &amp; Projects (Lite)</string>
+    <string name="agy_switch_backup_include_accounts">Include signed-in accounts (private backup — contains login tokens)</string>
     <string name="agy_switch_auto_backup_reinstall">Auto-backup config before CLI reinstall &amp; weekly reminder</string>
     <string name="agy_last_backup_never">Last backup: never</string>
     <string name="agy_last_backup_today">Last backup: today</string>

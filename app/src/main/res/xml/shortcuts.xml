@@ -44,4 +44,15 @@
             android:targetPackage="com.agy.os"
             android:targetClass="com.termux.app.AntigravityMainActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_toggle_proxy"
+        android:enabled="true"
+        android:icon="@drawable/ic_antigravity_notif"
+        android:shortcutShortLabel="@string/agy_shortcut_proxy_short"
+        android:shortcutLongLabel="@string/agy_shortcut_proxy_long">
+        <intent
+            android:action="com.agy.os.ACTION_SHORTCUT_TOGGLE_PROXY"
+            android:targetPackage="com.agy.os"
+            android:targetClass="com.termux.app.AntigravityMainActivity" />
+    </shortcut>
 </shortcuts>

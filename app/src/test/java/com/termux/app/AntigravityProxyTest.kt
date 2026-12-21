@@ -179,4 +179,66 @@ class AntigravityProxyTest {
         assertTrue(redacted.contains("[REDACTED_PROXY_URI]"))
         assertTrue(redacted.contains("session-42"))
     }
+
+    @Test
+    fun parseVless_handlesUnescapedFragmentSpacesAndIpv6Brackets() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@[2001:db8::1]:443" +
+            "?type=xhttp&security=reality&sni=example.com&pbk=PUBKEY&pqv=MLDSAKEY" +
+            "&extra=%7B%22scMaxEachPostBytes%22%3A1000000%7D#IR | Fast Node [1]"
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(uri).getOrThrow()
+        assertEquals("2001:db8::1", parsed.server)
+        assertEquals("IR | Fast Node [1]", parsed.name)
+        val stream = parsed.outboundJson.getJSONObject("streamSettings")
+        assertEquals("MLDSAKEY", stream.getJSONObject("realitySettings").getString("mldsa65Verify"))
+        assertEquals(1000000, stream.getJSONObject("xhttpSettings").getJSONObject("extra").getInt("scMaxEachPostBytes"))
+    }
+
+    @Test
+    fun customJsonRouting_prependsLoopbackBypassAndEnablesHttpSniffing() {
+        val rawJson = """
+            {
+              "outbounds": [{
+                "tag": "proxy",
+                "protocol": "vless",
+                "settings": {"vnext": [{"address": "1.2.3.4", "port": 443, "users": [{"id": "abc"}]}]}
+              }],
+              "routing": {
+                "rules": [{"type": "field", "port": "1-65535", "outboundTag": "proxy"}]
+              }
+            }
+        """.trimIndent()
+        val built = JSONObject(V2RayConfigBuilder.buildFullXrayConfigJson(rawJson).getOrThrow())
+        val inbounds = built.getJSONArray("inbounds")
+        assertEquals(20808, inbounds.getJSONObject(0).getInt("port"))
+        assertEquals(20809, inbounds.getJSONObject(1).getInt("port"))
+        assertTrue(inbounds.getJSONObject(1).getJSONObject("sniffing").getBoolean("enabled"))
+        val firstRule = built.getJSONObject("routing").getJSONArray("rules").getJSONObject(0)
+        assertEquals("direct", firstRule.getString("outboundTag"))
+        assertEquals("127.0.0.0/8", firstRule.getJSONArray("ip").getString(0))
+    }
+
+    @Test
+    fun generatedXrayConfig_includesDefaultDoHDnsBlock() {
+        val uri = "vless://11111111-2222-3333-4444-555555555555@edge.example.com:443?security=tls#DNS-Test"
+        val built = JSONObject(V2RayConfigBuilder.buildFullXrayConfigJson(uri).getOrThrow())
+        val dns = built.getJSONObject("dns")
+        val servers = dns.getJSONArray("servers")
+        assertEquals("https://1.1.1.1/dns-query", servers.getString(0))
+        assertEquals("localhost", servers.getString(2))
+    }
+
+    @Test
+    fun extractShareableProxyInputs_findsMultipleLinksInSharedMessage() {
+        val shared = """
+            Check these servers:
+            vless://11111111-1111-1111-1111-111111111111@example.com:443?type=ws#Node1
+            and trojan://secret@example.org:443#Node2
+            duplicate: vless://11111111-1111-1111-1111-111111111111@example.com:443?type=ws#Node1
+        """.trimIndent()
+        val found = AntigravityProxyManager.extractShareableProxyInputs(shared)
+        assertEquals(2, found.size)
+        assertTrue(found[0].startsWith("vless://"))
+        assertTrue(found[1].startsWith("trojan://"))
+        assertTrue(AntigravityProxyManager.extractShareableProxyInputs("https://example.com/article").isEmpty())
+    }
 }

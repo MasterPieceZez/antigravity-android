@@ -115,6 +115,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         const val ACTION_SHORTCUT_REMOTE_HUB = "com.agy.os.ACTION_SHORTCUT_REMOTE_HUB"
         const val ACTION_SHORTCUT_CONTROLS = "com.agy.os.ACTION_SHORTCUT_CONTROLS"
         const val ACTION_SHORTCUT_RESTART_HUB = "com.agy.os.ACTION_SHORTCUT_RESTART_HUB"
+        const val ACTION_SHORTCUT_TOGGLE_PROXY = "com.agy.os.ACTION_SHORTCUT_TOGGLE_PROXY"
         private const val STATE_TERMINAL_VISIBLE = "state_terminal_visible"
         private const val MAX_LOCAL_DOWNLOAD_BYTES = 250L * 1024L * 1024L
         private const val MAX_PASTED_IMAGE_BYTES = 15L * 1024L * 1024L
@@ -163,7 +164,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     private var termuxService: TermuxService? = null
     private var isServiceBound = false
     private var pendingTerminalRestore = false
-    private val accountManager by lazy { AntigravityAccountManager(cipher = AndroidKeystoreCredentialCipher()) }
+    private val accountManager by lazy { AntigravityAccountManager(cipher = AntigravityAccountManager.createDefaultCipher(applicationContext)) }
     @Volatile
     private var isHubRestartInFlight = false
     private var lastRegionPromptAt = 0L
@@ -557,6 +558,28 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         if (uris.isEmpty()) {
             if (type.startsWith("text/") || !sharedText.isNullOrEmpty()) {
                 if (!sharedText.isNullOrEmpty()) {
+                    val proxyInputs = AntigravityProxyManager.extractShareableProxyInputs(sharedText)
+                    if (proxyInputs.isNotEmpty()) {
+                        lifecycleScope.launch {
+                            val imported = withContext(Dispatchers.IO) {
+                                proxyInputs.mapNotNull { raw ->
+                                    AntigravityProxyManager.addProfileFromRaw(this@AntigravityMainActivity, raw).getOrNull()
+                                }
+                            }
+                            if (imported.isNotEmpty()) {
+                                val msg = if (imported.size == 1) {
+                                    getString(R.string.agy_proxy_toast_added, imported.first().name)
+                                } else {
+                                    getString(R.string.agy_proxy_toast_sub_added, imported.size)
+                                }
+                                Toast.makeText(this@AntigravityMainActivity, msg, Toast.LENGTH_LONG).show()
+                                return@launch
+                            }
+                            copyToClipboard("Antigravity Share", sharedText)
+                            Toast.makeText(this@AntigravityMainActivity, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_LONG).show()
+                        }
+                        return
+                    }
                     copyToClipboard("Antigravity Share", sharedText)
                     Toast.makeText(this, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_LONG).show()
                 }
@@ -1597,7 +1620,14 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         false
                     }
                 } else {
-                    val alive = withContext(Dispatchers.IO) { AntigravityEngine.isHubHttpReady() }
+                    if (AntigravityProxyManager.isEnabled(this@AntigravityMainActivity) &&
+                    !AntigravityProxyManager.isRunning() &&
+                    AntigravityProxyManager.isCoreInstalled() &&
+                    AntigravityProxyManager.getActiveProfile(this@AntigravityMainActivity) != null
+                ) {
+                    AntigravityProxyManager.startWithFailover(this@AntigravityMainActivity)
+                }
+                val alive = withContext(Dispatchers.IO) { AntigravityEngine.isHubHttpReady() }
                     if (alive) {
                         withContext(Dispatchers.Main) {
                             if (!isFinishing && !isDestroyed) {
@@ -1631,7 +1661,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             floatingPill = floatingPill,
             pillControlsBtn = pillControlsBtn,
             pillCollapseBtn = pillCollapseBtn,
-            onOpenControls = { showControlCenter() }
+            onOpenControls = { showControlCenter() },
+            onLongPressControls = { showQuickActionsMenu() }
         ).also {
             it.setup()
             HubThemeSnapshot.load(this)?.let { snap -> it.applyTheme(snap) }
@@ -1824,8 +1855,15 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onAppLanguageChanged(localeTag: String) {
                     if (localeTag == AntigravityLocaleHelper.LOCALE_FA) {
                         AntigravityJsBridge.setPersianUiEnabled(this@AntigravityMainActivity, true)
-                    } else if (localeTag == AntigravityLocaleHelper.LOCALE_EN) {
+                    } else if (localeTag != AntigravityLocaleHelper.LOCALE_SYSTEM) {
                         AntigravityJsBridge.setPersianUiEnabled(this@AntigravityMainActivity, false)
+                    }
+                    val isRtlLang = localeTag == AntigravityLocaleHelper.LOCALE_FA ||
+                        localeTag == AntigravityLocaleHelper.LOCALE_AR ||
+                        localeTag == AntigravityLocaleHelper.LOCALE_HE
+                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    if (isRtlLang && !prefs.getBoolean("bidi_rtl_user_override", false)) {
+                        AntigravityJsBridge.setBidiRtlEnabled(this@AntigravityMainActivity, true)
                     }
                     if (webView.visibility == View.VISIBLE) {
                         injectPersianBidiBridge()
@@ -2294,7 +2332,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
                 val alive = withContext(Dispatchers.IO) { AntigravityEngine.isHubHttpReady() }
                 if (alive) {
-                    val captured = withContext(Dispatchers.IO) { accountManager.captureActiveAccount() }
+                    val captured = withContext(Dispatchers.IO) {
+                        runCatching { accountManager.reconcileAccountsAfterUpdateOrRestore() }
+                        accountManager.captureActiveAccount()
+                    }
                     val diskEmail = captured?.email ?: withContext(Dispatchers.IO) { accountManager.getActiveEmail() }
                     val accountChanged = !diskEmail.isNullOrBlank() && lastLoadedAccountEmail != null &&
                         !diskEmail.equals(lastLoadedAccountEmail, ignoreCase = true)
@@ -2441,7 +2482,116 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     }
                 }
             }
+            ACTION_SHORTCUT_TOGGLE_PROXY -> toggleProxyQuickAction()
         }
+    }
+
+    private fun toggleProxyQuickAction() {
+        if (AntigravityProxyManager.isRunning()) {
+            AntigravityProxyManager.setEnabled(this, false)
+            AntigravityProxyManager.stop(this)
+            Toast.makeText(this, getString(R.string.agy_proxy_toast_stopped), Toast.LENGTH_SHORT).show()
+            if (AntigravityProxyManager.getRoutingScope(this).hubEnabled) {
+                restartHubAfterProxyToggle()
+            }
+            return
+        }
+        if (!AntigravityProxyManager.isCoreInstalled() || AntigravityProxyManager.listProfiles(this).isEmpty()) {
+            if (::controlSheetController.isInitialized) showControlCenter()
+            return
+        }
+        AntigravityProxyManager.setEnabled(this, true)
+        lifecycleScope.launch {
+            val res = AntigravityProxyManager.startWithFailover(this@AntigravityMainActivity)
+            if (res.isSuccess) {
+                val p = AntigravityProxyManager.getActiveProfile(this@AntigravityMainActivity)
+                Toast.makeText(
+                    this@AntigravityMainActivity,
+                    getString(R.string.agy_proxy_toast_started) + (p?.let { " (${it.name})" } ?: ""),
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (AntigravityProxyManager.getRoutingScope(this@AntigravityMainActivity).hubEnabled) {
+                    restartHubAfterProxyToggle()
+                }
+            } else {
+                AntigravityProxyManager.setEnabled(this@AntigravityMainActivity, false)
+                Toast.makeText(
+                    this@AntigravityMainActivity,
+                    getString(R.string.agy_proxy_toast_failed, res.exceptionOrNull()?.message ?: "unknown"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun restartHubAfterProxyToggle() {
+        val customUrl = AntigravityEngine.getCustomHubUrl(this)
+        if (customUrl != null || isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
+        isHubRestartInFlight = true
+        txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
+        reconnectBanner.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            try {
+                val newUrl = AntigravityEngine.restartHub(this@AntigravityMainActivity) { oauthUrl ->
+                    openOAuthUrlOnUi(oauthUrl, txtReconnectBanner)
+                }
+                if (newUrl != null && !isFinishing && !isDestroyed) {
+                    hubViewModel.setCurrentHubUrl(newUrl)
+                    hardResetAndLoadHubUrl(newUrl, clearSession = false)
+                }
+            } finally {
+                isHubRestartInFlight = false
+                if (!isFinishing && !isDestroyed) reconnectBanner.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun showQuickActionsMenu() {
+        if (isFinishing || isDestroyed) return
+        val proxyRunning = AntigravityProxyManager.isRunning()
+        val accounts = accountManager.listAccounts()
+        val items = arrayOf(
+            getString(if (proxyRunning) R.string.agy_quick_action_toggle_proxy_on else R.string.agy_quick_action_toggle_proxy_off),
+            getString(R.string.agy_quick_action_switch_account),
+            getString(R.string.agy_quick_action_reload_hub),
+            getString(R.string.agy_quick_action_open_terminal)
+        )
+        val b = AntigravityDialogHelper.builder(this)
+            .setTitle(R.string.agy_quick_actions_title)
+            .setItems(items) { d, which ->
+                d.dismiss()
+                when (which) {
+                    0 -> toggleProxyQuickAction()
+                    1 -> {
+                        if (accounts.size >= 2) {
+                            val activeId = accounts.firstOrNull { it.isActive }?.id
+                            val labels = accounts.map { acc ->
+                                val mark = if (acc.id == activeId) "● " else "○ "
+                                mark + acc.email.ifBlank { acc.id }
+                            }.toTypedArray()
+                            val pick = AntigravityDialogHelper.builder(this)
+                                .setTitle(R.string.agy_quick_action_switch_account)
+                                .setItems(labels) { d2, idx ->
+                                    d2.dismiss()
+                                    val target = accounts[idx]
+                                    if (target.id != activeId) switchAccountNow(target)
+                                }
+                                .setNegativeButton(R.string.agy_btn_cancel, null)
+                            AntigravityDialogHelper.showThemed(pick, this)
+                        } else {
+                            startAddAccountFlow()
+                        }
+                    }
+                    2 -> {
+                        if (webView.visibility == View.VISIBLE) webView.reload()
+                    }
+                    3 -> {
+                        if (::terminalController.isInitialized) showTerminalView()
+                    }
+                }
+            }
+            .setNegativeButton(R.string.agy_btn_cancel, null)
+        AntigravityDialogHelper.showThemed(b, this)
     }
 
     private fun requestAllFilesPermission() {
@@ -2548,7 +2698,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     AntigravityProxyManager.isCoreInstalled() &&
                     AntigravityProxyManager.getActiveProfile(this@AntigravityMainActivity) != null
                 ) {
-                    AntigravityProxyManager.start(this@AntigravityMainActivity)
+                    if (AntigravityProxyManager.getRoutingScope(this@AntigravityMainActivity).hubEnabled) {
+                        AntigravityProxyManager.startWithFailover(this@AntigravityMainActivity)
+                    } else {
+                        launch { AntigravityProxyManager.startWithFailover(this@AntigravityMainActivity) }
+                    }
                 } else {
                     AntigravityProxyManager.applyWebViewProxy(this@AntigravityMainActivity)
                 }
@@ -2562,6 +2716,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         null
                     }
                 } else {
+                    withContext(Dispatchers.IO) {
+                        runCatching { accountManager.reconcileAccountsAfterUpdateOrRestore() }
+                    }
                     AntigravityEngine.startHubAndBridge(this@AntigravityMainActivity)
                     AntigravityEngine.pollForHubUrl(20000L) { oauthUrl ->
                         openOAuthUrlOnUi(oauthUrl, splashStatus)
@@ -2670,7 +2827,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         append(tail.lineSequence().toList().takeLast(120).joinToString("\n"))
                     } else {
                         val prevFile = File("${AntigravityEngine.AGY_LOG}.prev")
-                        val prevText = runCatching { prevFile.takeIf { it.isFile }?.readText()?.trim() }.getOrNull()
+                        val prevText = AntigravityProxyManager.readFileTail(prevFile, 32 * 1024).trim().ifEmpty { null }
                         if (!prevText.isNullOrEmpty()) {
                             append("(current agy.log empty — showing previous log)\n")
                             append(prevText.lineSequence().toList().takeLast(80).joinToString("\n"))
@@ -2682,6 +2839,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     if (installTail.isNotEmpty()) {
                         append("\n\n=== install.log (last 40 lines) ===\n")
                         append(installTail.lineSequence().toList().takeLast(40).joinToString("\n"))
+                    }
+                    val xrayTail = AntigravityLogRedactor.redact(AntigravityProxyManager.readXrayLogTail(16384)).trim()
+                    if (xrayTail.isNotEmpty()) {
+                        append("\n\n=== xray.log (last 25 lines) ===\n")
+                        append(xrayTail.lineSequence().toList().takeLast(25).joinToString("\n"))
                     }
                 }
             }
@@ -2991,7 +3153,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             } catch (cancelled: CancellationException) {
                 message = getString(R.string.agy_toast_signin_cancelled)
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.w("AntigravityMain", "Add account failed", e)
                 message = getString(R.string.agy_account_save_failed)
             } finally {
                 hubViewModel.finishAccountSwitch(resolvedUrl)
@@ -3462,6 +3625,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         getString(R.string.agy_toast_restore_complete),
                         Toast.LENGTH_SHORT
                     ).show()
+                    clearWebViewSessionData()
                     bootAntigravityHub()
                 }.onFailure { err ->
                     if (isFinishing || isDestroyed) return@onFailure
@@ -3536,6 +3700,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         getString(R.string.agy_toast_restore_complete),
                         Toast.LENGTH_SHORT
                     ).show()
+                    clearWebViewSessionData()
                     bootAntigravityHub()
                 }.onFailure { err ->
                     statusView.text = getString(R.string.agy_restore_failed, err.message ?: "")

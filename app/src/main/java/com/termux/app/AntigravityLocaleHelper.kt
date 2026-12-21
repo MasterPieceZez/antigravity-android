@@ -6,8 +6,7 @@ import androidx.core.os.LocaleListCompat
 import java.util.Locale
 
 /**
- * Manages the in-app language preference (System default, English, or فارسی)
- * via AppCompatDelegate.setApplicationLocales().
+ * Manages the in-app language preference via AppCompatDelegate.setApplicationLocales().
  */
 object AntigravityLocaleHelper {
     const val PREFS_NAME = "antigravity_prefs"
@@ -15,10 +14,24 @@ object AntigravityLocaleHelper {
     const val LOCALE_SYSTEM = ""
     const val LOCALE_EN = "en"
     const val LOCALE_FA = "fa"
+    const val LOCALE_RU = "ru"
+    const val LOCALE_ZH_CN = "zh-CN"
+    const val LOCALE_AR = "ar"
+    const val LOCALE_ES = "es"
+    const val LOCALE_TR = "tr"
+    const val LOCALE_HE = "he"
+    const val LOCALE_HI = "hi"
 
-    fun normalizeTag(tag: String?): String = when (tag?.trim()?.lowercase(Locale.ROOT)) {
-        LOCALE_EN -> LOCALE_EN
-        LOCALE_FA -> LOCALE_FA
+    fun normalizeTag(tag: String?): String = when (tag?.trim()?.replace('_', '-')?.lowercase(Locale.ROOT)) {
+        "en" -> LOCALE_EN
+        "fa" -> LOCALE_FA
+        "ru" -> LOCALE_RU
+        "zh-cn", "zh-hans", "zh" -> LOCALE_ZH_CN
+        "ar" -> LOCALE_AR
+        "es" -> LOCALE_ES
+        "tr" -> LOCALE_TR
+        "he", "iw" -> LOCALE_HE
+        "hi" -> LOCALE_HI
         else -> LOCALE_SYSTEM
     }
 

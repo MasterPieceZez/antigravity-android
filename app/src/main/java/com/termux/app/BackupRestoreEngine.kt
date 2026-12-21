@@ -40,6 +40,8 @@ object BackupRestoreEngine {
     private const val PREFS_NAME = "antigravity_prefs"
     private const val KEY_LAST_BACKUP_MS = "last_backup_timestamp_ms"
     private const val KEY_AUTO_BACKUP_REINSTALL = "auto_backup_before_reinstall"
+    private const val KEY_BACKUP_INCLUDE_ACCOUNTS = "backup_include_accounts"
+    internal const val PORTABLE_ACCOUNTS_DIR_NAME = ".agy_accounts_backup"
     const val BACKUP_REMINDER_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     const val BACKUP_REMINDER_COOLDOWN_MS = 24L * 60L * 60L * 1000L
 
@@ -66,6 +68,19 @@ object BackupRestoreEngine {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AUTO_BACKUP_REINSTALL, enabled)
+            .apply()
+    }
+
+    @JvmStatic
+    fun isIncludeAccountsInBackupEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_BACKUP_INCLUDE_ACCOUNTS, false)
+
+    @JvmStatic
+    fun setIncludeAccountsInBackupEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_BACKUP_INCLUDE_ACCOUNTS, enabled)
             .apply()
     }
 
@@ -660,6 +675,7 @@ object BackupRestoreEngine {
         "home/.cache",
         "home/.npm",
         "home/.agy_bridge/accounts",
+        "home/$PORTABLE_ACCOUNTS_DIR_NAME",
         "home/storage"
     )
 
@@ -874,17 +890,36 @@ object BackupRestoreEngine {
             }
         }
         AntigravityEngine.provisionBridgeAssets(context)
+        runCatching {
+            val accountManager = AntigravityAccountManager(
+                cipher = AntigravityAccountManager.createDefaultCipher(context)
+            )
+            val portableDir = File(AntigravityEngine.HOME_DIR, PORTABLE_ACCOUNTS_DIR_NAME)
+            if (portableDir.isDirectory) {
+                try {
+                    accountManager.importPortableAccounts(portableDir)
+                    AntigravityProxyManager.importPortableProfiles(
+                        context,
+                        File(portableDir, "proxy_profiles.json")
+                    )
+                } finally {
+                    deleteRecursivelySafe(portableDir)
+                }
+            }
+            accountManager.reconcileAccountsAfterUpdateOrRestore()
+        }
         AntigravityBackgroundController.restartFileObserver(context)
     }
 
     suspend fun createBackup(
         context: Context,
         mode: BackupMode,
+        includeAccounts: Boolean = isIncludeAccountsInBackupEnabled(context),
         onProgress: (percent: Int, status: String) -> Unit
     ): Result<BackupResult> {
         val appCtx = context.applicationContext
         return runOperation(onProgress) { report ->
-            createBackupInternal(appCtx, mode, report)
+            createBackupInternal(appCtx, mode, report, includeAccounts = includeAccounts)
         }
     }
 
@@ -893,11 +928,12 @@ object BackupRestoreEngine {
         mode: BackupMode,
         displayName: String,
         outputStreamProvider: () -> OutputStream?,
+        includeAccounts: Boolean = isIncludeAccountsInBackupEnabled(context),
         onProgress: (percent: Int, status: String) -> Unit
     ): Result<BackupResult> {
         val appCtx = context.applicationContext
         return runOperation(onProgress) { report ->
-            createBackupInternal(appCtx, mode, report, displayName, outputStreamProvider)
+            createBackupInternal(appCtx, mode, report, displayName, outputStreamProvider, includeAccounts)
         }
     }
 
@@ -911,7 +947,8 @@ object BackupRestoreEngine {
         mode: BackupMode,
         onProgress: (percent: Int, status: String) -> Unit,
         customDisplayName: String? = null,
-        customOutputStreamProvider: (() -> OutputStream?)? = null
+        customOutputStreamProvider: (() -> OutputStream?)? = null,
+        includeAccounts: Boolean = false
     ): Result<BackupResult> {
         val filesRoot = File(AntigravityEngine.FILES_DIR)
         val candidates = when (mode) {
@@ -959,10 +996,28 @@ object BackupRestoreEngine {
         }
         var tarProc: Process? = null
         var zstdProc: Process? = null
+        val effectiveIncludeAccounts = includeAccounts && mode != BackupMode.PACKAGES_ONLY
+        val portableAccountsDir = File(filesRoot, "home/$PORTABLE_ACCOUNTS_DIR_NAME")
         return try {
             val zstd = resolveZstdBinary(context)
             val tar = resolveTarBinary()
             val env = AntigravityEngine.buildTermuxEnv()
+
+            if (pathExistsNoFollow(portableAccountsDir)) {
+                deleteRecursivelySafe(portableAccountsDir)
+            }
+            if (effectiveIncludeAccounts) {
+                runCatching {
+                    val accountManager = AntigravityAccountManager(
+                        cipher = AntigravityAccountManager.createDefaultCipher(context)
+                    )
+                    accountManager.exportPortableAccounts(portableAccountsDir)
+                    AntigravityProxyManager.exportPortableProfiles(
+                        context,
+                        File(portableAccountsDir, "proxy_profiles.json")
+                    )
+                }
+            }
 
             onProgress(5, "Archiving & compressing (${mode.label})...")
 
@@ -980,11 +1035,17 @@ object BackupRestoreEngine {
                 "--exclude=./home/.agy_bridge/hub.url",
                 "--exclude=./home/.agy_bridge/hub.pid",
                 "--exclude=./home/.agy_bridge/accounts",
-                "--exclude=./home/.gemini/antigravity-cli/antigravity-oauth-token",
-                "--exclude=./home/.gemini/jetski-standalone-oauth-token",
-                "--exclude=./home/.config/antigravity/credential-user-scope",
+                "--exclude=./home/.agy_proxy/config.json",
+                "--exclude=./home/.agy_proxy/xray.log",
+                "--exclude=./home/.agy_proxy/xray.pid",
                 "--exclude=./home/storage"
             )
+            if (!effectiveIncludeAccounts) {
+                tarCmd.add("--exclude=./home/$PORTABLE_ACCOUNTS_DIR_NAME")
+                tarCmd.add("--exclude=./home/.gemini/antigravity-cli/antigravity-oauth-token")
+                tarCmd.add("--exclude=./home/.gemini/jetski-standalone-oauth-token")
+                tarCmd.add("--exclude=./home/.config/antigravity/credential-user-scope")
+            }
             if (mode == BackupMode.CONFIG_PROJECTS) {
                 WORKSPACE_PRESERVED_HOME_SUBDIRS.filterNot { it == "storage" }
                     .forEach { tarCmd.add("--exclude=./home/$it") }
@@ -1121,6 +1182,7 @@ object BackupRestoreEngine {
             untrackProcess(zstdProc)
             tarProc?.stopIfRunning()
             zstdProc?.stopIfRunning()
+            runCatching { deleteRecursivelySafe(portableAccountsDir) }
         }
     }
 }

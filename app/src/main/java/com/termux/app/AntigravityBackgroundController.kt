@@ -253,6 +253,9 @@ object AntigravityBackgroundController {
                             )
                         ) {
                             AntigravityEngine.stopBackgroundProcessesSuspend()
+                            if (AntigravityProxyManager.isRunning()) {
+                                runCatching { AntigravityProxyManager.stop(appCtx) }
+                            }
                             alive = false
                         }
                         AntigravityEngine.setHubListeningCached(alive)

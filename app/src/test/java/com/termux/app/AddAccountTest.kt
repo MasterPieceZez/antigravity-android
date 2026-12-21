@@ -177,4 +177,111 @@ class AddAccountTest {
         assertEquals(2, stopped)
         assertEquals("a@example.test", manager().getActiveEmail())
     }
+
+    @Test
+    fun resilientCipherFallsBackWhenPrimaryKeystoreFails() {
+        val brokenPrimary = object : CredentialCipher {
+            override fun encrypt(plain: ByteArray) = Result.failure<ByteArray>(IllegalStateException("Keystore HAL broken"))
+            override fun decrypt(data: ByteArray) = Result.failure<ByteArray>(IllegalStateException("Keystore HAL broken"))
+        }
+        val keyDir = temp.newFolder("fallback_keys")
+        val cipher = ResilientCredentialCipher(keyDir, primary = brokenPrimary)
+        val accounts = manager(cipher)
+        signedIn("rom@example.test")
+
+        val profile = accounts.captureActiveAccount()
+        assertNotNull(profile)
+        assertEquals("rom@example.test", profile!!.email)
+
+        // Survives preparing a new login and restoring the previous account
+        val prepared = accounts.prepareForNewAccountLogin()
+        assertEquals("rom@example.test", prepared?.email)
+        assertNull(accounts.getActiveEmail())
+
+        val restored = accounts.restoreSavedAccount(prepared!!.id)
+        assertNotNull(restored)
+        assertEquals("rom@example.test", accounts.getActiveEmail())
+    }
+
+    @Test
+    fun orphanedUserScopeDoesNotBlockAddAccount() {
+        val scope = File(home, ".config/antigravity/credential-user-scope")
+        scope.parentFile!!.mkdirs()
+        scope.writeText("stale-scope")
+
+        val prepared = manager().prepareForNewAccountLogin()
+        assertNull(prepared)
+        assertFalse(scope.exists())
+    }
+
+    @Test
+    fun portableExportAndImportMigratesAccountsAcrossDifferentCiphers() {
+        val keyDirOld = temp.newFolder("old_rom_keys")
+        val keyDirNew = temp.newFolder("new_rom_keys")
+        val failingPrimary = object : CredentialCipher {
+            override fun encrypt(plain: ByteArray) = Result.failure<ByteArray>(IllegalStateException("Old/New ROM"))
+            override fun decrypt(data: ByteArray) = Result.failure<ByteArray>(IllegalStateException("Old/New ROM"))
+        }
+        val oldCipher = ResilientCredentialCipher(keyDirOld, primary = failingPrimary)
+        val newCipher = ResilientCredentialCipher(keyDirNew, primary = failingPrimary)
+
+        val oldManager = manager(oldCipher)
+        signedIn("one@example.test")
+        assertNotNull(oldManager.captureActiveAccount())
+        oldManager.prepareForNewAccountLogin()
+        signedIn("two@example.test")
+        assertNotNull(oldManager.captureActiveAccount())
+
+        val portableDir = temp.newFolder("portable_export")
+        assertEquals(2, oldManager.exportPortableAccounts(portableDir))
+
+        // Simulate fresh ROM with empty accountsRoot and a different cipher key
+        val newSaved = temp.newFolder("new_accounts")
+        val newManager = AntigravityAccountManager(home, newSaved, newCipher)
+        assertEquals(2, newManager.importPortableAccounts(portableDir))
+
+        val imported = newManager.listAccounts(refreshActive = false)
+        assertEquals(setOf("one@example.test", "two@example.test"), imported.map { it.email }.toSet())
+        val firstId = imported.first { it.email == "one@example.test" }.id
+        assertNotNull(newManager.switchToAccount(firstId))
+        assertEquals("one@example.test", newManager.getActiveEmail())
+    }
+
+    @Test
+    fun reconcileSelfHealsActiveAccountAndPrunesUnreadableSnapshots() {
+        val failingPrimary = object : CredentialCipher {
+            override fun encrypt(plain: ByteArray) = Result.failure<ByteArray>(IllegalStateException("Old ROM"))
+            override fun decrypt(data: ByteArray) = Result.failure<ByteArray>(IllegalStateException("Old ROM"))
+        }
+        val oldCipher = ResilientCredentialCipher(temp.newFolder("old_keys"), primary = failingPrimary)
+        val newCipher = ResilientCredentialCipher(temp.newFolder("new_keys"), primary = failingPrimary)
+
+        val oldManager = manager(oldCipher)
+        signedIn("inactive@example.test")
+        assertNotNull(oldManager.captureActiveAccount())
+        oldManager.prepareForNewAccountLogin()
+        signedIn("active@example.test")
+        assertNotNull(oldManager.captureActiveAccount())
+
+        // Switch to new ROM cipher (old snapshots cannot be decrypted)
+        val newManager = manager(newCipher)
+        assertTrue(newManager.reconcileAccountsAfterUpdateOrRestore() >= 2)
+
+        val remaining = newManager.listAccounts(refreshActive = false)
+        assertEquals(1, remaining.size)
+        assertEquals("active@example.test", remaining.single().email)
+        assertTrue(remaining.single().isActive)
+    }
+
+    @Test
+    fun emailExtractionSupportsJwtIdTokenFallback() {
+        active.parentFile!!.mkdirs()
+        // Base64URL({"email":"jwt.user@example.test"}) = eyJlbWFpbCI6Imp3dC51c2VyQGV4YW1wbGUudGVzdCJ9
+        active.writeText("""{"id_token":"eyJhbGciOiJub25lIn0.eyJlbWFpbCI6Imp3dC51c2VyQGV4YW1wbGUudGVzdCJ9.sig"}""")
+        val accounts = manager()
+        assertEquals("jwt.user@example.test", accounts.getActiveEmail())
+        val captured = accounts.captureActiveAccount()
+        assertNotNull(captured)
+        assertEquals("jwt.user@example.test", captured!!.email)
+    }
 }

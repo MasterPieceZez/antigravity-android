@@ -307,6 +307,7 @@
     <string name="agy_label_webview_zoom">اندازه متن WebView</string>
     <string name="agy_switch_idle_sleep">خواب خودکار (توقف هاب محلی پس از ۱۵ دقیقه در پس‌زمینه)</string>
     <string name="agy_btn_backup_workspace">تنظیمات و پروژه‌ها (سبک)</string>
+    <string name="agy_switch_backup_include_accounts">شامل کردن حساب‌های واردشده (پشتیبان خصوصی — حاوی توکن‌های ورود)</string>
     <string name="agy_switch_auto_backup_reinstall">پشتیبان‌گیری خودکار قبل از نصب مجدد CLI و یادآوری هفتگی</string>
     <string name="agy_last_backup_never">آخرین پشتیبان: هرگز</string>
     <string name="agy_last_backup_today">آخرین پشتیبان: امروز</string>
@@ -348,6 +349,13 @@
     <string name="agy_lang_system">سیستم</string>
     <string name="agy_lang_english">English</string>
     <string name="agy_lang_persian">فارسی</string>
+    <string name="agy_lang_russian">Русский</string>
+    <string name="agy_lang_chinese_simplified">简体中文</string>
+    <string name="agy_lang_arabic">العربية</string>
+    <string name="agy_lang_spanish">Español</string>
+    <string name="agy_lang_turkish">Türkçe</string>
+    <string name="agy_lang_hebrew">עברית</string>
+    <string name="agy_lang_hindi">हिन्दी</string>
     <string name="agy_dialog_app_language_title">انتخاب زبان برنامه</string>
     <string name="agy_btn_browse_files">مرور فایل‌ها</string>
     <string name="agy_toast_no_file_manager">برنامه فایل‌های سیستم برای باز کردن فضای آنتی‌گرویتی یافت نشد</string>
@@ -464,7 +472,7 @@
     <string name="agy_changelog_version_pill">نسخه %1$s (ساخت %2$d)</string>
     <string name="agy_changelog_v130_body">• قفل برنامه (بیومتریک، پین عددی و الگو) با تنظیم تاخیر قفل خودکار و محافظت در برنامه‌های اخیر\n• صفحه شروع انیمیشنی آفلاین آنتی‌گرویتی/جمینی با آزادسازی خودکار حافظه\n• طراحی جدید مرکز کنترل آکاردئونی، دیالوگ‌های هماهنگ با تم هاب و دکمه شناور روان\n• پنجره‌های بازشو OAuth و افزونه‌ها + پشتیبانی Basic Auth، تایید SSL خودامضا، ویرایش پروفایل و پاک‌سازی ورود در هاب ریموت\n• موتور فوری Smart BiDi و رابط فارسی + بومی‌سازی کامل فارسی و انگلیسی\n• اصلاح نام و نوع فایل دانلودی، خروجی گزارش تشخیصی سانسورشده، دریافت نسخه‌های بتا، دکمه‌های Paste/Clear در ترمینال و بخش حمایت مالی Gram (TON)</string>
     <string name="agy_changelog_v131_body">• تکمیل ترجمه فارسی مدل‌های جدید (جمینای هلیوم و الگوی پویای جمینای/کلود)، منوهای گفت‌وگو و جستجو، پیام‌های طرح پولی و شمارنده تغییرات فایل\n• افزودن حمایت مالی از طریق دارمت (@Masterpiecezez) کنار Gram (TON) در پنجره حمایت و مستندات\n• بهبود مرکز کنترل: باز شدن بخش‌ها به سمت پایین بدون پرش، حذف خلاصه تکراری، کارت وضعیت دوخطی و بروزرسانی زنده وضعیت هاب\n• رنگ قرمز هشدار و اصلاح چیدمان راست‌به‌چپ دکمه‌های دیالوگ + ساده‌سازی هاب ریموت، کادر آدرس چپ‌به‌راست، اعتبارسنجی درجا و تایید حذف/پاک‌سازی/اسکن QR\n• ژست کشیدن از چپ به راست برای رفتن به بخش پروژه‌ها\n• بهینه‌سازی سرعت تولید QR، کاهش بار اسکن DOM، بررسی SHA-256 قبل از دانلود آپدیت، جمع‌شدن روان‌تر دکمه شناور و رفع اشکال اتصال مجدد و هاب سفارشی</string>
-    <string name="agy_changelog_v132_beta_body">• پشتیبانی داخلی از V2Ray / Xray-core درون برنامه (پروکسی محلی SOCKS5/HTTP بدون VpnService)\n• پشتیبانی از vless:// (TLS/REALITY/WS/gRPC/XHTTP)، vmess://، trojan://، ss://، لینک اشتراک، اسکن QR و JSON خام\n• دانلود اختیاری Xray-core با تایید SHA2-256 به‌همراه امکان واردکردن آفلاین فایل باینری/ZIP\n• انتخاب بخش‌های عبوری از پروکسی: هاب آنتی‌گرویتی (agy)، دانلود و آپدیت، WebView (OAuth و ریموت) و ترمینال داخلی (CLI)\n• ذخیره‌سازی رمزنگاری‌شده پروفایل‌ها (Android Keystore)، تست پینگ و سانسور خودکار در گزارش تشخیصی</string>
+    <string name="agy_changelog_v132_beta_body">• پروکسی داخلی V2Ray / Xray-core روی پورت‌های اختصاصی ۲۰۸۰۸/۲۰۸۰۹ (بدون VpnService) با کنترل جداگانه برای هاب، دانلودها، WebView و ترمینال\n• پشتیبانی کامل از vless:// (REALITY/pqv/WS/gRPC/XHTTP+extra)، vmess://، trojan://، ss://، JSON خام، ذخیره لینک اشتراک، اسکن QR، فایل‌های geoip/geosite.dat و DNS روی DoH\n• تست پینگ گروهی و انتخاب سریع‌ترین سرور، جایگزینی خودکار هنگام خطا، توقف Xray در خواب خودکار و محدودسازی رم Go\n• خودترمیمی Keystore در رام‌های کاستوم (رفع خودکار مشکل حساب و افزودن حساب پس از بازیابی در آپدیت سبک)\n• گزینه اختیاری پشتیبان‌گیری قابل حمل از حساب‌ها و پروکسی‌ها + افزودن ۷ زبان جدید (روسی، چینی ساده‌شده، عربی، اسپانیایی، ترکی، عبری و هندی)</string>
     <string name="agy_section_proxy">V2Ray / پروکسی</string>
     <string name="agy_proxy_summary_off">خاموش</string>
     <string name="agy_proxy_summary_on">روشن</string>
@@ -506,4 +514,22 @@
     <string name="agy_proxy_toast_core_ok">Xray-core نسخه %1$s آماده است</string>
     <string name="agy_proxy_toast_core_fail">نصب Xray-core ناموفق بود: %1$s</string>
     <string name="agy_proxy_toast_deleted">پروفایل حذف شد</string>
+    <string name="agy_qs_proxy_tile_label">پروکسی Antigravity</string>
+    <string name="agy_shortcut_proxy_short">پروکسی</string>
+    <string name="agy_shortcut_proxy_long">روشن/خاموش کردن پروکسی داخلی</string>
+    <string name="agy_proxy_latency_timeout">پاسخ نداد</string>
+    <string name="agy_proxy_action_copy_uri">کپی لینک اشتراک</string>
+    <string name="agy_proxy_action_rename">تغییر نام پروفایل</string>
+    <string name="agy_proxy_action_test_all">تست همه و مرتب‌سازی سریع‌ترین</string>
+    <string name="agy_proxy_action_prune_dead">حذف پروفایل‌های غیرقابل دسترس</string>
+    <string name="agy_proxy_toast_uri_copied">لینک پروکسی کپی شد</string>
+    <string name="agy_proxy_toast_renamed">نام پروفایل تغییر یافت</string>
+    <string name="agy_proxy_toast_pruned">%1$d پروفایل غیرقابل دسترس حذف شد</string>
+    <string name="agy_proxy_toast_none_unreachable">پروفایل غیرقابل دسترسی برای حذف وجود ندارد</string>
+    <string name="agy_quick_actions_title">عملیات سریع</string>
+    <string name="agy_quick_action_toggle_proxy_on">خاموش کردن پروکسی</string>
+    <string name="agy_quick_action_toggle_proxy_off">روشن کردن پروکسی</string>
+    <string name="agy_quick_action_switch_account">تعویض حساب</string>
+    <string name="agy_quick_action_reload_hub">بارگذاری مجدد Hub</string>
+    <string name="agy_quick_action_open_terminal">باز کردن ترمینال</string>
 </resources>

@@ -240,6 +240,13 @@ class ControlCenterSheetController(
         fun formatLangLabel(tag: String): String = when (tag) {
             AntigravityLocaleHelper.LOCALE_EN -> activity.getString(R.string.agy_lang_english)
             AntigravityLocaleHelper.LOCALE_FA -> activity.getString(R.string.agy_lang_persian)
+            AntigravityLocaleHelper.LOCALE_RU -> activity.getString(R.string.agy_lang_russian)
+            AntigravityLocaleHelper.LOCALE_ZH_CN -> activity.getString(R.string.agy_lang_chinese_simplified)
+            AntigravityLocaleHelper.LOCALE_AR -> activity.getString(R.string.agy_lang_arabic)
+            AntigravityLocaleHelper.LOCALE_ES -> activity.getString(R.string.agy_lang_spanish)
+            AntigravityLocaleHelper.LOCALE_TR -> activity.getString(R.string.agy_lang_turkish)
+            AntigravityLocaleHelper.LOCALE_HE -> activity.getString(R.string.agy_lang_hebrew)
+            AntigravityLocaleHelper.LOCALE_HI -> activity.getString(R.string.agy_lang_hindi)
             else -> activity.getString(R.string.agy_lang_system)
         }
 
@@ -258,6 +265,7 @@ class ControlCenterSheetController(
         updateDisplaySummary(savedZoom)
 
         switchBidiRtl.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("bidi_rtl_user_override", !checked).apply()
             AntigravityJsBridge.setBidiRtlEnabled(activity, checked)
             callbacks.onApplyBidiRtl(checked)
         }
@@ -274,7 +282,14 @@ class ControlCenterSheetController(
             val tags = arrayOf(
                 AntigravityLocaleHelper.LOCALE_SYSTEM,
                 AntigravityLocaleHelper.LOCALE_EN,
-                AntigravityLocaleHelper.LOCALE_FA
+                AntigravityLocaleHelper.LOCALE_FA,
+                AntigravityLocaleHelper.LOCALE_RU,
+                AntigravityLocaleHelper.LOCALE_ZH_CN,
+                AntigravityLocaleHelper.LOCALE_AR,
+                AntigravityLocaleHelper.LOCALE_ES,
+                AntigravityLocaleHelper.LOCALE_TR,
+                AntigravityLocaleHelper.LOCALE_HE,
+                AntigravityLocaleHelper.LOCALE_HI
             )
             val labels = tags.map { formatLangLabel(it) }.toTypedArray()
             val curIdx = tags.indexOf(AntigravityLocaleHelper.getSelectedLanguage(activity)).coerceAtLeast(0)
@@ -672,7 +687,81 @@ class ControlCenterSheetController(
                         }
                     }
                 }
-                val latSuffix = if (p.lastLatencyMs > 0) " • ${p.lastLatencyMs}ms" else ""
+                row.setOnLongClickListener {
+                    val actions = arrayOf(
+                        activity.getString(R.string.agy_proxy_action_copy_uri),
+                        activity.getString(R.string.agy_proxy_action_rename),
+                        activity.getString(R.string.agy_proxy_action_test_all),
+                        activity.getString(R.string.agy_proxy_action_prune_dead)
+                    )
+                    val ab = AntigravityDialogHelper.builder(activity)
+                        .setTitle(p.name)
+                        .setItems(actions) { d, which ->
+                            d.dismiss()
+                            when (which) {
+                                0 -> {
+                                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Proxy URI", p.rawConfig))
+                                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_uri_copied), Toast.LENGTH_SHORT).show()
+                                }
+                                1 -> {
+                                    val input = android.widget.EditText(activity).apply {
+                                        setText(p.name)
+                                        setSelection(p.name.length)
+                                        isSingleLine = true
+                                    }
+                                    val rb = AntigravityDialogHelper.builder(activity)
+                                        .setTitle(R.string.agy_proxy_action_rename)
+                                        .setView(input)
+                                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                                            val newName = input.text?.toString()?.trim().orEmpty()
+                                            if (AntigravityProxyManager.renameProfile(activity, p.id, newName)) {
+                                                Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_renamed), Toast.LENGTH_SHORT).show()
+                                                refreshProxyUi()
+                                            }
+                                        }
+                                        .setNegativeButton(R.string.agy_btn_cancel, null)
+                                    AntigravityDialogHelper.showThemed(rb, activity)
+                                }
+                                2 -> {
+                                    Toast.makeText(activity, activity.getString(R.string.agy_proxy_btn_ping) + "…", Toast.LENGTH_SHORT).show()
+                                    activity.lifecycleScope.launch {
+                                        val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
+                                        if (fastest != null) {
+                                            AntigravityProxyManager.setActiveProfileId(activity, fastest.id)
+                                            lastPingMs = fastest.lastLatencyMs
+                                            Toast.makeText(
+                                                activity,
+                                                "${fastest.name}: ${fastest.lastLatencyMs}ms",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_ping_fail, activity.getString(R.string.agy_proxy_latency_timeout)), Toast.LENGTH_SHORT).show()
+                                        }
+                                        refreshProxyUi()
+                                    }
+                                }
+                                3 -> {
+                                    val removed = AntigravityProxyManager.removeUnreachableProfiles(activity)
+                                    val msg = if (removed > 0) {
+                                        activity.getString(R.string.agy_proxy_toast_pruned, removed)
+                                    } else {
+                                        activity.getString(R.string.agy_proxy_toast_none_unreachable)
+                                    }
+                                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                                    refreshProxyUi()
+                                }
+                            }
+                        }
+                        .setNegativeButton(R.string.agy_btn_cancel, null)
+                    AntigravityDialogHelper.showThemed(ab, activity)
+                    true
+                }
+                val latSuffix = when {
+                    p.lastLatencyMs > 0L -> " • ${p.lastLatencyMs}ms"
+                    p.lastLatencyMs == AntigravityProxyManager.LATENCY_UNREACHABLE -> " • ${activity.getString(R.string.agy_proxy_latency_timeout)}"
+                    else -> ""
+                }
                 val marker = if (isActive) "● " else "○ "
                 val label = TextView(activity).apply {
                     text = "$marker${p.name} (${p.protocol.uppercase()}$latSuffix)"
@@ -852,8 +941,13 @@ class ControlCenterSheetController(
 
         btnProxySub.setOnClickListener {
             val dp = activity.resources.displayMetrics.density
+            val savedSubUrl = AntigravityProxyManager.getLastSubscriptionUrl(activity)
             val input = android.widget.EditText(activity).apply {
                 hint = activity.getString(R.string.agy_proxy_dialog_sub_hint)
+                if (savedSubUrl.isNotEmpty()) {
+                    setText(savedSubUrl)
+                    setSelection(savedSubUrl.length)
+                }
                 setSingleLine(true)
                 textSize = 13f
                 setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
@@ -884,7 +978,46 @@ class ControlCenterSheetController(
             AntigravityDialogHelper.showThemed(b, activity)
         }
 
+        fun runBatchPingAndSelectFastest() {
+            btnProxyPing.isEnabled = false
+            activity.lifecycleScope.launch {
+                val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
+                btnProxyPing.isEnabled = true
+                if (fastest != null) {
+                    lastPingMs = fastest.lastLatencyMs
+                    val prevActiveId = AntigravityProxyManager.getActiveProfileId(activity)
+                    AntigravityProxyManager.setActiveProfileId(activity, fastest.id)
+                    if (AntigravityProxyManager.isEnabled(activity) &&
+                        AntigravityProxyManager.isCoreInstalled() &&
+                        fastest.id != prevActiveId
+                    ) {
+                        val startRes = AntigravityProxyManager.start(activity, fastest)
+                        if (startRes.isSuccess && AntigravityProxyManager.getRoutingScope(activity).hubEnabled) {
+                            callbacks.onProxyHubRoutingChanged()
+                        }
+                    }
+                    Toast.makeText(
+                        activity,
+                        "${fastest.name}: ${activity.getString(R.string.agy_proxy_toast_ping_ok, fastest.lastLatencyMs)}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    lastPingMs = null
+                    Toast.makeText(
+                        activity,
+                        activity.getString(R.string.agy_proxy_toast_ping_fail, "no reachable nodes"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                refreshProxyUi()
+            }
+        }
+
         btnProxyPing.setOnClickListener {
+            if (!AntigravityProxyManager.isRunning() && AntigravityProxyManager.listProfiles(activity).isNotEmpty()) {
+                runBatchPingAndSelectFastest()
+                return@setOnClickListener
+            }
             btnProxyPing.isEnabled = false
             activity.lifecycleScope.launch {
                 val res = AntigravityProxyManager.testLatencyMs()
@@ -905,6 +1038,10 @@ class ControlCenterSheetController(
                 }
                 refreshProxyUi()
             }
+        }
+        btnProxyPing.setOnLongClickListener {
+            runBatchPingAndSelectFastest()
+            true
         }
 
         fun saveScopeAndApply(updated: ProxyRoutingScope, hubChanged: Boolean, webViewChanged: Boolean) {
@@ -974,9 +1111,11 @@ class ControlCenterSheetController(
                 summaryHubTools.text = activity.getString(R.string.agy_summary_local)
             }
             if (loadAccounts) {
-                val accounts = withContext(Dispatchers.IO) { accountManager.listAccounts() }
+                val (accounts, activeDiskEmail) = withContext(Dispatchers.IO) {
+                    accountManager.listAccounts() to accountManager.getActiveEmail()
+                }
                 if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return
-                renderAccountsInSheet(txtActiveAccount, summaryAccounts, accountsListContainer, accounts, dialog)
+                renderAccountsInSheet(txtActiveAccount, summaryAccounts, accountsListContainer, accounts, dialog, activeDiskEmail)
             }
         }
         val resourceJob = activity.lifecycleScope.launch {
@@ -1156,6 +1295,12 @@ class ControlCenterSheetController(
             AntigravityDialogHelper.showThemed(b, activity)
         }
 
+        val switchIncludeAccounts = view.findViewById<Switch>(R.id.switch_backup_include_accounts)
+        switchIncludeAccounts.isChecked = BackupRestoreEngine.isIncludeAccountsInBackupEnabled(activity)
+        switchIncludeAccounts.setOnCheckedChangeListener { _, checked ->
+            BackupRestoreEngine.setIncludeAccountsInBackupEnabled(activity, checked)
+        }
+
         val switchAutoBackup = view.findViewById<Switch>(R.id.switch_auto_backup_reinstall)
         switchAutoBackup.isChecked = BackupRestoreEngine.isAutoBackupBeforeReinstallEnabled(activity)
         switchAutoBackup.setOnCheckedChangeListener { _, checked ->
@@ -1230,17 +1375,18 @@ class ControlCenterSheetController(
         summaryAccounts: TextView,
         container: LinearLayout,
         accounts: List<AccountProfile>,
-        dialog: BottomSheetDialog
+        dialog: BottomSheetDialog,
+        activeDiskEmail: String? = null
     ) {
         val snap = HubThemeSnapshot.load(activity)
         container.removeAllViews()
-        val active = accounts.firstOrNull { it.isActive }
-        txtActiveAccount.text = if (active != null) {
-            activity.getString(R.string.agy_active_account_email, active.email)
+        val activeEmail = accounts.firstOrNull { it.isActive }?.email ?: activeDiskEmail
+        txtActiveAccount.text = if (activeEmail != null) {
+            activity.getString(R.string.agy_active_account_email, activeEmail)
         } else {
             activity.getString(R.string.agy_active_account_none)
         }
-        summaryAccounts.text = active?.email ?: activity.getString(R.string.agy_summary_none)
+        summaryAccounts.text = activeEmail ?: activity.getString(R.string.agy_summary_none)
         if (snap != null) {
             txtActiveAccount.setTextColor(snap.textPrimary)
         }
@@ -1336,8 +1482,10 @@ class ControlCenterSheetController(
                                 activity.lifecycleScope.launch {
                                     val removed = withContext(Dispatchers.IO) { accountManager.removeAccount(acct.id) }
                                     if (removed && !activity.isFinishing && !activity.isDestroyed) {
-                                        val updated = withContext(Dispatchers.IO) { accountManager.listAccounts() }
-                                        renderAccountsInSheet(txtActiveAccount, summaryAccounts, container, updated, dialog)
+                                        val (updated, diskEmail) = withContext(Dispatchers.IO) {
+                                            accountManager.listAccounts() to accountManager.getActiveEmail()
+                                        }
+                                        renderAccountsInSheet(txtActiveAccount, summaryAccounts, container, updated, dialog, diskEmail)
                                         Toast.makeText(
                                             activity,
                                             activity.getString(R.string.agy_toast_account_removed, acct.email),

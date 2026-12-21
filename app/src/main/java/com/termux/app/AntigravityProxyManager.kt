@@ -10,7 +10,12 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,7 +35,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipInputStream
 
 /**
- * Manages the optional in-app Xray-core local proxy (SOCKS5 127.0.0.1:10808, HTTP 127.0.0.1:10809),
+ * Manages the optional in-app Xray-core local proxy (SOCKS5 127.0.0.1:20808, HTTP 127.0.0.1:20809),
  * encrypted V2Ray profile storage, per-scope routing preferences, and WebView proxy override.
  * Runs entirely in-app without VpnService so it never conflicts with system VPN apps.
  */
@@ -44,11 +49,14 @@ object AntigravityProxyManager {
     private const val KEY_SCOPE_DOWNLOADS = "agy_proxy_scope_downloads"
     private const val KEY_SCOPE_WEBVIEW = "agy_proxy_scope_webview"
     private const val KEY_SCOPE_TERMINAL = "agy_proxy_scope_terminal"
+    private const val KEY_LAST_SUB_URL = "agy_proxy_last_sub_url"
 
     private const val KEYSTORE_ALIAS = "antigravity_proxy_profiles_v1"
     private const val MAX_PROFILES = 40
+    private const val MAX_SUBSCRIPTION_BYTES = 2 * 1024 * 1024
 
     const val SOCKS_PORT = V2RayConfigBuilder.DEFAULT_SOCKS_PORT
+    const val LATENCY_UNREACHABLE = -2L
     const val HTTP_PORT = V2RayConfigBuilder.DEFAULT_HTTP_PORT
 
     val PROXY_DIR: String = "${AntigravityEngine.HOME_DIR}/.agy_proxy"
@@ -62,14 +70,30 @@ object AntigravityProxyManager {
     @Volatile
     private var cachedCipher: CredentialCipher? = null
 
-    private fun getCipher(): CredentialCipher {
+    private fun getCipher(context: Context): CredentialCipher {
         cachedCipher?.let { return it }
         synchronized(this) {
             cachedCipher?.let { return it }
-            val created = AndroidKeystoreCredentialCipher(KEYSTORE_ALIAS)
+            val created = ResilientCredentialCipher(
+                fallbackKeyDir = context.applicationContext.noBackupFilesDir,
+                keyAlias = KEYSTORE_ALIAS
+            )
             cachedCipher = created
             return created
         }
+    }
+
+    fun getLastSubscriptionUrl(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_SUB_URL, "")
+            ?.trim()
+            .orEmpty()
+
+    fun setLastSubscriptionUrl(context: Context, url: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_SUB_URL, url.trim())
+            .apply()
     }
 
     // ---- Preferences & Routing Scopes ----
@@ -173,7 +197,7 @@ object AntigravityProxyManager {
             ?: return emptyList()
         val json = runCatching {
             val cipherBytes = Base64.decode(encoded, Base64.NO_WRAP)
-            val plain = getCipher().decrypt(cipherBytes).getOrNull() ?: return emptyList()
+            val plain = getCipher(context).decrypt(cipherBytes).getOrNull() ?: return emptyList()
             String(plain, Charsets.UTF_8)
         }.getOrNull() ?: return emptyList()
         return parseProfilesJson(json)
@@ -226,6 +250,45 @@ object AntigravityProxyManager {
         return true
     }
 
+    fun renameProfile(context: Context, id: String, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return false
+        val existing = listProfiles(context)
+        var changed = false
+        val updated = existing.map {
+            if (it.id == id) {
+                changed = true
+                it.copy(name = clean)
+            } else it
+        }
+        if (changed) persistProfiles(context, updated)
+        return changed
+    }
+
+    fun removeUnreachableProfiles(context: Context): Int {
+        val existing = listProfiles(context)
+        val kept = existing.filterNot { it.lastLatencyMs == LATENCY_UNREACHABLE }
+        val removed = existing.size - kept.size
+        if (removed > 0) {
+            persistProfiles(context, kept)
+            val activeId = getActiveProfileId(context)
+            if (activeId != null && kept.none { it.id == activeId }) {
+                setActiveProfileId(context, kept.firstOrNull()?.id)
+            }
+        }
+        return removed
+    }
+
+    fun extractShareableProxyInputs(text: String): List<String> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("{") && trimmed.contains("\"outbounds\"")) {
+            return if (V2RayConfigBuilder.parseShareLinkOrJson(trimmed).isSuccess) listOf(trimmed) else emptyList()
+        }
+        val regex = Regex("(?i)(?:vless|vmess|trojan|ss)://[^\\s<>\"]+")
+        return regex.findAll(trimmed).map { it.value.trim() }.distinct().toList()
+    }
+
     fun updateProfileLatency(context: Context, id: String, latencyMs: Long) {
         val existing = listProfiles(context)
         val updated = existing.map { if (it.id == id) it.copy(lastLatencyMs = latencyMs) else it }
@@ -275,12 +338,66 @@ object AntigravityProxyManager {
             )
         }
         val plain = arr.toString().toByteArray(Charsets.UTF_8)
-        val encrypted = getCipher().encrypt(plain).getOrElse { return }
+        val encrypted = getCipher(context).encrypt(plain).getOrElse { return }
         val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PROFILES_ENC, encoded)
             .apply()
+    }
+
+    fun exportPortableProfiles(context: Context, outFile: File): Int {
+        val profiles = listProfiles(context)
+        if (profiles.isEmpty()) return 0
+        val arr = JSONArray()
+        for (p in profiles.take(MAX_PROFILES)) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("protocol", p.protocol)
+                    put("rawConfig", p.rawConfig)
+                    put("server", p.server)
+                    put("port", p.port)
+                    put("lastLatencyMs", p.lastLatencyMs)
+                    put("addedAt", p.addedAt)
+                }
+            )
+        }
+        val payload = JSONObject()
+            .put("activeId", getActiveProfileId(context) ?: "")
+            .put("lastSubUrl", getLastSubscriptionUrl(context))
+            .put("profiles", arr)
+            .toString()
+        outFile.parentFile?.mkdirs()
+        runCatching { outFile.writeText("") }
+        runCatching { Os.chmod(outFile.absolutePath, 0b110000000) }
+        outFile.writeText(payload)
+        runCatching { Os.chmod(outFile.absolutePath, 0b110000000) }
+        return profiles.size
+    }
+
+    fun importPortableProfiles(context: Context, inFile: File): Int {
+        if (!inFile.isFile) return 0
+        val root = runCatching { JSONObject(inFile.readText()) }.getOrNull() ?: return 0
+        val arr = root.optJSONArray("profiles") ?: return 0
+        val imported = parseProfilesJson(arr.toString())
+        if (imported.isEmpty()) return 0
+        val existing = listProfiles(context)
+        val merged = (imported + existing.filterNot { ex -> imported.any { it.rawConfig == ex.rawConfig } })
+            .take(MAX_PROFILES)
+        persistProfiles(context, merged)
+        val activeId = root.optString("activeId").trim()
+        if (activeId.isNotEmpty() && merged.any { it.id == activeId }) {
+            setActiveProfileId(context, activeId)
+        } else if (getActiveProfileId(context).isNullOrBlank()) {
+            setActiveProfileId(context, merged.firstOrNull()?.id)
+        }
+        val subUrl = root.optString("lastSubUrl").trim()
+        if (subUrl.isNotEmpty() && getLastSubscriptionUrl(context).isEmpty()) {
+            setLastSubscriptionUrl(context, subUrl)
+        }
+        return imported.size
     }
 
     suspend fun importSubscription(context: Context, subUrl: String): Result<Int> =
@@ -301,7 +418,7 @@ object AntigravityProxyManager {
                     if (code !in 200..299) {
                         throw IllegalStateException("Subscription returned HTTP $code")
                     }
-                    conn.inputStream.bufferedReader().use { it.readText() }
+                    readStreamCapped(conn.inputStream, MAX_SUBSCRIPTION_BYTES)
                 } finally {
                     conn.disconnect()
                 }
@@ -318,6 +435,7 @@ object AntigravityProxyManager {
                 if (added == 0) {
                     throw IllegalStateException("Failed to parse any config from subscription")
                 }
+                setLastSubscriptionUrl(context, subUrl.trim())
                 added
             }
         }
@@ -446,7 +564,7 @@ object AntigravityProxyManager {
             }
 
             onProgress(92, "Extracting xray binary...")
-            if (!extractXrayFromZip(tmpZip, tmpBin)) {
+            if (!extractXrayAssetsFromZip(tmpZip, tmpBin, dir)) {
                 throw IllegalStateException("Archive did not contain an 'xray' binary")
             }
             runCatching { Os.chmod(tmpBin.absolutePath, 0b111101101) } // 0755
@@ -486,7 +604,7 @@ object AntigravityProxyManager {
 
                 when {
                     isZip -> {
-                        if (!extractXrayFromZip(tmpInput, tmpBin)) {
+                        if (!extractXrayAssetsFromZip(tmpInput, tmpBin, dir)) {
                             throw IllegalStateException("ZIP archive does not contain an 'xray' binary")
                         }
                     }
@@ -538,19 +656,56 @@ object AntigravityProxyManager {
         }
     }
 
-    private fun extractXrayFromZip(zipFile: File, outFile: File): Boolean {
+    private fun readStreamCapped(stream: java.io.InputStream, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        stream.use { ins ->
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    throw IllegalStateException("Subscription response exceeded ${maxBytes / (1024 * 1024)} MB limit")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun extractXrayAssetsFromZip(zipFile: File, outBin: File, assetDir: File): Boolean {
+        var foundBin = false
         ZipInputStream(BufferedInputStream(zipFile.inputStream())).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
                 if (entry.isDirectory) continue
                 val baseName = File(entry.name.replace('\\', '/')).name
-                if (baseName == "xray") {
-                    FileOutputStream(outFile).use { out -> zis.copyTo(out) }
-                    return outFile.length() > 100_000L
+                when (baseName) {
+                    "xray" -> {
+                        FileOutputStream(outBin).use { out -> zis.copyTo(out) }
+                        foundBin = outBin.length() > 100_000L
+                    }
+                    "geoip.dat", "geosite.dat" -> {
+                        val target = File(assetDir, baseName)
+                        val tmp = File(assetDir, "$baseName.tmp")
+                        runCatching {
+                            FileOutputStream(tmp).use { out -> zis.copyTo(out) }
+                            if (tmp.length() > 0L) {
+                                if (target.exists()) target.delete()
+                                if (!tmp.renameTo(target)) {
+                                    tmp.copyTo(target, overwrite = true)
+                                    tmp.delete()
+                                }
+                            } else {
+                                tmp.delete()
+                            }
+                        }
+                    }
                 }
             }
         }
-        return false
+        return foundBin
     }
 
     private fun probeBinaryVersion(bin: File): String? = runCatching {
@@ -579,10 +734,18 @@ object AntigravityProxyManager {
 
     fun isRunning(): Boolean {
         val proc = activeProcess.get()
-        if (proc != null && !isProcessAlive(proc)) {
+        if (proc != null) {
+            if (isProcessAlive(proc)) return true
             activeProcess.compareAndSet(proc, null)
         }
-        return isPortListening(HTTP_PORT)
+        val recordedPid = runCatching {
+            File(PID_FILE).takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+        }.getOrNull() ?: return false
+        if (recordedPid <= 1) return false
+        val cmdline = runCatching {
+            File("/proc/$recordedPid/cmdline").readBytes().toString(Charsets.UTF_8)
+        }.getOrDefault("")
+        return cmdline.contains("xray")
     }
 
     private fun isPortListening(port: Int, timeoutMs: Int = 200): Boolean {
@@ -623,6 +786,9 @@ object AntigravityProxyManager {
             try {
                 val pb = ProcessBuilder(XRAY_BIN, "run", "-c", CONFIG_FILE)
                 pb.directory(dir)
+                pb.environment()["XRAY_LOCATION_ASSET"] = PROXY_DIR
+                pb.environment()["GOMEMLIMIT"] = "48MiB"
+                pb.environment()["GOGC"] = "50"
                 pb.redirectErrorStream(true)
                 pb.redirectOutput(logFile)
                 val proc = pb.start()
@@ -638,7 +804,7 @@ object AntigravityProxyManager {
                 while (elapsed < 35) {
                     if (!isProcessAlive(proc)) {
                         val errTail = runCatching {
-                            AntigravityLogRedactor.redact(logFile.readText().lines().takeLast(4).joinToString(" | "))
+                            AntigravityLogRedactor.redact(readFileTail(logFile, 16 * 1024).lines().takeLast(4).joinToString(" | "))
                         }.getOrDefault("")
                         activeProcess.compareAndSet(proc, null)
                         return@withContext Result.failure(
@@ -668,6 +834,40 @@ object AntigravityProxyManager {
             }
         }
 
+    /**
+     * Starts Xray with the active profile; if startup fails and other saved profiles exist,
+     * automatically probes all profiles and fails over to the fastest reachable node.
+     */
+    suspend fun startWithFailover(context: Context): Result<Unit> = withContext(Dispatchers.IO) {
+        val active = getActiveProfile(context)
+            ?: return@withContext Result.failure(IllegalStateException("No proxy profile configured"))
+        val first = start(context, active)
+        if (first.isSuccess) return@withContext first
+        val all = listProfiles(context)
+        if (all.size <= 1) return@withContext first
+        val fastest = testAllProfilesLatencyAndPickFastest(context, excludeId = active.id)
+            ?: return@withContext first
+        start(context, fastest)
+    }
+
+    fun readXrayLogTail(maxBytes: Int = 16 * 1024): String =
+        readFileTail(File(XRAY_LOG), maxBytes)
+
+    internal fun readFileTail(file: File, maxBytes: Int): String {
+        if (!file.isFile) return ""
+        return runCatching {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val len = raf.length()
+                if (len <= 0L) return@use ""
+                val start = (len - maxBytes.toLong()).coerceAtLeast(0L)
+                raf.seek(start)
+                val buf = ByteArray((len - start).toInt())
+                raf.readFully(buf)
+                String(buf, Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+    }
+
     fun stop(context: Context) {
         stopInternal()
         applyWebViewProxy(context)
@@ -695,7 +895,17 @@ object AntigravityProxyManager {
             }.getOrDefault("")
             if (cmdline.contains("xray")) {
                 runCatching { Os.kill(recordedPid, 15) }
-                runCatching { Os.kill(recordedPid, 9) }
+                var stillAlive = true
+                for (i in 0 until 3) {
+                    runCatching { Thread.sleep(50L) }
+                    if (!File("/proc/$recordedPid").exists()) {
+                        stillAlive = false
+                        break
+                    }
+                }
+                if (stillAlive) {
+                    runCatching { Os.kill(recordedPid, 9) }
+                }
             }
         }
     }
@@ -726,6 +936,58 @@ object AntigravityProxyManager {
             Result.failure(e)
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    /**
+     * Concurrently TCP-probes all saved proxy profiles, persists each profile's latency,
+     * and returns the fastest reachable profile (or null if none responded).
+     */
+    suspend fun testAllProfilesLatencyAndPickFastest(
+        context: Context,
+        timeoutMs: Int = 3_000,
+        excludeId: String? = null
+    ): ProxyProfile? = withContext(Dispatchers.IO) {
+        val profiles = listProfiles(context)
+        if (profiles.isEmpty()) return@withContext null
+        val gate = Semaphore(6)
+        val measured = coroutineScope {
+            profiles.map { profile ->
+                async {
+                    gate.withPermit {
+                        val ms = probeTcpLatencyMs(profile.server, profile.port, timeoutMs)
+                        profile.copy(lastLatencyMs = ms)
+                    }
+                }
+            }.awaitAll()
+        }
+        val sorted = measured.sortedWith(
+            compareBy<ProxyProfile>(
+                {
+                    when {
+                        it.lastLatencyMs > 0L -> 0
+                        it.lastLatencyMs == LATENCY_UNREACHABLE -> 2
+                        else -> 1
+                    }
+                },
+                { if (it.lastLatencyMs > 0L) it.lastLatencyMs else Long.MAX_VALUE }
+            )
+        )
+        persistProfiles(context, sorted)
+        sorted.filter { it.lastLatencyMs > 0L && it.id != excludeId }
+            .minByOrNull { it.lastLatencyMs }
+    }
+
+    private fun probeTcpLatencyMs(host: String, port: Int, timeoutMs: Int): Long {
+        if (host.isBlank() || host == "custom" || port !in 1..65535) return -1L
+        return try {
+            val startNs = System.nanoTime()
+            Socket().use { s ->
+                s.connect(InetSocketAddress(host, port), timeoutMs)
+            }
+            ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        } catch (_: Exception) {
+            LATENCY_UNREACHABLE
         }
     }
 

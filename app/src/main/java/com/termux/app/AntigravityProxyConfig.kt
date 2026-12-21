@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
-import java.util.Base64
 import java.util.Locale
 
 data class ProxyProfile(
@@ -48,8 +47,8 @@ data class ParsedProxyConfig(
  */
 object V2RayConfigBuilder {
 
-    const val DEFAULT_SOCKS_PORT = 10808
-    const val DEFAULT_HTTP_PORT = 10809
+    const val DEFAULT_SOCKS_PORT = 20808
+    const val DEFAULT_HTTP_PORT = 20809
     const val FALLBACK_XRAY_VERSION = "v26.11.9"
 
     const val NO_PROXY_LIST =
@@ -155,6 +154,7 @@ object V2RayConfigBuilder {
             }
             val root = JSONObject()
                 .put("log", JSONObject().put("loglevel", "warning"))
+                .put("dns", buildDefaultDnsObject())
                 .put("inbounds", inbounds)
                 .put("outbounds", outbounds)
             ensurePrivateBypassRouting(root)
@@ -182,6 +182,21 @@ object V2RayConfigBuilder {
         return SUPPORTED_SCHEMES.any { lower.contains(it) }
     }
 
+    private fun buildDefaultDnsObject(): JSONObject = JSONObject()
+        .put(
+            "servers",
+            JSONArray()
+                .put("https://1.1.1.1/dns-query")
+                .put("https://8.8.8.8/dns-query")
+                .put("localhost")
+        )
+        .put("queryStrategy", "UseIPv4")
+
+    private fun buildSniffingObject(): JSONObject = JSONObject()
+        .put("enabled", true)
+        .put("destOverride", JSONArray().put("http").put("tls").put("quic"))
+        .put("routeOnly", true)
+
     private fun buildLocalInbounds(socksPort: Int, httpPort: Int): JSONArray {
         val socks = JSONObject()
             .put("tag", "local-socks")
@@ -194,34 +209,36 @@ object V2RayConfigBuilder {
                     .put("auth", "noauth")
                     .put("udp", true)
             )
-            .put(
-                "sniffing",
-                JSONObject()
-                    .put("enabled", true)
-                    .put("destOverride", JSONArray().put("http").put("tls"))
-            )
+            .put("sniffing", buildSniffingObject())
         val http = JSONObject()
             .put("tag", "local-http")
             .put("listen", "127.0.0.1")
             .put("port", httpPort)
             .put("protocol", "http")
             .put("settings", JSONObject())
+            .put("sniffing", buildSniffingObject())
         return JSONArray().put(socks).put(http)
     }
 
     private fun ensurePrivateBypassRouting(root: JSONObject) {
-        if (root.has("routing")) return
         val outbounds = root.optJSONArray("outbounds")
-        var hasDirect = false
+        var directTag = "direct"
         if (outbounds != null) {
+            var foundDirect: String? = null
             for (i in 0 until outbounds.length()) {
-                val tag = outbounds.optJSONObject(i)?.optString("tag")
+                val obj = outbounds.optJSONObject(i) ?: continue
+                val tag = obj.optString("tag")
                 if (tag == "direct") {
-                    hasDirect = true
+                    foundDirect = "direct"
                     break
                 }
+                if (foundDirect == null && obj.optString("protocol").equals("freedom", ignoreCase = true) && tag.isNotBlank()) {
+                    foundDirect = tag
+                }
             }
-            if (!hasDirect) {
+            if (foundDirect != null) {
+                directTag = foundDirect
+            } else {
                 outbounds.put(
                     JSONObject()
                         .put("tag", "direct")
@@ -229,6 +246,20 @@ object V2RayConfigBuilder {
                         .put("settings", JSONObject())
                 )
             }
+        }
+        if (root.has("routing")) {
+            val routing = root.optJSONObject("routing") ?: return
+            val existingRules = routing.optJSONArray("rules") ?: JSONArray()
+            val loopbackRule = JSONObject()
+                .put("type", "field")
+                .put("ip", JSONArray().put("127.0.0.0/8").put("::1/128"))
+                .put("outboundTag", directTag)
+            val merged = JSONArray().put(loopbackRule)
+            for (i in 0 until existingRules.length()) {
+                merged.put(existingRules.get(i))
+            }
+            routing.put("rules", merged)
+            return
         }
         val privateIps = JSONArray()
             .put("127.0.0.0/8")
@@ -239,7 +270,7 @@ object V2RayConfigBuilder {
         val rule = JSONObject()
             .put("type", "field")
             .put("ip", privateIps)
-            .put("outboundTag", "direct")
+            .put("outboundTag", directTag)
         root.put(
             "routing",
             JSONObject()
@@ -283,14 +314,16 @@ object V2RayConfigBuilder {
     }
 
     private fun parseVless(raw: String): ParsedProxyConfig {
-        val uri = URI(raw)
-        val uuid = uri.userInfo?.let { urlDecode(it) }?.trim().orEmpty()
+        val rawMain = raw.substringBefore("#")
+        val rawFragment = raw.substringAfter("#", "")
+        val uri = URI(rawMain)
+        val uuid = uri.rawUserInfo?.let { urlDecode(it) }?.trim().orEmpty()
         require(uuid.isNotEmpty()) { "VLESS URI is missing UUID" }
-        val host = uri.host?.trim().orEmpty()
+        val host = uri.host?.trim()?.removePrefix("[")?.removeSuffix("]").orEmpty()
         require(host.isNotEmpty()) { "VLESS URI is missing server host" }
         val port = if (uri.port > 0) uri.port else 443
         val params = parseQueryParams(uri.rawQuery)
-        val name = uri.rawFragment?.let { urlDecode(it) }?.trim()
+        val name = rawFragment.takeIf { it.isNotEmpty() }?.let { urlDecode(it).trim() }
             ?.takeIf { it.isNotEmpty() } ?: "VLESS $host:$port"
 
         val encryption = params["encryption"].orEmpty().ifBlank { "none" }
@@ -377,14 +410,16 @@ object V2RayConfigBuilder {
     }
 
     private fun parseTrojan(raw: String): ParsedProxyConfig {
-        val uri = URI(raw)
-        val password = uri.userInfo?.let { urlDecode(it) }?.trim().orEmpty()
+        val rawMain = raw.substringBefore("#")
+        val rawFragment = raw.substringAfter("#", "")
+        val uri = URI(rawMain)
+        val password = uri.rawUserInfo?.let { urlDecode(it) }?.trim().orEmpty()
         require(password.isNotEmpty()) { "Trojan URI is missing password" }
-        val host = uri.host?.trim().orEmpty()
+        val host = uri.host?.trim()?.removePrefix("[")?.removeSuffix("]").orEmpty()
         require(host.isNotEmpty()) { "Trojan URI is missing server host" }
         val port = if (uri.port > 0) uri.port else 443
         val params = parseQueryParams(uri.rawQuery)
-        val name = uri.rawFragment?.let { urlDecode(it) }?.trim()
+        val name = rawFragment.takeIf { it.isNotEmpty() }?.let { urlDecode(it).trim() }
             ?.takeIf { it.isNotEmpty() } ?: "Trojan $host:$port"
 
         val serverObj = JSONObject()
@@ -518,6 +553,7 @@ object V2RayConfigBuilder {
                 params["pbk"]?.takeIf { it.isNotBlank() }?.let { reality.put("publicKey", it) }
                 params["sid"]?.let { reality.put("shortId", it) }
                 params["spx"]?.takeIf { it.isNotBlank() }?.let { reality.put("spiderX", it) }
+                params["pqv"]?.takeIf { it.isNotBlank() }?.let { reality.put("mldsa65Verify", it) }
                 stream.put("realitySettings", reality)
             }
         }
@@ -525,6 +561,24 @@ object V2RayConfigBuilder {
         val hostHdr = params["host"]?.takeIf { it.isNotBlank() }
         val path = params["path"]?.takeIf { it.isNotBlank() } ?: "/"
         when (network) {
+            "tcp", "raw" -> {
+                if (params["headerType"].equals("http", ignoreCase = true)) {
+                    val req = JSONObject()
+                        .put("path", JSONArray().put(path))
+                    if (hostHdr != null) {
+                        val hosts = JSONArray()
+                        hostHdr.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach { hosts.put(it) }
+                        if (hosts.length() > 0) {
+                            req.put("headers", JSONObject().put("Host", hosts))
+                        }
+                    }
+                    val header = JSONObject()
+                        .put("type", "http")
+                        .put("request", req)
+                    val tcpKey = if (network == "raw") "rawSettings" else "tcpSettings"
+                    stream.put(tcpKey, JSONObject().put("header", header))
+                }
+            }
             "ws" -> {
                 val ws = JSONObject().put("path", path)
                 if (hostHdr != null) {
@@ -537,6 +591,7 @@ object V2RayConfigBuilder {
                     ?: params["path"]?.takeIf { it.isNotBlank() }
                     ?: ""
                 val grpc = JSONObject().put("serviceName", serviceName)
+                params["authority"]?.takeIf { it.isNotBlank() }?.let { grpc.put("authority", it) }
                 if (params["mode"].equals("multi", ignoreCase = true)) {
                     grpc.put("multiMode", true)
                 }
@@ -551,6 +606,9 @@ object V2RayConfigBuilder {
                 val xh = JSONObject().put("path", path)
                 if (hostHdr != null) xh.put("host", hostHdr)
                 params["mode"]?.takeIf { it.isNotBlank() }?.let { xh.put("mode", it) }
+                params["extra"]?.takeIf { it.isNotBlank() }?.let { extraRaw ->
+                    runCatching { JSONObject(extraRaw) }.getOrNull()?.let { xh.put("extra", it) }
+                }
                 stream.put("xhttpSettings", xh)
             }
             "http", "h2" -> {
@@ -587,9 +645,31 @@ object V2RayConfigBuilder {
 
     private fun decodeBase64Flexible(input: String): String {
         val cleaned = input.trim().replace("\n", "").replace("\r", "").replace(" ", "")
-            .replace('-', '+').replace('_', '/')
-        val padLen = (4 - cleaned.length % 4) % 4
-        val padded = cleaned + "=".repeat(padLen)
-        return String(Base64.getDecoder().decode(padded), Charsets.UTF_8)
+            .trimEnd('=')
+        if (cleaned.isEmpty()) return ""
+        val out = ByteArray((cleaned.length * 3) / 4)
+        var outPos = 0
+        var buf = 0
+        var bits = 0
+        for (ch in cleaned) {
+            val v = when (ch) {
+                in 'A'..'Z' -> ch.code - 'A'.code
+                in 'a'..'z' -> ch.code - 'a'.code + 26
+                in '0'..'9' -> ch.code - '0'.code + 52
+                '+', '-' -> 62
+                '/', '_' -> 63
+                else -> throw IllegalArgumentException("Invalid Base64 character: $ch")
+            }
+            buf = (buf shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                if (outPos < out.size) {
+                    out[outPos++] = ((buf ushr bits) and 0xFF).toByte()
+                }
+            }
+        }
+        val bytes = if (outPos == out.size) out else out.copyOf(outPos)
+        return String(bytes, Charsets.UTF_8)
     }
 }

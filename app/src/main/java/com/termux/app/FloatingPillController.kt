@@ -30,7 +30,8 @@ class FloatingPillController(
     private val floatingPill: LinearLayout,
     private val pillControlsBtn: ImageButton,
     private val pillCollapseBtn: TextView,
-    private val onOpenControls: () -> Unit
+    private val onOpenControls: () -> Unit,
+    private val onLongPressControls: (() -> Unit)? = null
 ) {
     companion object {
         private const val KEY_PILL_X_FRAC = "pill_x_frac"
@@ -115,6 +116,12 @@ class FloatingPillController(
         pillCollapseBtn.setOnTouchListener(dragListener)
 
         pillControlsBtn.setOnClickListener { onOpenControls() }
+        pillControlsBtn.setOnLongClickListener {
+            onLongPressControls?.let { cb ->
+                cb()
+                true
+            } ?: false
+        }
         pillCollapseBtn.setOnClickListener { toggleCollapsed() }
 
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)

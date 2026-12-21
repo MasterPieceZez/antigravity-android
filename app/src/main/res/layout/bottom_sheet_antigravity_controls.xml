@@ -1448,6 +1448,16 @@
                 </LinearLayout>
 
                 <Switch
+                    android:id="@+id/switch_backup_include_accounts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_backup_include_accounts"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12sp" />
+
+                <Switch
                     android:id="@+id/switch_auto_backup_reinstall"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

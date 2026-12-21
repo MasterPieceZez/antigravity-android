@@ -7,10 +7,12 @@ import android.system.Os
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 data class AccountProfile(
     val id: String,
@@ -91,11 +93,127 @@ class AndroidKeystoreCredentialCipher(
         }
     }
 
+    internal fun resetKey() {
+        runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(keyAlias)) ks.deleteEntry(keyAlias)
+        }
+    }
+
     companion object {
         private val MAGIC = byteArrayOf(
             'A'.code.toByte(), 'G'.code.toByte(), 'Y'.code.toByte(), 'E'.code.toByte(),
             'N'.code.toByte(), 'C'.code.toByte(), '1'.code.toByte(), 0
         )
+    }
+}
+
+/**
+ * Wraps [AndroidKeystoreCredentialCipher] with automatic corrupted-alias recovery and an
+ * app-private AES-256-GCM fallback key in [fallbackKeyDir] (outside Termux HOME, 0600) so
+ * custom ROMs with broken or unreliable Keymaster/Keymint HALs do not silently break
+ * account snapshots or '+ Add Account'.
+ */
+class ResilientCredentialCipher(
+    private val fallbackKeyDir: File,
+    keyAlias: String = "agy_account_snapshot_v1",
+    private val primary: CredentialCipher = AndroidKeystoreCredentialCipher(keyAlias)
+) : CredentialCipher {
+    private val fallbackLock = Any()
+
+    private val fallbackKeyFile: File
+        get() = File(fallbackKeyDir, FALLBACK_KEY_FILE)
+
+    private fun getOrCreateFallbackKey(): SecretKey = synchronized(fallbackLock) {
+        val file = fallbackKeyFile
+        if (file.isFile) {
+            val existing = file.readBytes()
+            if (existing.size == 32) {
+                return SecretKeySpec(existing, "AES")
+            }
+        }
+        fallbackKeyDir.mkdirs()
+        runCatching { Os.chmod(fallbackKeyDir.absolutePath, 0b111000000) } // 0700
+        val keyBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val tmp = File(fallbackKeyDir, "$FALLBACK_KEY_FILE.tmp")
+        tmp.writeBytes(ByteArray(0))
+        runCatching { Os.chmod(tmp.absolutePath, 0b110000000) } // 0600
+        tmp.writeBytes(keyBytes)
+        runCatching { Os.chmod(tmp.absolutePath, 0b110000000) } // 0600
+        if (!tmp.renameTo(file)) {
+            file.writeBytes(keyBytes)
+            runCatching { Os.chmod(file.absolutePath, 0b110000000) }
+            tmp.delete()
+        }
+        SecretKeySpec(keyBytes, "AES")
+    }
+
+    private fun encryptWithFallback(plain: ByteArray): Result<ByteArray> = runCatching {
+        val key = getOrCreateFallbackKey()
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        val ct = cipher.doFinal(plain)
+        val out = ByteArray(FALLBACK_MAGIC.size + 1 + iv.size + ct.size)
+        System.arraycopy(FALLBACK_MAGIC, 0, out, 0, FALLBACK_MAGIC.size)
+        out[FALLBACK_MAGIC.size] = iv.size.toByte()
+        System.arraycopy(iv, 0, out, FALLBACK_MAGIC.size + 1, iv.size)
+        System.arraycopy(ct, 0, out, FALLBACK_MAGIC.size + 1 + iv.size, ct.size)
+        out
+    }
+
+    private fun decryptWithFallback(data: ByteArray): Result<ByteArray> = runCatching {
+        val ivLen = data[FALLBACK_MAGIC.size].toInt() and 0xFF
+        if (ivLen < 12 || data.size <= FALLBACK_MAGIC.size + 1 + ivLen) {
+            throw IllegalArgumentException("Corrupted fallback credential header")
+        }
+        val file = fallbackKeyFile
+        if (!file.isFile) {
+            throw IllegalStateException("Fallback credential key not found")
+        }
+        val keyBytes = file.readBytes()
+        if (keyBytes.size != 32) {
+            throw IllegalStateException("Corrupted fallback credential key")
+        }
+        val iv = data.copyOfRange(FALLBACK_MAGIC.size + 1, FALLBACK_MAGIC.size + 1 + ivLen)
+        val ct = data.copyOfRange(FALLBACK_MAGIC.size + 1 + ivLen, data.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+        cipher.doFinal(ct)
+    }
+
+    override fun encrypt(plain: ByteArray): Result<ByteArray> {
+        val first = primary.encrypt(plain)
+        if (first.isSuccess) return first
+        if (primary is AndroidKeystoreCredentialCipher) {
+            primary.resetKey()
+            val retry = primary.encrypt(plain)
+            if (retry.isSuccess) return retry
+        }
+        return encryptWithFallback(plain)
+    }
+
+    override fun decrypt(data: ByteArray): Result<ByteArray> {
+        if (hasMagic(data, FALLBACK_MAGIC)) {
+            return decryptWithFallback(data)
+        }
+        return primary.decrypt(data)
+    }
+
+    companion object {
+        private const val FALLBACK_KEY_FILE = "agy_account_fallback.key"
+        internal val FALLBACK_MAGIC = byteArrayOf(
+            'A'.code.toByte(), 'G'.code.toByte(), 'Y'.code.toByte(), 'E'.code.toByte(),
+            'N'.code.toByte(), 'C'.code.toByte(), '2'.code.toByte(), 0
+        )
+
+        private fun hasMagic(data: ByteArray, magic: ByteArray): Boolean {
+            if (data.size <= magic.size + 2) return false
+            for (i in magic.indices) {
+                if (data[i] != magic[i]) return false
+            }
+            return true
+        }
     }
 }
 
@@ -202,9 +320,16 @@ class AntigravityAccountManager(
 
     private fun hasActiveFiles() = primaryTokenFile.exists() || jetskiTokenFile.exists() || userScopeFile.exists()
 
+    private fun hasActiveTokenFiles() = primaryTokenFile.exists() || jetskiTokenFile.exists()
+
     /** Null means first sign-in. Failure to preserve an existing account aborts the operation. */
     fun prepareForNewAccountLogin(): AccountProfile? = synchronized(lock) {
-        if (!hasActiveFiles()) return null
+        if (!hasActiveTokenFiles()) {
+            if (userScopeFile.exists()) {
+                runCatching { userScopeFile.delete() }
+            }
+            return null
+        }
         val saved = checkNotNull(captureActiveAccountLockedIfPresent()) { "Cannot save the current account" }
         check(listAccounts(refreshActive = false).any { it.id == saved.id && it.isActive }) {
             "Current profile was not saved"
@@ -229,6 +354,115 @@ class AntigravityAccountManager(
             return false
         }
         return targetDir.deleteRecursively()
+    }
+
+    /**
+     * Exports all readable saved accounts (plus the active account) as plaintext portable
+     * snapshots into [exportDir] so they can be archived in an opt-in private backup and
+     * re-encrypted under a new device/ROM's Keystore on restore.
+     */
+    fun exportPortableAccounts(exportDir: File): Int = synchronized(lock) {
+        captureActiveAccountLockedIfPresent()
+        val dirs = accountsRoot.listFiles()?.filter { it.isDirectory } ?: return 0
+        var exported = 0
+        for (dir in dirs) {
+            val decPrimary = readDecryptedCredential(File(dir, FILE_PRIMARY_TOKEN)) ?: continue
+            val decJetski = readDecryptedCredential(File(dir, FILE_JETSKI_TOKEN)) ?: continue
+            val decScope = readDecryptedCredential(File(dir, FILE_USER_SCOPE)) ?: continue
+            if (decPrimary is DecryptedCredential.Absent && decJetski is DecryptedCredential.Absent) {
+                continue
+            }
+            val meta = readMeta(dir, dir.name, null) ?: continue
+            val outDir = File(exportDir, dir.name)
+            ensureSecureDir(exportDir)
+            ensureSecureDir(outDir)
+            if (decPrimary is DecryptedCredential.Present) {
+                atomicWriteBytes(File(outDir, FILE_PRIMARY_TOKEN), decPrimary.bytes)
+            }
+            if (decJetski is DecryptedCredential.Present) {
+                atomicWriteBytes(File(outDir, FILE_JETSKI_TOKEN), decJetski.bytes)
+            }
+            if (decScope is DecryptedCredential.Present) {
+                atomicWriteBytes(File(outDir, FILE_USER_SCOPE), decScope.bytes)
+            }
+            writeMeta(outDir, meta)
+            exported++
+        }
+        exported
+    }
+
+    /**
+     * Imports portable plaintext account snapshots from [importDir] into [accountsRoot],
+     * re-encrypting each credential with this device's active [cipher].
+     */
+    fun importPortableAccounts(importDir: File): Int = synchronized(lock) {
+        val dirs = importDir.listFiles()?.filter { it.isDirectory } ?: return 0
+        var imported = 0
+        for (dir in dirs) {
+            val srcPrimary = File(dir, FILE_PRIMARY_TOKEN)
+            val srcJetski = File(dir, FILE_JETSKI_TOKEN)
+            val srcScope = File(dir, FILE_USER_SCOPE)
+            if (!srcPrimary.isFile && !srcJetski.isFile) continue
+
+            val fallbackEmail = readEmailFromTokenFile(srcPrimary, encrypted = false)
+                ?: readEmailFromTokenFile(srcJetski, encrypted = false)
+            val meta = readMeta(dir, dir.name, fallbackEmail) ?: continue
+            val targetId = accountIdForEmail(meta.email)
+            val dstDir = File(accountsRoot, targetId)
+            ensureSecureDir(accountsRoot)
+            ensureSecureDir(dstDir)
+
+            val okPrimary = copyCredentialIfPresent(srcPrimary, File(dstDir, FILE_PRIMARY_TOKEN))
+            val okJetski = copyCredentialIfPresent(srcJetski, File(dstDir, FILE_JETSKI_TOKEN))
+            val okScope = copyCredentialIfPresent(srcScope, File(dstDir, FILE_USER_SCOPE))
+            if (!okPrimary || !okJetski || !okScope) continue
+
+            writeMeta(dstDir, meta.copy(id = targetId))
+            imported++
+        }
+        imported
+    }
+
+    /**
+     * Self-heals account state after an in-place (Lite) app update or backup restore:
+     * 1. Captures the currently active account using the current (resilient) cipher.
+     * 2. Removes an orphaned credential-user-scope file when no OAuth token files exist.
+     * 3. Prunes inactive snapshots whose credentials cannot be decrypted on this device/ROM.
+     */
+    fun reconcileAccountsAfterUpdateOrRestore(): Int = synchronized(lock) {
+        var repaired = 0
+        if (!hasActiveTokenFiles()) {
+            if (userScopeFile.exists() && runCatching { userScopeFile.delete() }.getOrDefault(false)) {
+                repaired++
+            }
+        } else {
+            if (captureActiveAccountLockedIfPresent() != null) {
+                repaired++
+            }
+        }
+        val activeEmail = getActiveEmail()?.lowercase()
+        val dirs = accountsRoot.listFiles()?.filter { it.isDirectory } ?: return repaired
+        for (dir in dirs) {
+            val meta = readMeta(dir, dir.name, null)
+            if (meta != null && activeEmail != null && meta.email.equals(activeEmail, ignoreCase = true)) {
+                continue
+            }
+            val snapPrimary = File(dir, FILE_PRIMARY_TOKEN)
+            val snapJetski = File(dir, FILE_JETSKI_TOKEN)
+            val hasAnyToken = snapPrimary.isFile || snapJetski.isFile
+            if (!hasAnyToken) {
+                if (dir.deleteRecursively()) repaired++
+                continue
+            }
+            val snapScope = File(dir, FILE_USER_SCOPE)
+            val decPrimary = readDecryptedCredential(snapPrimary)
+            val decJetski = readDecryptedCredential(snapJetski)
+            val decScope = readDecryptedCredential(snapScope)
+            if (decPrimary == null || decJetski == null || decScope == null) {
+                if (dir.deleteRecursively()) repaired++
+            }
+        }
+        repaired
     }
 
     /**
@@ -327,8 +561,67 @@ class AntigravityAccountManager(
                 rawBytes
             }
             val content = plainBytes.toString(Charsets.UTF_8)
-            EMAIL_JSON_REGEX.find(content)?.groupValues?.getOrNull(1)?.let { unescapeJson(it) }?.trim()?.ifBlank { null }
+            extractEmailFromTokenJson(content)
         }.getOrNull()
+    }
+
+    private fun extractEmailFromTokenJson(content: String): String? {
+        EMAIL_JSON_REGEX.find(content)?.groupValues?.getOrNull(1)
+            ?.let { unescapeJson(it).trim() }
+            ?.takeIf { it.contains('@') }
+            ?.let { return it }
+
+        for (regex in FALLBACK_EMAIL_JSON_REGEXES) {
+            regex.find(content)?.groupValues?.getOrNull(1)
+                ?.let { unescapeJson(it).trim() }
+                ?.takeIf { it.contains('@') }
+                ?.let { return it }
+        }
+
+        val jwt = ID_TOKEN_JSON_REGEX.find(content)?.groupValues?.getOrNull(1)?.let { unescapeJson(it) }
+        if (!jwt.isNullOrBlank()) {
+            val parts = jwt.split('.')
+            if (parts.size >= 2) {
+                val payload = decodeBase64Url(parts[1])?.toString(Charsets.UTF_8)
+                if (!payload.isNullOrBlank()) {
+                    for (regex in FALLBACK_EMAIL_JSON_REGEXES) {
+                        regex.find(payload)?.groupValues?.getOrNull(1)
+                            ?.let { unescapeJson(it).trim() }
+                            ?.takeIf { it.contains('@') }
+                            ?.let { return it }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun decodeBase64Url(input: String): ByteArray? {
+        val clean = input.trim().trimEnd('=')
+        if (clean.isEmpty()) return null
+        val out = ByteArray((clean.length * 3) / 4)
+        var outPos = 0
+        var buf = 0
+        var bits = 0
+        for (ch in clean) {
+            val v = when (ch) {
+                in 'A'..'Z' -> ch.code - 'A'.code
+                in 'a'..'z' -> ch.code - 'a'.code + 26
+                in '0'..'9' -> ch.code - '0'.code + 52
+                '-', '+' -> 62
+                '_', '/' -> 63
+                else -> return null
+            }
+            buf = (buf shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                if (outPos < out.size) {
+                    out[outPos++] = ((buf ushr bits) and 0xFF).toByte()
+                }
+            }
+        }
+        return if (outPos == out.size) out else out.copyOf(outPos)
     }
 
     private fun readMeta(dir: File, fallbackId: String, fallbackEmail: String?): AccountProfile? {
@@ -495,6 +788,9 @@ class AntigravityAccountManager(
 
     companion object {
         private const val PREFS_NAME = "antigravity_prefs"
+
+        fun createDefaultCipher(context: Context): CredentialCipher =
+            ResilientCredentialCipher(context.applicationContext.noBackupFilesDir)
         private const val KEY_AUTO_SWITCH_QUOTA = "auto_switch_quota_exhausted"
         private const val FILE_META = "meta.json"
         private const val FILE_PRIMARY_TOKEN = "antigravity-oauth-token"
@@ -502,6 +798,12 @@ class AntigravityAccountManager(
         private const val FILE_USER_SCOPE = "credential-user-scope"
         const val DEFAULT_QUOTA_COOLDOWN_MS = 30L * 60L * 1000L
         private val EMAIL_JSON_REGEX = Regex(""""id_token_email"\s*:\s*"([^"]+)"""")
+        private val FALLBACK_EMAIL_JSON_REGEXES = listOf(
+            Regex(""""account_email"\s*:\s*"([^"]+)""""),
+            Regex(""""user_email"\s*:\s*"([^"]+)""""),
+            Regex(""""email"\s*:\s*"([^"]+)"""")
+        )
+        private val ID_TOKEN_JSON_REGEX = Regex(""""id_token"\s*:\s*"([^"]+)"""")
 
         fun accountIdForEmail(email: String): String {
             val digest = MessageDigest.getInstance("SHA-256")

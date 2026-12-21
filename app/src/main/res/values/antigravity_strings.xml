@@ -231,6 +231,13 @@
     <string name="agy_lang_system">System</string>
     <string name="agy_lang_english">English</string>
     <string name="agy_lang_persian">فارسی</string>
+    <string name="agy_lang_russian">Русский</string>
+    <string name="agy_lang_chinese_simplified">简体中文</string>
+    <string name="agy_lang_arabic">العربية</string>
+    <string name="agy_lang_spanish">Español</string>
+    <string name="agy_lang_turkish">Türkçe</string>
+    <string name="agy_lang_hebrew">עברית</string>
+    <string name="agy_lang_hindi">हिन्दी</string>
     <string name="agy_dialog_app_language_title">Choose App Language</string>
     <string name="agy_btn_browse_files">Browse Files</string>
     <string name="agy_toast_no_file_manager">No system Files app found to open Antigravity storage</string>
@@ -347,7 +354,7 @@
     <string name="agy_changelog_version_pill">Version %1$s (build %2$d)</string>
     <string name="agy_changelog_v130_body">• App Lock (Biometric, Numeric PIN &amp; 3×3 Pattern) with configurable auto-lock delay and Recent Apps privacy\n• Offline animated Antigravity/Gemini splash screen with lazy memory reclaim\n• Redesigned accordion Control Center, Hub-themed dialogs, and smooth morphing floating pill\n• In-app OAuth &amp; addon popups + Remote Hub Basic Auth, self-signed SSL prompt, profile editing, and credential clearing\n• Instant Smart BiDi &amp; Persian UI translations + native English/Persian localization\n• Download filename/MIME repair, redacted diagnostics export, opt-in beta updates, multi-tab terminal Paste/Clear, and Gram (TON) support</string>
     <string name="agy_changelog_v131_body">• Complete Persian UI translations for new model names (Gemini Helium &amp; dynamic Gemini/Claude patterns), chat/quick-open menus, paid-plan notices, and diff counts\n• Added Daramet (@Masterpiecezez) support alongside Gram (TON) in the Donate dialog and docs\n• Control Center polish: expand-downward anchored sheet, hidden duplicate summaries, 2-line resource card, and live Hub status polling\n• Destructive red confirm dialogs &amp; RTL button-bar alignment + Remote Hub cleanup, LTR URL field, inline validation, and delete/clear/QR confirmations\n• Left-to-right swipe gesture to jump back to Projects\n• Faster batched QR rendering, leaner BiDi/i18n DOM scanning, pre-download SHA-256 verification, smoother pill collapse, and reconnect/Custom Hub fixes</string>
-    <string name="agy_changelog_v132_beta_body">• Built-in in-app V2Ray / Xray-core proxy support (local SOCKS5/HTTP, no VpnService)\n• Supports vless:// (TLS/REALITY/WS/gRPC/XHTTP), vmess://, trojan://, ss://, subscriptions, QR scan, and raw JSON\n• On-demand Xray-core downloader with SHA2-256 verification plus offline binary/ZIP import\n• Per-part routing toggles: Antigravity Hub (agy), Downloads &amp; Updates, WebView (OAuth/Remote), and Built-in Terminal (CLI)\n• Encrypted profile storage (Android Keystore), latency testing, and redacted diagnostics protection</string>
+    <string name="agy_changelog_v132_beta_body">• Built-in in-app V2Ray / Xray-core proxy (dedicated ports 20808/20809, no VpnService) with per-part routing for Hub, Downloads, WebView, and Terminal\n• Full protocol &amp; geo-routing support: vless:// (REALITY/pqv/WS/gRPC/XHTTP+extra), vmess://, trojan://, ss://, raw JSON, saved subscriptions, QR scan, geoip/geosite.dat, and DoH DNS\n• Batch latency ping + auto-select fastest node, startup auto-failover, crash watchdog, Idle Sleep Xray stop, and Go memory cap (GOMEMLIMIT=48MiB)\n• Custom ROM Keystore self-healing (ResilientCredentialCipher + JWT email fallback) fixing post-restore account &amp; Add Account errors automatically on Lite Update\n• Opt-in portable accounts &amp; proxy backup toggle + 7 new app languages (Russian, Simplified Chinese, Arabic, Spanish, Turkish, Hebrew, Hindi)</string>
     <string name="agy_section_proxy">V2Ray / Proxy</string>
     <string name="agy_proxy_summary_off">OFF</string>
     <string name="agy_proxy_summary_on">ON</string>
@@ -389,4 +396,22 @@
     <string name="agy_proxy_toast_core_ok">Xray-core %1$s ready</string>
     <string name="agy_proxy_toast_core_fail">Xray-core install failed: %1$s</string>
     <string name="agy_proxy_toast_deleted">Removed profile</string>
+    <string name="agy_qs_proxy_tile_label">Antigravity Proxy</string>
+    <string name="agy_shortcut_proxy_short">Toggle Proxy</string>
+    <string name="agy_shortcut_proxy_long">Toggle Built-in Proxy</string>
+    <string name="agy_proxy_latency_timeout">Timeout</string>
+    <string name="agy_proxy_action_copy_uri">Copy share URI</string>
+    <string name="agy_proxy_action_rename">Rename profile</string>
+    <string name="agy_proxy_action_test_all">Test all &amp; sort fastest</string>
+    <string name="agy_proxy_action_prune_dead">Remove unreachable profiles</string>
+    <string name="agy_proxy_toast_uri_copied">Proxy URI copied</string>
+    <string name="agy_proxy_toast_renamed">Profile renamed</string>
+    <string name="agy_proxy_toast_pruned">Removed %1$d unreachable profile(s)</string>
+    <string name="agy_proxy_toast_none_unreachable">No unreachable profiles to remove</string>
+    <string name="agy_quick_actions_title">Quick Actions</string>
+    <string name="agy_quick_action_toggle_proxy_on">Turn Proxy Off</string>
+    <string name="agy_quick_action_toggle_proxy_off">Turn Proxy On</string>
+    <string name="agy_quick_action_switch_account">Switch Account</string>
+    <string name="agy_quick_action_reload_hub">Reload Hub</string>
+    <string name="agy_quick_action_open_terminal">Open Terminal</string>
 </resources>
