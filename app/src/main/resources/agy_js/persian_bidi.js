@@ -167,15 +167,149 @@
     var RE_YES_RULE_GLOBAL = /^Yes,\s*save rule for\s+'(.+?)'\s+globally$/i;
     var RE_ALLOW_Q = /^Allow\s+(.+?)\?$/i;
     var RE_SAVE_RULE_Q = /^Save rule to always allow\s+(.+?)\?$/i;
+    var RE_SEND_FEEDBACK_AS = /^Send feedback as\s+(.+)$/i;
 
     var DYNAMIC_L10N = {
-        'ar': { seeAll: 'عرض الكل', showAll: 'إظهار الكل', showMore: 'إظهار المزيد', convs: 'محادثات', pinned: 'مثبّتة', filesChanged: 'ملفات معدّلة', files: 'ملفات', changes: 'تغييرات', secAgo: 'ثانية مضت', minAgo: 'دقيقة مضت', hrAgo: 'ساعة مضت', dayAgo: 'يوم مضى', wkAgo: 'أسبوع مضى', left: 'متبقي', used: 'مستخدم', resetsIn: 'إعادة التعيين خلال ' },
-        'he': { seeAll: 'הצג הכל', showAll: 'הצג הכל', showMore: 'הצג עוד', convs: 'שיחות', pinned: 'נעוצות', filesChanged: 'קבצים שונו', files: 'קבצים', changes: 'שינויים', secAgo: 'שניות', minAgo: 'דקות', hrAgo: 'שעות', dayAgo: 'ימים', wkAgo: 'שבועות', left: 'נותר', used: 'בשימוש', resetsIn: 'מתאפס בעוד ' },
-        'ru': { seeAll: 'Показать все', showAll: 'Показать все', showMore: 'Показать ещё', convs: 'чатов', pinned: 'закреплено', filesChanged: 'файлов изменено', files: 'файлов', changes: 'изменений', secAgo: 'сек. назад', minAgo: 'мин. назад', hrAgo: 'ч. назад', dayAgo: 'дн. назад', wkAgo: 'нед. назад', left: 'осталось', used: 'использовано', resetsIn: 'Сброс через ' },
-        'zh-CN': { seeAll: '查看全部', showAll: '显示全部', showMore: '显示更多', convs: '个对话', pinned: '已置顶', filesChanged: '个文件已更改', files: '个文件', changes: '处更改', secAgo: '秒前', minAgo: '分钟前', hrAgo: '小时前', dayAgo: '天前', wkAgo: '周前', left: '剩余', used: '已用', resetsIn: '重置倒计时 ' },
-        'es': { seeAll: 'Ver todo', showAll: 'Mostrar todo', showMore: 'Mostrar más', convs: 'conversaciones', pinned: 'fijadas', filesChanged: 'archivos modificados', files: 'archivos', changes: 'cambios', secAgo: 's atrás', minAgo: 'min atrás', hrAgo: 'h atrás', dayAgo: 'd atrás', wkAgo: 'sem atrás', left: 'restante', used: 'usado', resetsIn: 'Se restablece en ' },
-        'tr': { seeAll: 'Tümünü gör', showAll: 'Tümünü göster', showMore: 'Daha fazla göster', convs: 'sohbet', pinned: 'sabitlendi', filesChanged: 'dosya değişti', files: 'dosya', changes: 'değişiklik', secAgo: 'sn önce', minAgo: 'dk önce', hrAgo: 'sa önce', dayAgo: 'gün önce', wkAgo: 'hf önce', left: 'kaldı', used: 'kullanıldı', resetsIn: 'Sıfırlanma: ' },
-        'hi': { seeAll: 'सभी देखें', showAll: 'सभी दिखाएं', showMore: 'और दिखाएं', convs: 'चैट', pinned: 'पिन किए गए', filesChanged: 'फ़ाइलें बदलीं', files: 'फ़ाइलें', changes: 'बदलाव', secAgo: 'सेकंड पहले', minAgo: 'मिनट पहले', hrAgo: 'घंटे पहले', dayAgo: 'दिन पहले', wkAgo: 'सप्ताह पहले', left: 'शेष', used: 'उपयोग किया गया', resetsIn: 'रीसेट: ' }
+        'ar': {
+            seeAll: 'عرض الكل', showAll: 'إظهار الكل', showMore: 'إظهار المزيد', showSub: 'إظهار المرسَلة',
+            convs: 'محادثات', pinned: 'مثبّتة', filesChanged: 'ملفات معدّلة', files: 'ملفات', changes: 'تغييرات',
+            secAgo: 'ثانية مضت', minAgo: 'دقيقة مضت', hrAgo: 'ساعة مضت', dayAgo: 'يوم مضى', wkAgo: 'أسبوع مضى',
+            left: 'متبقي', used: 'مستخدم', resetsIn: 'إعادة التعيين خلال ', expiresIn: 'ينتهي خلال ',
+            aiCredits: 'رصيد الذكاء الاصطناعي المتاح: ', yourPlan: 'خطتك: ', hLimit: 'حد {n} ساعات',
+            startPro: 'بدء اشتراك Pro المدفوع مقابل ',
+            weeklyUsed: 'لقد استخدمت جزءاً من الحد الأسبوعي، وسيتم تحديثه بالكامل خلال ',
+            fiveHUsed: 'لقد استخدمت جزءاً من حد 5 ساعات، وسيتم تحديثه بالكامل خلال ',
+            chooseVoice: 'اختر صوت ', geminiLive: 'مدعوم بواسطة Gemini Live · ',
+            defaultTag: 'افتراضي', sendFeedbackAs: 'إرسال الملاحظات باسم ',
+            yesAlwaysConv: 'نعم، واسمح دائماً بـ «{x}» في هذه المحادثة',
+            yesAlways: 'نعم، واسمح دائماً بـ «{x}»',
+            yesAllowConv: 'نعم، اسمح بـ «{x}» في هذه المحادثة',
+            yesAlwaysPlain: 'نعم، اسمح دائماً بـ {x}',
+            yesRuleConv: 'نعم، احفظ القاعدة لـ «{x}» في هذه المحادثة',
+            yesRuleGlobal: 'نعم، احفظ القاعدة لـ «{x}» عالمياً',
+            allowQ: 'السماح بـ {x}؟', saveRuleQ: 'حفظ قاعدة للسماح دائماً بـ {x}؟',
+            visitLegalPre: 'تفضل بزيارة ', visitLegalPost: ' لطلب تغييرات في المحتوى لأسباب قانونية.'
+        },
+        'he': {
+            seeAll: 'הצג הכל', showAll: 'הצג הכל', showMore: 'הצג עוד', showSub: 'הצג שנשלחו',
+            convs: 'שיחות', pinned: 'נעוצות', filesChanged: 'קבצים שונו', files: 'קבצים', changes: 'שינויים',
+            secAgo: 'שניות', minAgo: 'דקות', hrAgo: 'שעות', dayAgo: 'ימים', wkAgo: 'שבועות',
+            left: 'נותר', used: 'בשימוש', resetsIn: 'מתאפס בעוד ', expiresIn: 'פג תוקף בעוד ',
+            aiCredits: 'קרדיטים זמינים ל-AI: ', yourPlan: 'התוכנית שלך: ', hLimit: 'מגבלת {n} שעות',
+            startPro: 'התחל מנוי Pro בתשלום ב-',
+            weeklyUsed: 'השתמשת בחלק מהמגבלה השבועית שלך, היא תתחדש במלואה בעוד ',
+            fiveHUsed: 'השתמשת בחלק ממגבלת 5 השעות שלך, היא תתחדש במלואה בעוד ',
+            chooseVoice: 'בחר את הקול של ', geminiLive: 'מופעל על ידי Gemini Live · ',
+            defaultTag: 'ברירת מחדל', sendFeedbackAs: 'שלח משוב בתור ',
+            yesAlwaysConv: 'כן, ואפשר תמיד את "{x}" בשיחה זו',
+            yesAlways: 'כן, ואפשר תמיד את "{x}"',
+            yesAllowConv: 'כן, אפשר את "{x}" בשיחה זו',
+            yesAlwaysPlain: 'כן, אפשר תמיד {x}',
+            yesRuleConv: 'כן, שמור כלל עבור "{x}" בשיחה זו',
+            yesRuleGlobal: 'כן, שמור כלל עבור "{x}" באופן גלובלי',
+            allowQ: 'לאפשר את {x}?', saveRuleQ: 'לשמור כלל שיאפשר תמיד את {x}?',
+            visitLegalPre: 'בקר ב-', visitLegalPost: ' כדי לבקש שינויי תוכן מסיבות משפטיות.'
+        },
+        'ru': {
+            seeAll: 'Показать все', showAll: 'Показать все', showMore: 'Показать ещё', showSub: 'Показать отправленные',
+            convs: 'чатов', pinned: 'закреплено', filesChanged: 'файлов изменено', files: 'файлов', changes: 'изменений',
+            secAgo: 'сек. назад', minAgo: 'мин. назад', hrAgo: 'ч. назад', dayAgo: 'дн. назад', wkAgo: 'нед. назад',
+            left: 'осталось', used: 'использовано', resetsIn: 'Сброс через ', expiresIn: 'Истекает через ',
+            aiCredits: 'Доступно кредитов ИИ: ', yourPlan: 'Ваш тариф: ', hLimit: 'Лимит {n} ч',
+            startPro: 'Подключить платный Pro за ',
+            weeklyUsed: 'Вы использовали часть недельного лимита; он полностью обновится через ',
+            fiveHUsed: 'Вы использовали часть 5-часового лимита; он полностью обновится через ',
+            chooseVoice: 'Выберите голос ', geminiLive: 'На базе Gemini Live · ',
+            defaultTag: 'По умолчанию', sendFeedbackAs: 'Отправить отзыв как ',
+            yesAlwaysConv: 'Да, и всегда разрешать «{x}» в этом чате',
+            yesAlways: 'Да, и всегда разрешать «{x}»',
+            yesAllowConv: 'Да, разрешить «{x}» в этом чате',
+            yesAlwaysPlain: 'Да, всегда разрешать {x}',
+            yesRuleConv: 'Да, сохранить правило для «{x}» в этом чате',
+            yesRuleGlobal: 'Да, сохранить правило для «{x}» глобально',
+            allowQ: 'Разрешить {x}?', saveRuleQ: 'Сохранить правило, чтобы всегда разрешать {x}?',
+            visitLegalPre: 'Посетите ', visitLegalPost: ', чтобы запросить изменение контента по юридическим причинам.'
+        },
+        'zh-CN': {
+            seeAll: '查看全部', showAll: '显示全部', showMore: '显示更多', showSub: '显示已提交',
+            convs: '个对话', pinned: '已置顶', filesChanged: '个文件已更改', files: '个文件', changes: '处更改',
+            secAgo: '秒前', minAgo: '分钟前', hrAgo: '小时前', dayAgo: '天前', wkAgo: '周前',
+            left: '剩余', used: '已用', resetsIn: '重置倒计时 ', expiresIn: '过期倒计时 ',
+            aiCredits: '可用 AI 额度：', yourPlan: '当前套餐：', hLimit: '{n}小时限额',
+            startPro: '开通付费 Pro：',
+            weeklyUsed: '您已使用部分每周限额，将在以下时间后完全刷新：',
+            fiveHUsed: '您已使用部分 5 小时限额，将在以下时间后完全刷新：',
+            chooseVoice: '选择语音：', geminiLive: '由 Gemini Live 提供支持 · ',
+            defaultTag: '默认', sendFeedbackAs: '以此身份发送反馈：',
+            yesAlwaysConv: '是，并在此对话中始终允许“{x}”',
+            yesAlways: '是，并始终允许“{x}”',
+            yesAllowConv: '是，在此对话中允许“{x}”',
+            yesAlwaysPlain: '是，始终允许 {x}',
+            yesRuleConv: '是，在此对话中为“{x}”保存规则',
+            yesRuleGlobal: '是，全局保存“{x}”的规则',
+            allowQ: '允许 {x}？', saveRuleQ: '保存规则以始终允许 {x}？',
+            visitLegalPre: '访问', visitLegalPost: '以出于法律原因请求更改内容。'
+        },
+        'es': {
+            seeAll: 'Ver todo', showAll: 'Mostrar todo', showMore: 'Mostrar más', showSub: 'Mostrar enviados',
+            convs: 'conversaciones', pinned: 'fijadas', filesChanged: 'archivos modificados', files: 'archivos', changes: 'cambios',
+            secAgo: 's atrás', minAgo: 'min atrás', hrAgo: 'h atrás', dayAgo: 'd atrás', wkAgo: 'sem atrás',
+            left: 'restante', used: 'usado', resetsIn: 'Se restablece en ', expiresIn: 'Caduca en ',
+            aiCredits: 'Créditos de IA disponibles: ', yourPlan: 'Tu plan: ', hLimit: 'Límite de {n} h',
+            startPro: 'Iniciar Pro de pago por ',
+            weeklyUsed: 'Has usado parte de tu límite semanal; se restablecerá por completo en ',
+            fiveHUsed: 'Has usado parte de tu límite de 5 horas; se restablecerá por completo en ',
+            chooseVoice: 'Elegir voz de ', geminiLive: 'Con tecnología de Gemini Live · ',
+            defaultTag: 'Predeterminado', sendFeedbackAs: 'Enviar comentarios como ',
+            yesAlwaysConv: 'Sí, y permitir siempre "{x}" en esta conversación',
+            yesAlways: 'Sí, y permitir siempre "{x}"',
+            yesAllowConv: 'Sí, permitir "{x}" en esta conversación',
+            yesAlwaysPlain: 'Sí, permitir siempre {x}',
+            yesRuleConv: 'Sí, guardar regla para "{x}" en esta conversación',
+            yesRuleGlobal: 'Sí, guardar regla para "{x}" globalmente',
+            allowQ: '¿Permitir {x}?', saveRuleQ: '¿Guardar regla para permitir siempre {x}?',
+            visitLegalPre: 'Visita ', visitLegalPost: ' para solicitar cambios de contenido por motivos legales.'
+        },
+        'tr': {
+            seeAll: 'Tümünü gör', showAll: 'Tümünü göster', showMore: 'Daha fazla göster', showSub: 'Gönderilenleri göster',
+            convs: 'sohbet', pinned: 'sabitlendi', filesChanged: 'dosya değişti', files: 'dosya', changes: 'değişiklik',
+            secAgo: 'sn önce', minAgo: 'dk önce', hrAgo: 'sa önce', dayAgo: 'gün önce', wkAgo: 'hf önce',
+            left: 'kaldı', used: 'kullanıldı', resetsIn: 'Sıfırlanma: ', expiresIn: 'Süre sonu: ',
+            aiCredits: 'Kullanılabilir yapay zeka kredisi: ', yourPlan: 'Planınız: ', hLimit: '{n} saatlik sınır',
+            startPro: 'Ücretli Pro başlat: ',
+            weeklyUsed: 'Haftalık sınırınızın bir kısmını kullandınız; tamamen yenilenme süresi: ',
+            fiveHUsed: '5 saatlik sınırınızın bir kısmını kullandınız; tamamen yenilenme süresi: ',
+            chooseVoice: 'Ses seçin: ', geminiLive: 'Gemini Live destekli · ',
+            defaultTag: 'Varsayılan', sendFeedbackAs: 'Geri bildirimi şu hesapla gönder: ',
+            yesAlwaysConv: 'Evet ve bu sohbette "{x}" için her zaman izin ver',
+            yesAlways: 'Evet ve "{x}" için her zaman izin ver',
+            yesAllowConv: 'Evet, bu sohbette "{x}" için izin ver',
+            yesAlwaysPlain: 'Evet, {x} için her zaman izin ver',
+            yesRuleConv: 'Evet, bu sohbette "{x}" için kural kaydet',
+            yesRuleGlobal: 'Evet, "{x}" için genel kural kaydet',
+            allowQ: '{x} izin verilsin mi?', saveRuleQ: '{x} için her zaman izin verecek kural kaydedilsin mi?',
+            visitLegalPre: 'Yasal nedenlerle içerik değişikliği istemek için ', visitLegalPost: ' sayfasını ziyaret edin.'
+        },
+        'hi': {
+            seeAll: 'सभी देखें', showAll: 'सभी दिखाएं', showMore: 'और दिखाएं', showSub: 'सबमिट किए गए दिखाएं',
+            convs: 'चैट', pinned: 'पिन किए गए', filesChanged: 'फ़ाइलें बदलीं', files: 'फ़ाइलें', changes: 'बदलाव',
+            secAgo: 'सेकंड पहले', minAgo: 'मिनट पहले', hrAgo: 'घंटे पहले', dayAgo: 'दिन पहले', wkAgo: 'सप्ताह पहले',
+            left: 'शेष', used: 'उपयोग किया गया', resetsIn: 'रीसेट: ', expiresIn: 'समाप्ति: ',
+            aiCredits: 'उपलब्ध AI क्रेडिट: ', yourPlan: 'आपका प्लान: ', hLimit: '{n} घंटे की सीमा',
+            startPro: 'सशुल्क Pro शुरू करें: ',
+            weeklyUsed: 'आपने अपनी साप्ताहिक सीमा का कुछ हिस्सा उपयोग किया है, यह पूरी तरह रीफ़्रेश होगा: ',
+            fiveHUsed: 'आपने अपनी 5-घंटे की सीमा का कुछ हिस्सा उपयोग किया है, यह पूरी तरह रीफ़्रेश होगा: ',
+            chooseVoice: 'आवाज़ चुनें: ', geminiLive: 'Gemini Live द्वारा संचालित · ',
+            defaultTag: 'डिफ़ॉल्ट', sendFeedbackAs: 'इस रूप में फ़ीडबैक भेजें: ',
+            yesAlwaysConv: 'हाँ, और इस चैट में "{x}" को हमेशा अनुमति दें',
+            yesAlways: 'हाँ, और "{x}" को हमेशा अनुमति दें',
+            yesAllowConv: 'हाँ, इस चैट में "{x}" को अनुमति दें',
+            yesAlwaysPlain: 'हाँ, {x} को हमेशा अनुमति दें',
+            yesRuleConv: 'हाँ, इस चैट में "{x}" के लिए नियम सहेजें',
+            yesRuleGlobal: 'हाँ, "{x}" के लिए वैश्विक नियम सहेजें',
+            allowQ: 'क्या {x} की अनुमति दें?', saveRuleQ: 'क्या {x} को हमेशा अनुमति देने का नियम सहेजें?',
+            visitLegalPre: 'कानूनी कारणों से सामग्री में बदलाव के अनुरोध के लिए ', visitLegalPost: ' पर जाएं।'
+        }
     };
 
     function lookupPersian(norm) {
@@ -192,6 +326,7 @@
             if ((m = norm.match(RE_SEE_ALL))) return l10n.seeAll + ' (' + m[1] + ')';
             if ((m = norm.match(RE_SHOW_ALL))) return l10n.showAll + ' (' + m[1] + ')';
             if ((m = norm.match(RE_SHOW_MORE))) return l10n.showMore + ' (' + m[1] + ')';
+            if ((m = norm.match(RE_SHOW_SUBMITTED))) return l10n.showSub + ' (' + m[1] + ')';
             if ((m = norm.match(RE_CONVERSATIONS))) return m[1] + ' ' + l10n.convs;
             if ((m = norm.match(RE_PINNED))) return m[1] + ' ' + l10n.pinned;
             if ((m = norm.match(RE_FILES_CHANGED))) return m[1] + ' ' + l10n.filesChanged;
@@ -202,11 +337,33 @@
             if ((m = norm.match(RE_HR_AGO))) return m[1] + ' ' + l10n.hrAgo;
             if ((m = norm.match(RE_DAY_AGO))) return m[1] + ' ' + l10n.dayAgo;
             if ((m = norm.match(RE_WK_AGO))) return m[1] + ' ' + l10n.wkAgo;
+            if ((m = norm.match(RE_AI_CREDITS))) return l10n.aiCredits + m[1];
+            if ((m = norm.match(RE_YOUR_PLAN))) return l10n.yourPlan + m[1];
             if ((m = norm.match(RE_PCT_LEFT))) return m[1] + '% ' + l10n.left;
             if ((m = norm.match(RE_PCT_REM))) return m[1] + '% ' + l10n.left;
             if ((m = norm.match(RE_PCT_USED))) return m[1] + '% ' + l10n.used;
             if ((m = norm.match(RE_RESETS_IN))) return l10n.resetsIn + m[1];
             if ((m = norm.match(RE_REFRESHES_IN))) return l10n.resetsIn + m[1];
+            if ((m = norm.match(RE_EXPIRES_IN))) return l10n.expiresIn + m[1];
+            if ((m = norm.match(RE_H_LIMIT))) return l10n.hLimit.replace('{n}', m[1]);
+            if ((m = norm.match(RE_START_PRO))) return l10n.startPro + m[1];
+            if ((m = norm.match(RE_WEEKLY_USED))) return l10n.weeklyUsed + m[1];
+            if ((m = norm.match(RE_5H_USED))) return l10n.fiveHUsed + m[1];
+            if ((m = norm.match(RE_CHOOSE_VOICE))) return l10n.chooseVoice + m[1];
+            if ((m = norm.match(RE_GEMINI_LIVE))) return l10n.geminiLive + m[1];
+            if ((m = norm.match(RE_TAG_DEFAULT))) {
+                var locTag = (dict && dict[m[1]]) || m[1];
+                return locTag + ' (' + l10n.defaultTag + ')';
+            }
+            if ((m = norm.match(RE_SEND_FEEDBACK_AS))) return l10n.sendFeedbackAs + '\u2066' + m[1] + '\u2069';
+            if ((m = norm.match(RE_YES_AND_ALWAYS_CONV))) return l10n.yesAlwaysConv.replace('{x}', m[1]);
+            if ((m = norm.match(RE_YES_AND_ALWAYS))) return l10n.yesAlways.replace('{x}', m[1]);
+            if ((m = norm.match(RE_YES_ALLOW_CONV))) return l10n.yesAllowConv.replace('{x}', m[1]);
+            if ((m = norm.match(RE_YES_ALWAYS))) return l10n.yesAlwaysPlain.replace('{x}', m[1]);
+            if ((m = norm.match(RE_YES_RULE_CONV))) return l10n.yesRuleConv.replace('{x}', m[1]);
+            if ((m = norm.match(RE_YES_RULE_GLOBAL))) return l10n.yesRuleGlobal.replace('{x}', m[1]);
+            if ((m = norm.match(RE_ALLOW_Q))) return l10n.allowQ.replace('{x}', m[1]);
+            if ((m = norm.match(RE_SAVE_RULE_Q))) return l10n.saveRuleQ.replace('{x}', m[1]);
             return null;
         }
         if ((m = norm.match(RE_SEE_ALL))) {
@@ -360,6 +517,9 @@
         }
         if ((m = norm.match(RE_SAVE_RULE_Q))) {
             return 'ذخیره قانون برای اجازه همیشگی به ' + m[1] + '؟';
+        }
+        if ((m = norm.match(RE_SEND_FEEDBACK_AS))) {
+            return 'ارسال بازخورد به‌عنوان \u2066' + m[1] + '\u2069';
         }
         return null;
     }
@@ -575,6 +735,34 @@
         }
     }
 
+    function lookupInlineSplit(raw, parent, lang) {
+        var full = (parent && parent.textContent) ? parent.textContent.replace(/\s+/g, ' ').trim() : '';
+        var grandParent = parent && parent.parentElement;
+        var grandFull = (grandParent && grandParent.textContent) ? grandParent.textContent.replace(/\s+/g, ' ').trim() : '';
+        var scopeAll = (grandFull && grandFull.length <= 200) ? grandFull : full;
+        if (/ask for content changes for legal reasons/i.test(scopeAll) || /Visit\s+Legal Help/i.test(scopeAll)) {
+            if (/^\s*Visit\s*$/i.test(raw)) {
+                if (lang === 'fa') return 'برای درخواست تغییر محتوا به دلایل حقوقی به ';
+                var lPre = DYNAMIC_L10N[lang] && DYNAMIC_L10N[lang].visitLegalPre;
+                if (lPre) return lPre;
+            }
+            if (/^\s*to ask for content changes for legal reasons\.?\s*$/i.test(raw)) {
+                if (lang === 'fa') return ' مراجعه کنید.';
+                var lPost = DYNAMIC_L10N[lang] && DYNAMIC_L10N[lang].visitLegalPost;
+                if (lPost) return lPost;
+            }
+        }
+        if (lang === 'fa') return lookupInlineSplitFa(raw, parent);
+        var l10n = DYNAMIC_L10N[lang];
+        if (!l10n) return null;
+        if (/^Your plan:\s*$/i.test(raw)) return l10n.yourPlan;
+        if (/^\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?%\s*left\b/i.test(scopeAll)) return ' ' + l10n.left;
+        if (/^\s*%\s*left\s*$/i.test(raw) && /\d+(?:\.\d+)?\s*%\s*left\b/i.test(scopeAll)) return '% ' + l10n.left;
+        if (/^Resets?\s+in\s*:?\s*$/i.test(raw)) return l10n.resetsIn;
+        if (/^\s*files?\s+changed\s*$/i.test(raw) && /\d+\s+files?\s+changed\b/i.test(scopeAll)) return ' ' + l10n.filesChanged;
+        return null;
+    }
+
     function lookupInlineSplitFa(raw, parent) {
         var full = (parent && parent.textContent) ? parent.textContent.replace(/\s+/g, ' ').trim() : '';
         var grandParent = parent && parent.parentElement;
@@ -669,7 +857,7 @@
         var raw = node.nodeValue;
         if (!raw) return;
         var curLang = (window.__agyBidiCfg && window.__agyBidiCfg.targetLang) || 'fa';
-        var splitFa = (curLang === 'fa') ? lookupInlineSplitFa(raw, parent) : null;
+        var splitFa = lookupInlineSplit(raw, parent, curLang);
         if (splitFa) {
             st.hasTranslated = true;
             var sRec = st.origText.get(node);
@@ -679,9 +867,11 @@
             if (node.nodeValue !== splitFa) {
                 node.nodeValue = splitFa;
             }
-            var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
-            if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
-                markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
+            if (window.__agyBidiCfg && window.__agyBidiCfg.enableRtlUi) {
+                var sRtlHost = parent.closest('h1, h2, h3, h4, h5, h6, p, label, button, a, summary, [role="menuitem"], [role="option"], [role="tab"], [class*="settings-row"]') || parent;
+                if (!sRtlHost.closest('[data-agy-kbd="1"]')) {
+                    markChromeDir(sRtlHost, 'rtl', 'data-agy-fa-rtl');
+                }
             }
             return;
         }

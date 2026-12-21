@@ -525,6 +525,30 @@ class AntigravityCoreTest {
     }
 
     @Test
+    fun allHubDictionaries_haveFullKeyParity() {
+        val baseDir = listOf(
+            java.io.File("src/main/assets/i18n"),
+            java.io.File("app/src/main/assets/i18n")
+        ).firstOrNull { it.isDirectory }
+        assertNotNull("assets/i18n directory must exist", baseDir)
+        val langs = listOf("fa", "ar", "es", "he", "hi", "ru", "tr", "zh-CN")
+        val required = listOf(
+            "Preferences", "Mark Unread", "Keyboard Shortcuts", "Agent",
+            "Models & Usage", "Environments", "Give Feedback",
+            "Network secrets", "Environment variables", "Add Environment Variable",
+            "Save Variable", "Auth format", "Placeholder env var", "Legal Help"
+        )
+        for (lang in langs) {
+            val f = java.io.File(baseDir, "$lang.json")
+            assertTrue("Missing $lang.json", f.isFile)
+            val txt = f.readText(Charsets.UTF_8)
+            for (k in required) {
+                assertTrue("$lang.json missing key: $k", txt.contains("\"$k\":"))
+            }
+        }
+    }
+
+    @Test
     fun persianBidiPreferences_haveExpectedDefaultsAndOverrides() {
         assertTrue(AntigravityJsBridge.DEFAULT_BIDI_RTL_ENABLED)
         assertFalse(AntigravityJsBridge.DEFAULT_PERSIAN_UI_ENABLED)
