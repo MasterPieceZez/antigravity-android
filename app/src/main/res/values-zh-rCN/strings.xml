@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">切换账号</string>
     <string name="agy_quick_action_reload_hub">重新加载 Hub</string>
     <string name="agy_quick_action_open_terminal">打开终端</string>
+    <string name="agy_switch_bug_reports">匿名错误报告（可选）</string>
+    <string name="agy_btn_report_bug">预览并发送错误报告</string>
 </resources>

@@ -532,4 +532,6 @@
     <string name="agy_quick_action_switch_account">تعویض حساب</string>
     <string name="agy_quick_action_reload_hub">بارگذاری مجدد Hub</string>
     <string name="agy_quick_action_open_terminal">باز کردن ترمینال</string>
+    <string name="agy_switch_bug_reports">گزارش خطای ناشناس (اختیاری)</string>
+    <string name="agy_btn_report_bug">پیش‌نمایش و ارسال گزارش خطا</string>
 </resources>

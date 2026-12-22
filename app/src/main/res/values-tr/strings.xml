@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">Hesap Değiştir</string>
     <string name="agy_quick_action_reload_hub">Hub\'ı Yenile</string>
     <string name="agy_quick_action_open_terminal">Terminali Aç</string>
+    <string name="agy_switch_bug_reports">Anonim hata raporları (isteğe bağlı)</string>
+    <string name="agy_btn_report_bug">Önizle ve Hata Raporu Gönder</string>
 </resources>

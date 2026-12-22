@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">खाता बदलें</string>
     <string name="agy_quick_action_reload_hub">Hub रीलोड करें</string>
     <string name="agy_quick_action_open_terminal">टर्मिनल खोलें</string>
+    <string name="agy_switch_bug_reports">अनाम बग रिपोर्ट (वैकल्पिक)</string>
+    <string name="agy_btn_report_bug">पूर्वावलोकन करें और रिपोर्ट भेजें</string>
 </resources>

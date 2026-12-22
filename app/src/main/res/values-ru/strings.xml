@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">Сменить аккаунт</string>
     <string name="agy_quick_action_reload_hub">Обновить Hub</string>
     <string name="agy_quick_action_open_terminal">Открыть терминал</string>
+    <string name="agy_switch_bug_reports">Анонимные отчёты об ошибках (опционально)</string>
+    <string name="agy_btn_report_bug">Предпросмотр и отправка отчёта</string>
 </resources>

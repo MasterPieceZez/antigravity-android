@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">Cambiar de cuenta</string>
     <string name="agy_quick_action_reload_hub">Recargar Hub</string>
     <string name="agy_quick_action_open_terminal">Abrir terminal</string>
+    <string name="agy_switch_bug_reports">Informes de errores anónimos (opcional)</string>
+    <string name="agy_btn_report_bug">Previsualizar y enviar informe</string>
 </resources>

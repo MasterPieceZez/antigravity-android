@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">החלף חשבון</string>
     <string name="agy_quick_action_reload_hub">טען מחדש את Hub</string>
     <string name="agy_quick_action_open_terminal">פתח טרמינל</string>
+    <string name="agy_switch_bug_reports">דיווחי באגים אנונימיים (אופציונלי)</string>
+    <string name="agy_btn_report_bug">תצוגה מקדימה ושליחת דוח באג</string>
 </resources>

@@ -492,4 +492,6 @@
     <string name="agy_quick_action_switch_account">تبديل الحساب</string>
     <string name="agy_quick_action_reload_hub">إعادة تحميل Hub</string>
     <string name="agy_quick_action_open_terminal">فتح الطرفية</string>
+    <string name="agy_switch_bug_reports">تقارير الأخطاء المجهولة (اختياري)</string>
+    <string name="agy_btn_report_bug">معاينة وإرسال تقرير خطأ</string>
 </resources>
