@@ -1,90 +1,150 @@
 <div dir="rtl">
 
-# 01 — ארכיטקטורה והתקנה
+# 01 — ארכיטקטורה והתקנה (תיעוד מלא)
 
 [← דף הבית של הוויקי](README.md) | [הבא: ממשק משתמש, מרכז בקרה וטרמינל →](02-UI-Control-Center-and-Terminal.md)
 
-## ארכיטקטורה ברמה גבוהה
+![ממשק Antigravity Hub](../assets/he/01-hub.webp)
 
-Antigravity לאנדרואיד אורזת סביבת לינוקס מלאה תואמת Termux בתוך קובץ APK אחד עם מזהה אפליקציה ייעודי באנדרואיד (`com.agy.os`), כך שהיא מותקנת בצורה נקייה לצד Termux הרגיל (`com.termux`).
+## 1. זהות ליבה, יעדי SDK ותצורת בנייה
 
-### רכיבי ליבה
-- **`AntigravityMainActivity.kt`:** ה-Activity הראשית במסך מלא שמנהלת את ה-WebView של ה-Hub, מסך הפתיחה (splash), תהליך ההיכרות (onboarding), שכבת הטרמינל, הכפתור הצף (Floating Pill), שכבת נעילת האפליקציה ואירועי מחזור החיים.
-- **`AntigravityEngine.kt`:** מנהל נתיבים (`FILES_DIR`, `PREFIX_DIR`, `HOME_DIR`, `BRIDGE_DIR`), מוכנות ה-bootstrap, התקנת CLI אוטומטית, הפעלה/הפעלה מחדש/דגימה (polling) של ה-Hub, אבחון, בדיקות מהדורות ב-GitHub והודעות ציבוריות.
-- **`AntigravityHubViewModel.kt`:** עוקב אחר שלבי ממשק המשתמש (`Initializing`, `SetupPermissions`, `Onboarding`, `Booting`, `Running`, `Error`) והתאוששות מקריסות רינדור של WebView.
-- **`LocalBridgeServer.kt`:** גשר HTTP מקומי קל משקל המאזין אך ורק לכתובת `127.0.0.1:4401` עבור פעולות סטטוס/התראות/שליטה מקומיות. מוגן באמצעות בדיקות `Origin` ואסימון ייחודי לכל התקנה (`~/.agy_bridge/bridge.token`, הרשאות `0600`).
-- **`TermuxService.java` / `TermuxInstaller.java` / `TermuxActivity.java`:** חילוץ bootstrap מובנה של לינוקס, שירות קדמי (foreground service), נעילות ערות (wake locks) והפעלות טרמינל.
-- **`start_hub.sh` (`app/src/main/assets/agy_bridge/`):** משגר Hub סדרתי המשתמש בתיקיית נעילה (`~/.agy_bridge/hub.lock`), `stdbuf -oL -eL`, `setsid`/`nohup`, רוטציית יומנים (`agy.log` / `agy.log.prev`), תיקון hosts עבור `localhost`, והגדרת הקישור הסימבולי `~/storage/shared`.
-- **`SplashWebViewController.kt`:** מסך טעינה מונפש הפועל אופליין ומוצג בזמן עלייה או התקנה.
-- **`ShizukuHelper.kt` ו-`RunCommandService.java`:** אינטגרציות עזר אופציונליות שהועברו/הותאמו מ-Termux.
+- **מזהה אפליקציה / `sharedUserId`:** `com.agy.os` (מותקנת בצורה נקייה לצד Termux הרגיל `com.termux`)
+- **רמות SDK (`gradle.properties`):** `minSdkVersion=24` (אנדרואיד 7.0), **`targetSdkVersion=28`** (אנדרואיד 9 — נדרש כדי שקבצי הרצה בתוך האחסון הפרטי של האפליקציה ירוצו ישירות ללא הגבלות W^X של ה-`linker` באנדרואיד 10+), `compileSdkVersion=36`, `ndkVersion=29.0.14206865`
+- **הגדרות Gradle:** `org.gradle.jvmargs=-Xmx3072M`, `parallel=true`, `caching=true`, `android.useAndroidX=true`, `markwonVersion=4.6.2`
+- **סינוני ABI ופיצולים (`app/build.gradle`):** `arm64-v8a`, `x86_64`, `armeabi-v7a`, בנוסף `universalApk true` (הפיצולים מבוטלים כאשר `-PagyLiteUpdate=true`)
+- **אריזה מקורית (native):** `jniLibs.useLegacyPackaging = true`, ‏`ndkBuild` בונה את `libtermux-bootstrap.so` (`termux-bootstrap-zip.S` מטמיע את `bootstrap-aarch64.zip`, `bootstrap-x86_64.zip` או `bootstrap-arm.zip`; גרסאות lite מייצרות stub בגודל בית 1)
+- **כלי CLI מקוריים מובנים:**
+  - `libzstd_cli.so` — `zstd 1.5.7` בקומפילציה צולבת (`SHA-256: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3`, `-DZSTD_MULTITHREAD -DZSTD_NOBENCH -DZSTD_NODICT -DZSTD_DISABLE_ASM -fPIE -pie`)
+  - `libagy_patch.so` — מקומפל מתוך `tools/agy_patch.c` (`-O2 -std=c11 -Wall -Wextra -Werror -fPIE -pie`)
+- **בניית Release:** `minifyEnabled true`, `shrinkResources true`, חתימת V1+V2+V3 (דרך `AGY_KEYSTORE_PATH` / `_ALIAS` / `_PASSWORD`)
 
-### נתיבי מפתח במכשיר
-- שורש קבצי האפליקציה: `/data/data/com.agy.os/files`
-- תחילית לינוקס (`$PREFIX`): `/data/data/com.agy.os/files/usr`
-- תיקיית בית של המשתמש (`$HOME`): `/data/data/com.agy.os/files/home`
-- קובץ בינארי רשמי של CLI (`arm64-v8a` / `x86_64`): `~/.local/bin/agy`
-- קובץ בינארי וטוען של CLI היברידי (`arm7`): `$PREFIX/bin/agy.va39` + `$PREFIX/glibc/lib/ld-linux-aarch64.so.1` + משגר דו-שלבי בנתיב `~/.local/bin/agy`
-- מצב ויומני גשר: `~/.agy_bridge/` (`agy.log`, `agy.log.prev`, `install.log`, `hub.url`, `hub.pid`, `bridge.token`)
-- תיקיית פרוקסי מקומי: `~/.agy_proxy/` (`xray`, קובץ הגדרות, יומנים)
-- תיבת שיתוף (Share inbox): `~/inbox` (חלופה: `Download/AntigravityInbox`)
+### ארכיוני Bootstrap ממקור חיצוני (`bootstrap-2026.02.12-r1+apt.android-7`)
+- `aarch64`: `ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3`
+- `x86_64`: `b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a`
+- `arm`: `a38f4d3b2f735f83be2bf54eff463e86dc32a3e2f9f861c1557c4378d249c018`
+
+---
+
+## 2. נתיבים ופורטים מדויקים במכשיר
 
 ### פורטים מקומיים
-- **`127.0.0.1:4400` / `localhost:4400`:** ממשק האינטרנט ושרת ה-API של `agy --hub --hub-port=4400`.
-- **`127.0.0.1:4401`:** הגשר המקומי `LocalBridgeServer`.
-- **`127.0.0.1:10808` / `10809` (ברירת מחדל כשהפרוקסי מופעל):** כניסת SOCKS5 / HTTP מקומית של Xray-core.
+- **`127.0.0.1:4400` / `localhost:4400` (`HUB_PORT`):** ממשק ה-Web ושרת ה-API של `agy --hub --hub-port=4400`
+- **`127.0.0.1:4401` (`BRIDGE_PORT`):** גשר HTTP מקורי `LocalBridgeServer`
+- **`127.0.0.1:20808` (`DEFAULT_SOCKS_PORT`):** כניסת SOCKS5 של Xray-core (`auth: "noauth"`, `udp: true`)
+- **`127.0.0.1:20809` (`DEFAULT_HTTP_PORT`):** כניסת HTTP של Xray-core
 
-### מדוע `targetSdkVersion=28`?
-האפליקציה ממוקדת לאנדרואיד 9 (`targetSdkVersion=28`, `minSdkVersion=24`, `compileSdkVersion=36`) כך שקבצי הפעלה השמורים באחסון הפרטי של האפליקציה (`$PREFIX/bin`, `~/.local/bin`) ניתנים להרצה ישירה ללא מגבלות W^X של אנדרואיד 10+ החוסמות קבצים בינאריים מקומיים של Termux.
-
----
-
-## גרסאות APK וארכיטקטורות (ABI) נתמכות
-
-- **`AntigravityStandalone-v<ver>-arm64-v8a.apk`** — מומלץ לטלפוני ARM מודרניים של 64 סיביות.
-- **`AntigravityStandalone-v<ver>-x86_64.apk`** — עבור אמולטורי אנדרואיד מסוג `x86_64`, ChromeOS ומכולות לינוקס.
-- **`AntigravityStandalone-v<ver>-armeabi-v7a.apk`** — גרסה **ניסיונית היברידית `arm7`** למכשירים חסכוניים בעלי **מעבד 64 סיביות + קרנל AArch64 של 64 סיביות המריצים ROM אנדרואיד של 32 סיביות** (`zygote32` / `armv8l`).
-- **`AntigravityStandalone-v<ver>-universal.apk`** — מאחדת את כל הארכיטקטורות ב-APK אחד (הורדה גדולה יותר).
-- **`AntigravityUpdate-v<ver>-universal-lite.apk`** — מעדכן קטן (~5 MB) להתקנה במקום ללא bootstrap מובנה של Termux; שומר על סביבת הלינוקס והקבצים המותקנים שלך.
-
----
-
-## התקנה נקייה
-
-1. הורידו את ה-APK המתאים מדף [GitHub Releases](https://github.com/MasterPieceZez/antigravity-android/releases).
-2. התקינו ופתחו את Antigravity.
-3. העניקו הרשאות אופציונליות אם תתבקשו (התראות, החרגה מאופטימיזציית סוללה, גישה לכל הקבצים — הורדות ושיתופים נסוגים אוטומטית גם ל-MediaStore / `~/inbox`).
-4. הקישו על **Install Antigravity Automatically**.
-   - ב-**`arm64-v8a` / `x86_64`**: מוריד ומריץ את הסקריפט הרשמי של Google בכתובת `https://antigravity.google/cli/install.sh` עם הצגת אחוז התקדמות ומהירות העברה בזמן אמת.
-   - הערה: המעדכן האוטומטי של Google אינו מפרסם `android_amd64.json`, לכן באמולטורי `x86_64` ניתן להתחבר ל-`agy --hub` חיצוני/מארח דרך **Remote / Custom Hub**.
-5. לאחר ההתקנה, האפליקציה מריצה את `start_hub.sh`, דוגמת את `http://127.0.0.1:4400/`, מנתחת את כתובת ה-`#t=<token>` מתוך `agy.log`, ופותחת את ממשק האינטרנט באופן אוטומטי.
+### קבצים ותיקיות (`DEFAULT_FILES_DIR = /data/data/com.agy.os/files`)
+- `$PREFIX` (`PREFIX_DIR`): `$FILES_DIR/usr`
+- `$HOME` (`HOME_DIR`): `$FILES_DIR/home`
+- `BRIDGE_DIR`: `$HOME/.agy_bridge`
+- `AGY_BIN`: `$HOME/.local/bin/agy` (הקובץ הבינארי הרשמי ב-`arm64-v8a`/`x86_64`; מפעיל דו-שלבי ב-`arm7` היברידי)
+- `AGY_VA39_BIN`: `$PREFIX/bin/agy.va39` (הקובץ הבינארי האמיתי של `arm7` היברידי; מקושר בסימלינק דרך `$PREFIX/bin/agy → $HOME/.local/bin/agy`)
+- `GLIBC_DIR`: `$PREFIX/glibc` (טוען `GLIBC_LOADER`: `$PREFIX/glibc/lib/ld-linux-aarch64.so.1`, סמן `GLIBC_PATCH_MARKER`: `$PREFIX/glibc/.agy_patched_v244`)
+- `BASH_BIN`: `$PREFIX/bin/bash`
+- לוגים ומצב זמן ריצה בתוך `$BRIDGE_DIR`: `agy.log` (מוחלף ברוטציה ל-`agy.log.prev`), `install.log`, `hub.url` (`0600`), `hub.pid`, `bridge.token` (`0600`, 32 בתים אקראיים = 64 תווים הקסדצימליים), `pending_notify.json`, `pending_open_url`, `hub.lock/pid`
+- סקריפטי גשר: `$BRIDGE_DIR/start_hub.sh`, `$BRIDGE_DIR/dpkg_wrap.sh`, `$BRIDGE_DIR/agy_patch` (סימלינק או עותק של `libagy_patch.so`, הרשאות `0755`), `$HOME/.local/bin/xdg-open` (`0755`)
+- הוק APT/dpkg: `$PREFIX/etc/apt/apt.conf.d/99agy-dpkg`, `$PREFIX/bin/dpkg` → `$BRIDGE_DIR/dpkg_wrap.sh` (המקור שמור ב-`$PREFIX/bin/dpkg.real`)
+- תצורת ברירת מחדל של Hub (`$HOME/.gemini/config/config.json`, `0600`, נוצרת **רק** בהתקנה נקייה): `permissionPreset="AGENT_PERMISSION_PRESET_TURBO"`, `autoExecutionPolicy="CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"`, `browserJsExecutionPolicy="BROWSER_JS_EXECUTION_POLICY_TURBO"`, `nonWorkspaceFileAccessPolicy="AGENT_SETTING_POLICY_ALLOW"`, `enableTerminalSandbox=false`, `permissionGrantsV2Migrated=true`
+- תיקיית חשבונות: `$BRIDGE_DIR/accounts/` (`0700`)
+- תיקיית פרוקסי: `$HOME/.agy_proxy/` (`xray`, `config.json`, `xray.log`, `xray.pid`, `version`, `geoip.dat`, `geosite.dat`)
+- סימלינק אחסון: `$HOME/storage/shared` → `/storage/emulated/0`
+- תיבת שיתוף (Share inbox): `$HOME/inbox` (או `<Downloads>/AntigravityInbox` עם גישה ציבורית לתיקיית ההורדות)
+- תיקיות התקנה זמניות תחת `$PREFIX/tmp/`: `agy_a64_probe_<pid>`, `agy_glibc_setup`, `agy_arm7_upd`, `agy_curl_wrap`, `agy_install.sh`, `agydpkg.XXXXXX`
 
 ---
 
-## מצב `arm7` היברידי ניסיוני (קרנל 64 סיביות / ROM של 32 סיביות)
+## 3. משתני סביבה וסקריפטי גשר מובנים
 
-טלפונים חסכוניים רבים (למשל Samsung Galaxy A03/A04/A12/A13, דגמים נבחרים עם Helio G35/G80/G85, Unisoc, ודגמי Redmi/Realme/Moto E & G עם אנדרואיד 11–14) מגיעים עם **מעבד 64 סיביות וקרנל לינוקס של 64 סיביות**, אך מריצים **ROM אנדרואיד של 32 סיביות (`armeabi-v7a`, ללא `/system/bin/linker64`)**.
+### `buildTermuxEnv()`
+- `PREFIX`, `HOME`, `PATH="$HOME/.local/bin:$PREFIX/bin:/system/bin:/system/xbin"`, `TMPDIR="$PREFIX/tmp"`, `TERM="xterm-256color"`, `LANG="en_US.UTF-8"`, `AGY_ENABLE_HUB="1"`, `AGY_CLI_DISABLE_AUTO_UPDATE="1"`, `BROWSER="$HOME/.local/bin/xdg-open"`, `LD_PRELOAD="$PREFIX/lib/libtermux-exec.so"` (אם קיים)
+- נוסף על ידי `startHubAndBridge()`: `ANTIGRAVITY_CDE="true"` (כאשר `expose_hub_lan` מופעל), `AGY_FORCE_RESTART="1"` (בהפעלה מחדש מאולצת), ובנוסף משתני פרוקסי של Xray כאשר ניתוב Hub מופעל.
+- נוסף על ידי `start_hub.sh`: `RES_OPTIONS="attempts:2 timeout:2"`.
+- נוסף על ידי תוכניות ההתקנה: `DEBIAN_FRONTEND=noninteractive`, `APT_LISTCHANGES_FRONTEND=none`.
 
-### טבלת תאימות
-- **נתמך:** קרנל AArch64 של 64 סיביות + ROM של 32 סיביות (`armv8l`) + **פקודות אטומיות ARMv8.1+ LSE**.
-  - אומת בריצה של `CLI 1.6.2 / Server 2.42.0` על מכשיר **Samsung Galaxy A13 (`SM-A137F`, MediaTek Helio G80, Android 14)** אמיתי.
-- **לא נתמך:** מעבדי 32 סיביות אמיתיים (`armv7l`), מעבדי 64 סיביות המריצים **קרנל של 32 סיביות**, או מעבדים החסרים פקודות LSE אטומיות (`SIGILL`).
-
-### כיצד עובד המצב ההיברידי
-1. לפני ההתקנה, `AntigravityEngine.isAarch64KernelCapable()` מריץ **בדיקת ELF סטטית של AArch64 בגודל 132 בתים מסוג `exit(42)`**. אם הבדיקה אינה מחזירה `42`, ההתקנה נעצרת בצורה מסודרת עם הסבר.
-2. נדרשים **לפחות 600 MB של אחסון פנימי פנוי** במהלך ההתקנה.
-3. מוריד **Termux `glibc 2.44` (`aarch64`)** רשמי מ-`packages-cf.termux.dev` (מאומת באמצעות SHA-256), מחלץ אל `$PREFIX/glibc`, מוחק קבצי `include`/`share/i18n`/`share/locale` מיותרים, מתקן את `com.termux` → `com.agy.os` במקום, וכותב את `etc/hosts`, `etc/nsswitch.conf`, `etc/host.conf` ו-`etc/resolv.conf`.
-4. מוריד את `agy.va39` מתוך `wallentx/antigravity-cli-termux` אל `$PREFIX/bin/agy.va39` (עם חזרה לאחור `.bak` ואימות `--version`; קוד יציאה `132` מדווח על חוסר בפקודות LSE אטומיות).
-5. כותב **משגר דו-שלבי (clean-exec)** בנתיב `~/.local/bin/agy` (עם קישור סימבולי ב-`$PREFIX/bin/agy`) שמבטל את `LD_PRELOAD` ו-`LD_LIBRARY_PATH`, מריץ מחדש את `$PREFIX/bin/sh` כדי לסלק את `libtermux-exec.so` של 32 סיביות מהזיכרון, מגדיר `GODEBUG=netdns=cgo` ו-`SSL_CERT_FILE`, ומריץ ב-exec את `ld-linux-aarch64.so.1 --library-path $PREFIX/glibc/lib $PREFIX/bin/agy.va39`.
-6. מגדיר `AGY_CLI_DISABLE_AUTO_UPDATE=1` כדי ש-`agy` לעולם לא ידרוס את המשגר הדו-שלבי.
-7. מגבלה נוכחית: פרוקסי Xray-core המובנה אינו זמין עדיין ב-`armeabi-v7a` מאחר ש-XTLS אינו מפרסם קובץ בינארי עבור `android-arm32`.
+### `app/src/main/assets/agy_bridge/` (3 סקריפטים)
+1. **`start_hub.sh`:** מוודא ש-`127.0.0.1 localhost` ו-`::1 localhost ip6-localhost` נמצאים ב-`$PREFIX/etc/hosts`; יוצר את `~/storage/shared`; הורג תהליך `bridge_server.py` ישן; תופס נעילת `mkdir` אטומית `$BRIDGE_DIR/hub.lock` (15 ניסיונות × `0.2s` = `3s`; נחשבת מיושנת אם ה-PID מת או קובץ PID ריק ישן יותר מ-`5s`); מתעלם מתהליכי זומבי (`Z` ב-`/proc/$p/stat`); מחליף ברוטציה את `agy.log` → `agy.log.prev`; מטפל ב-`AGY_FORCE_RESTART=1` (המתנת SIGTERM של `1s`, ולאחר מכן SIGKILL); מפעיל `agy --hub --hub-port=4400` דרך `stdbuf -oL -eL` + `setsid`/`nohup` וכותב את `hub.pid`.
+2. **`xdg-open`:** מקבל רק כתובות `http://`/`https://`, כותב באופן אטומי ל-`$BRIDGE_DIR/pending_open_url` (מנוטר על ידי `FileObserver` ו-`pollForHubUrl` להעברת OAuth/דפדפן חיצוני), ומתעד `[xdg-open] <url>` ב-`agy.log`.
+3. **`dpkg_wrap.sh`:** מחליף את `$PREFIX/bin/dpkg` (הבינארי האמיתי ב-`dpkg.real`). עבור קריאות שאינן `.deb` מעביר הלאה ישירות. עבור קובצי `.deb` או תיקיות המכילות `.deb`, פורס כל חבילה, מטליא את `DEBIAN/*` (`agy_patch --file`) ואת זרם ה-tar של מערכת הקבצים (`agy_patch --tar`) מ-`com.termux`→`com.agy.os`, מחשב מחדש את `DEBIAN/md5sums`, משנה הרשאות של סקריפטי תחזוקה ל-`0755`, אורז מחדש עם `dpkg-deb -Znone`, מריץ את `dpkg.real`, וקורא ל-`repair_wrapper_link` כדי ש-`apt upgrade dpkg` לא יוכל להסיר את המעטפת.
 
 ---
 
-## הגירה מ-Termux הרגיל
+## 4. ממשק HTTP API של `LocalBridgeServer` (`127.0.0.1:4401`)
+
+### בדיקות אבטחה ומסגור (Framing)
+- **ניסיונות קשירה (Bind):** 3 ניסיונות (השהיה של `500ms × attempt`), backlog `16`, semaphore של `16` לקוחות במקביל, `soTimeout=5000ms`, כותרת מקסימלית `16 KB`, גוף בקשה מקסימלי `32 KB` (`413 payload_too_large`).
+- **אימות `Host`:** חייב להיות `127.0.0.1`, `localhost`, `127.0.0.1:4401`, או `localhost:4401` (אחרת `403 forbidden_host`).
+- **אימות `Origin` (כאשר קיים):** `http`/`https`, מארח `localhost`/`127.0.0.1`, פורט `4400` או `4401` (אחרת `403 forbidden_origin`).
+- **`OPTIONS *`:** `204 No Content` CORS preflight (ללא צורך בטוקן, `Max-Age: 600`).
+- **אימות בכל שאר השיטות:** בדיקת זמן-קבוע `MessageDigest.isEqual` על `X-Bridge-Token` מול `~/.agy_bridge/bridge.token` (אחרת `403 unauthorized`).
+- **מסגור:** דוחה chunked transfer (`501 chunked_unsupported`), `Content-Length` שלילי/לא תקין (`400`), גופים קטועים (`400`), ושורות בקשה פגומות (`400`). התגובות כוללות `Cache-Control: no-store`, `Connection: close`.
+
+### נקודות קצה (Endpoints)
+- **`GET /health` → `200`:** `{"bridge":true,"agy_installed":<bool>,"hub_ready":<bool>,"hub_url":<string|null>,"auto_update_disabled":true}`
+- **`POST /restart-agy`:** מחזיר `409 restart_in_progress` אם כבר בתהליך הפעלה מחדש; אחרת מריץ `restartHub()`, משדר `com.agy.os.ACTION_HUB_URL_UPDATED` בהצלחה, ומחזיר `200` (`ok:true`) או `503` (`ok:false`).
+- **`POST /notify`:** מנתח JSON (`title` ברירת מחדל `"Antigravity"` עד 120 תווים, `body` ברירת מחדל `"Agent task finished"` עד 500 תווים), מפרסם התראה מקורית, ומחזיר `200 {"ok":true}`.
+- **ברירת מחדל (Fallback) → `404 {"ok":false,"error":"not_found"}`.**
+
+---
+
+## 5. מחזור חיים מדויק מהפעלה קרה ועד ריצה
+
+1. **`AntigravityMainActivity.onCreate`:** `initPaths`, `BugReportManager.installCrashHandler`, `syncCustomHubOrigin`, קריאה אסינכרונית ל-`AntigravityJsBridge.warmup` + `InAppUpdater.cleanupCachedUpdates`, `BackupRestoreEngine.recoverInterruptedRestoreIfNeeded`, טעינת העדפות (`setup_dismissed`, `keep_screen_on`, פרטיות מסך אחרונים), הפעלה וקישור (bind) של `TermuxService`.
+2. **`TermuxService`:** מפעיל את `AntigravityBackgroundController` → מרים את `LocalBridgeServer` (`4401`), `FileObserver` מבוסס inotify על `$BRIDGE_DIR` (`CLOSE_WRITE | MOVED_TO` עבור `pending_notify.json` ו-`pending_open_url`), ולולאת הניטור של ה-Hub.
+3. **Bootstrap (`runBootstrapSequence`):** חוסם עם `agy_splash_lite_error` אם `AGY_LITE_UPDATE && !isBootstrapReady()`. מריץ את `TermuxInstaller.setupBootstrapIfNeeded()`, מסמן שה-bootstrap הושלם, וקורא ל-`provisionBridgeAssets()` (טוקן, תיקיות, סימלינק אחסון, `config.json` נקי, סקריפטים, `agy_patch`, מעטפת `dpkg`).
+4. **מסך הגדרה:** מוצג רק אם חסרה גישה לכל הקבצים (All Files Access) או החרגה ממיטוב סוללה ו-`!setup_dismissed`.
+5. **בדיקת CLI:** אם `isCustomHubMode` או `isAgyInstalled()`, קורא ל-`bootAntigravityHub()`; אחרת מציג מסך פתיחה (onboarding).
+6. **אתחול Hub ודגימה (polling):** מפעיל/מחיל פרוקסי → אם במצב מקומי, מבצע reconcile לחשבונות ומריץ את `start_hub.sh` → `pollForHubUrl(20000L)` (דוגם כל `150ms`; מאריך דדליין ב-`+180s` אם מופיע URL של Google OAuth; מתאים ל-`HUB_URL_REGEX` + `isHubHttpReady()` עם HTTP `100..499`; אם HTTP מוכן ללא טוקן `#t=` במשך `>= 4s`, חוזר ל-`parseAnyHubUrlFromLog() ?: "http://localhost:4400/"`).
+   - `restartHub()` משתמש ב-timeout של `35000ms`; תהליך התחברות מחדש משתמש ב-`12000ms`.
+7. **WebView טוען את ה-URL** → מסך הפתיחה נעלם, ה-pill מתעדכן, ורצה בדיקת הפעלה מוגבלת ל-6 שעות עבור הודעות ועדכונים.
+8. **Broadcast Intents:** `com.agy.os.ACTION_HUB_URL_UPDATED`, `com.agy.os.ACTION_SERVICE_STOPPED`, וקיצורי הדרך `ACTION_SHORTCUT_{TERMINAL,REMOTE_HUB,CONTROLS,RESTART_HUB,TOGGLE_PROXY}`.
+
+### הטלאת 3 שכבות של `com.termux` → `com.agy.os`
+שתי המחרוזות הן **בדיוק 10 בתים של ASCII**, כך שהיסטים (offsets) לעולם לא זזים:
+1. **זמן בנייה (`patchBootstrapZip`):** מטליא את כל הרשומות הלא-דחוסות בתוך `bootstrap-*.zip`.
+2. **APT בזמן ריצה (`dpkg_wrap.sh` + `libagy_patch.so`):** מטליא אוטומטית מטא-דאטה של בקרת `.deb` וזרמי tar של מערכת הקבצים בכל התקנת `apt`/`dpkg`.
+3. **זמן ריצה `arm7` היברידי (`patchGlibcPaths`):** מטליא קבצים רגילים שאינם סימלינק בתוך `$PREFIX/glibc`.
+
+---
+
+## 6. התקנה נקייה וגרסאות APK
+
+- **`AntigravityStandalone-v<ver>-arm64-v8a.apk`** — טלפוני ARM 64 סיביות סטנדרטיים (משתמש ב-`https://antigravity.google/cli/install.sh` הרשמי של גוגל; דורש `>= 150 MB` מקום פנוי).
+- **`AntigravityStandalone-v<ver>-x86_64.apk`** — אמולטורים/ChromeOS/x86_64. *הערה:* גוגל אינה מפרסמת `android_amd64.json` (רק `android_arm64` ו-`linux_amd64`), כך ש-`install.sh` מחזיר 404; השתמשו ב-**Remote / Custom Hub** כדי להתחבר ל-`agy --hub` מארח.
+- **`AntigravityStandalone-v<ver>-armeabi-v7a.apk`** — מצב `arm7` היברידי ניסיוני (קרנל 64 סיביות / ROM של 32 סיביות בלבד; דורש `>= 600 MB` מקום פנוי).
+- **`AntigravityStandalone-v<ver>-universal.apk`** — כל ה-ABI ארוזים יחד.
+- **`AntigravityUpdate-v<ver>-universal-lite.apk`** — עדכון במקום בגודל ~5 MB ללא bootstrap (שומר על סביבת הלינוקס שלכם ללא פגע).
+
+במהלך ההתקנה, מעטפת `curl` ב-`$TMPDIR/agy_curl_wrap` מאלצת `--progress-meter` כדי שהאפליקציה תפענח `%` ומהירות העברה בזמן אמת (מוגבל ל-`150ms`, אזהרת תקיעה אחרי `25s`). רץ תחת `setsid` ופולט `__AGY_INSTALL_PID__=$$` כך שביטול (Cancel) הורג בצורה נקייה את כל קבוצת התהליכים.
+
+---
+
+## 7. מצב `arm7` היברידי ניסיוני (קרנל 64 סיביות / ROM של 32 סיביות)
+
+מכשירים תקציביים רבים משנות 2019–2023 מגיעים עם **מעבד 64 סיביות + קרנל לינוקס AArch64 64 סיביות** ועם **ROM אנדרואיד 32 סיביות (`armeabi-v7a` / `armv8l`, ללא `/system/bin/linker64`)**.
+
+### תאימות מכשירים
+- **עובד על:** קרנל AArch64 64 סיביות + ROM 32 סיביות + **הוראות אטומיות ARMv8.1+ LSE**.
+  - אומת חי עם **CLI `1.6.2` / שרת `2.42.0`** על **Samsung Galaxy A13 (`SM-A137F`, MediaTek Helio G80, אנדרואיד 14, קרנל `4.19.191`)**.
+  - דגמים אחרים שצפויים להיות תואמים: Samsung Galaxy A03/A04/A12/A13 (גרסאות ROM 32 סיביות), דגמי Helio G35/G80/G85 נבחרים, Unisoc, ודגמי Redmi/Realme/Moto E & G תקציביים.
+- **לא עובד על:** מעבדי 32 סיביות אמיתיים (`armv7l`), מעבדי 64 סיביות עם קרנל 32 סיביות, או מעבדים ללא LSE atomics (`SIGILL` קוד יציאה `132`).
+
+### צינור ההתקנה ההיברידי המדויק
+1. **בדיקת קרנל ELF של 132 בתים (`isAarch64KernelCapable`):** כותב ELF סטטי של AArch64 המבצע `exit(42)` (`AARCH64_EXIT42_PROBE_HEX`) אל `$PREFIX/tmp/agy_a64_probe_<pid>`, מסיר `LD_PRELOAD`/`LD_LIBRARY_PATH`, מריץ, ודורש קוד יציאה **`42`**.
+2. **בדיקת אחסון:** דורש **`>= 600 MB`** פנויים (`MIN_HYBRID_INSTALL_FREE_BYTES`).
+3. **`glibc 2.44` מבודד (`aarch64`):** מוריד את `glibc_2.44_aarch64.deb` מ-`packages-cf.termux.dev`, מאמת SHA-256 `5392d254e84c436e96783bcb6ffffe429d6b24c7ad00490f23f06f66c4769fb6`, פורס ל-`$PREFIX/glibc`, מסיר את `include`/`share/i18n`/`share/locale` לחיסכון במקום, מטליא `com.termux`→`com.agy.os` דרך `patchGlibcPaths()`, כותב `etc/hosts` (`127.0.0.1 localhost`, `::1 localhost ip6-localhost`), `etc/nsswitch.conf` (`hosts: files dns`), `etc/host.conf` (`order hosts,bind`), יוצר סימלינק ל-`etc/resolv.conf`, וכותב `.agy_patched_v244`.
+4. **קובץ בינארי `agy.va39`:** מוריד את `antigravity-termux-standalone.tar.gz` מ-`wallentx/antigravity-cli-termux` (`releases/latest`), מחלץ את `agy.va39` אל `$PREFIX/bin/agy.va39` (מגבה בינארי קודם ל-`.bak`), ומתעד SHA-256 ב-`install.log`.
+5. **מפעיל clean-exec דו-שלבי (`~/.local/bin/agy`, עם סימלינק ב-`$PREFIX/bin/agy`):**
+   - שלב 1 בודק `_AGY_CLEAN != 1`, מבטל את `LD_PRELOAD` ו-`LD_LIBRARY_PATH`, ומריץ מחדש את `$PREFIX/bin/sh` כדי לסלק את `libtermux-exec.so` (32 סיביות) מהזיכרון.
+   - שלב 2 מייצא `GODEBUG=netdns=cgo` ו-`SSL_CERT_FILE="$PREFIX/etc/tls/cert.pem"`, ואז מריץ exec על `$PREFIX/glibc/lib/ld-linux-aarch64.so.1 --library-path $PREFIX/glibc/lib $PREFIX/bin/agy.va39 "$@"`.
+6. **אימות ו-rollback:** מריץ `agy --version`; קוד יציאה `132` מחזיר לאחור את `.bak` ומדווח על היעדר LSE atomics.
+7. **הגנה מעדכון אוטומטי:** `AGY_CLI_DISABLE_AUTO_UPDATE=1` מונע מ-`agy` לדרוס את המפעיל המותאם אישית.
+8. **מגבלה נוכחית:** `XTLS/Xray-core` אינו מפרסם zip של `android-arm32`, ולכן הפרוקסי המובנה אינו זמין ב-`armeabi-v7a`.
+
+---
+
+## 8. הגירה מ-Termux הרגיל
 
 באפליקציית Termux הרגילה הקיימת שלכם:
-
-</div>
 
 <div dir="ltr">
 
@@ -94,8 +154,6 @@ pkg install -y zstd tar && tar -cf - -C /data/data/com.termux/files --exclude='.
 
 </div>
 
-<div dir="rtl">
-
-לאחר מכן פתחו את Antigravity ובחרו ב-**Import Backup / Port Termux (.tar.zst)**. נתיבים פנימיים ממופים מחדש מ-`com.termux` אל `com.agy.os` במהלך השחזור.
+פתחו את Antigravity ← מרכז בקרה ← **Offline Backup & Restore** ← **Restore Backup (.tar.zst)**. כל הנתיבים ממופים מחדש בבטחה מ-`com.termux` אל `com.agy.os`.
 
 </div>

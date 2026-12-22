@@ -1,57 +1,82 @@
-# 03 — V2Ray Proxy ve Uzak Hub
+# 03 — V2Ray Proxy ve Uzak Hub (Tam Başvuru)
 
-[← Arayüz, Kontrol Merkezi ve Terminal](02-UI-Control-Center-and-Terminal.md) | [Wiki Ana Sayfası](README.md) | [Sonraki: Hesaplar, Yedekleme ve Güncellemeler →](04-Accounts-Backup-and-Updates.md)
+[← Arayüz, Kontrol Merkezi ve Terminal](02-UI-Control-Center-and-Terminal.md) | [Wiki Ana Sayfa](README.md) | [Sonraki: Hesaplar, Yedekleme ve Güncellemeler →](04-Accounts-Backup-and-Updates.md)
 
-## Dahili V2Ray / Xray-Core Proxy (`VpnService` Yok)
+![V2Ray / Proxy Paneli](../assets/tr/03-proxy.webp)
 
-**`AntigravityProxyConfig.kt`**, **`AntigravityProxyManager.kt`** ve **`AntigravityProxyTileService.kt`** içinde uygulanmıştır.
+## 1. Dahili V2Ray / Xray-Core Proxy (`VpnService` Yok)
 
-Sistem VPN uygulamalarının aksine, proxy Android'in `VpnService` yuvasını kullanmadan **uygulamaya özel yerel bir Xray-core süreci** (`~/.agy_proxy/xray`) çalıştırır. Diğer uygulamalarınız ve sistem VPN'leriniz etkilenmeden çalışmaya devam eder.
+**`AntigravityProxyConfig.kt`**, **`AntigravityProxyManager.kt`** ve **`AntigravityProxyTileService.kt`** içinde uygulanmıştır. Android'in `VpnService` yuvasını işgal etmeden uygulama içi yerel bir Xray-core ikili dosyası (`~/.agy_proxy/xray`) çalıştırır; böylece diğer uygulamalarınıza ve sistem VPN'lerinize dokunulmaz.
 
-### Desteklenen Protokoller ve Taşıma Katmanları
-- **`VLESS`** — TCP, WebSocket (bağımsız WS `host` desteğiyle), gRPC, XHTTP, REALITY, TLS, IPv6.
-- **`VMess`** — standart `vmess://` Base64 JSON yapılandırmaları.
-- **`Trojan`** — TLS/WS/gRPC/TCP.
-- **`Shadowsocks`** — standart ve SIP002 (parolalar içinde `@` desteklenir).
-- **Ham Xray JSON** — özel Xray outbound veya tam JSON yapılandırmalarını doğrudan yapıştırın.
+### Portlar, Yollar, Ortam Değişkenleri ve Tercih Anahtarları
+- **Yerel SOCKS5 inbound:** `127.0.0.1:20808` (`DEFAULT_SOCKS_PORT`, `auth: "noauth"`, `udp: true`)
+- **Yerel HTTP inbound:** `127.0.0.1:20809` (`DEFAULT_HTTP_PORT`)
+- **Her iki inbound'da sniffing:** `enabled: true`, `destOverride: ["http","tls","quic"]`, `routeOnly: true`
+- **`~/.agy_proxy/` altındaki dosyalar:** `xray` (`> 100 KB` ise kurulur, `0755`), `config.json` (`0600`), `xray.log` (`0600`), `xray.pid`, `version`, isteğe bağlı `geoip.dat` / `geosite.dat`
+- **Xray alt süreç ortamı:** `XRAY_LOCATION_ASSET=$PROXY_DIR`, `GOMEMLIMIT=48MiB`, `GOGC=50`
+- **Keystore şifrelemesi:** `ResilientCredentialCipher` üzerinden `antigravity_proxy_profiles_v1` takma adı
+- **SharedPreferences (`antigravity_prefs`):** `agy_proxy_enabled` (`false`), `agy_proxy_active_id`, `agy_proxy_profiles_enc`, `agy_proxy_scope_hub` (`true`), `agy_proxy_scope_downloads` (`true`), `agy_proxy_scope_webview` (`true`), `agy_proxy_scope_terminal` (`false`), `agy_proxy_last_sub_url` (`""`)
 
-### `Xray-core v26.12.22+` Uyumluluğu
-- `V2RayConfigBuilder`, 4 protokolün tamamında **düz outbound `settings`** üretir (eski `vnext`/`servers` sarmalayıcılarını kaldıran `Xray-core v26.12.22+` ile uyumludur).
-- Eski özel JSON yapılandırmaları güvenli biçimde **otomatik olarak düzleştirilir** ve WebSocket `host` bağımsız olarak yazılır.
-- İndirilen Xray arşivleri çıkartılmadan önce kaynak `SHA2-256` özet dosyalarına karşı doğrulanır.
+### Limitler ve Zaman Aşımları
+- **`MAX_PROFILES = 40`** (ekleme, kalıcılık, dışa aktarma, içe aktarma ve abonelik birleştirmede uygulanır)
+- **`MAX_SUBSCRIPTION_BYTES = 2 MiB`** (`connect 8s`, `read 15s`, yönlendirmeleri takip eder)
+- **Xray sürüm etiketi sorgulama:** `connect 6s`, `read 8s` (yedek sabit: `v26.11.9`)
+- **İndirme bağlantısı:** `connect 10s`, `read 30s`, maks `5` yönlendirme (HTTPS izin listesi: `github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`)
+- **İkili dosya sürüm probu:** `xray version`, zaman aşımı `5s`
+- **Başlangıç port bekleme:** `127.0.0.1:20809` yoklanarak `35 × 100ms` (`3.5s`)
+- **Durdurma sırası:** `SIGTERM` (`/proc/<pid>/cmdline` içinde `"xray"` doğrulanır), `3 × 50ms`, ardından `SIGKILL`
+- **Etkin HTTP ping (`testLatencyMs`):** `127.0.0.1:20809` üzerinden `GET https://www.gstatic.com/generate_204` (`5s` zaman aşımı, HTTP `200..399`)
+- **Toplu TCP ping (`testAllProfilesLatencyAndPickFastest`):** `Semaphore(6)` ile ham TCP `Socket.connect`, `3s` zaman aşımı (tam TLS/REALITY el sıkışmasını **test etmez**); ulaşılamayan işaretleyici `-2L`, test edilmemiş `-1L`
 
-### Profil Ekleme ve Yönetme
-- **Tekil URI / Ham JSON:** `vless://`, `vmess://`, `trojan://`, `ss://` veya ham JSON yapıştırın.
-- **QR Kod Tarama:** doğrudan kameradan tarayın.
-- **Abonelik URL'leri:** `http://` ve `https://` destekler (yönlendirmeleri takip eder ve etkinse aktif proxy üzerinden geçer), hem **düz metin URI listelerini** hem de **Base64 kodlu** listeleri kabul eder.
-  - En fazla **40 profil** (`MAX_PROFILES = 40`), otomatik yinelenen kaldırma ve tek bir şifrelenmiş Keystore toplu yazma işlemiyle kaydedilir.
-  - Hızlı yeniden içe aktarma için son abonelik URL'sini hatırlar.
-  - *Henüz desteklenmeyenler:* Clash/Mihomo YAML veya Sing-box JSON abonelikleri ya da otomatik arka plan yenileme.
-- **Gecikme Testi ve Sıralama:** etkin/kayıtlı düğümleri test eder ve en düşük ping değerine göre sıralar.
-- **Yaşam Döngüsü Güvenliği:** mutex korumalı başlatma/durdurma, yarış koşullarını (race condition) ve sahipsiz `xray` süreçlerini önler; Xray'in durdurulması ayrıca yedek geri yükleme öncesinde otomatik olarak zorlanır.
+### Desteklenen URI Şemaları ve Protokoller
+- **`vless://`** — varsayılan port `443`, `encryption` varsayılan `"none"`, isteğe bağlı `flow`, varsayılan güvenlik `"none"`
+- **`vmess://`** — Base64 JSON (`add`, `port`, `id`, `aid`, `scy`, `ps`, `net`, `tls`, `sni`, `host`, `path`, `alpn`, `fp`)
+- **`trojan://`** — varsayılan port `443`, parola userInfo'dan alınır, varsayılan güvenlik `"tls"`
+- **`ss://`** — SIP002 (`base64(method:password)@host:port` veya düz metin, parolada `@` desteklenir) ve eski `base64(method:password@host:port)`; IPv6 `[host]:port` desteklenir; `?plugin=...` yok sayılır
+- **Ham Xray JSON** — yalnızca doğrudan yapıştırma (`{` ile başlamalı ve boş olmayan `outbounds[]` içermelidir)
 
-### Bölüm Bazlı Yönlendirme Anahtarları (`ProxyRoutingScope`)
-Antigravity'nin yalnızca ihtiyacınız olan bölümlerini proxy üzerinden yönlendirin:
-- **Hub (`hubEnabled`):** `agy --hub` sürecine proxy ortam değişkenlerini (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) iletir.
-- **İndirmeler ve Güncellemeler (`downloadsEnabled`):** CLI yükleyicisini, Xray-core indiricisini ve `InAppUpdater` APK indirmelerini proxy üzerinden yönlendirir.
-- **WebView (`webViewEnabled`):** AndroidX `ProxyController` aracılığıyla proxy ayarlarını yalnızca uygulamanın WebView bileşenine uygular.
-- **Terminal (`terminalEnabled`):** yeni Dahili Terminal oturumlarında proxy ortam değişkenlerini dışa aktarır (varsayılan `false`).
+### Aktarım Katmanları ve Güvenlik Blokları (`buildStreamSettings`)
+- **Güvenlik:** `tls` (`serverName`, `fingerprint`, `alpn[]`, `allowInsecure`) ve `reality` (`serverName`, `fingerprint` varsayılan `"chrome"`, `publicKey`/`pbk`, `shortId`/`sid`, `spiderX`/`spx`, `mldsa65Verify`/`pqv`)
+- **Aktarımlar:** `tcp`/`raw` (`headerType=http`), `ws` (`path`, bağımsız `host`), `grpc` (`serviceName`, `authority`, `multiMode`), `httpupgrade` (`path`, `host`), `xhttp`/`splithttp` (`path`, `host`, `mode`, JSON `extra`), `http`/`h2` (`path`, virgülle ayrılmış `host[]`)
+- **Varsayılan DNS (paylaşım bağlantısı yapılandırmaları):** `https://1.1.1.1/dns-query`, `https://8.8.8.8/dns-query`, `localhost` (`queryStrategy: "UseIPv4"`)
 
-`NO_PROXY` her zaman `localhost,127.0.0.1,::1,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` adreslerini atlar.
+### Düz Outbound Ayarları ve Eski JSON Otomatik Düzleştirme
+- Paylaşım bağlantısı ayrıştırıcıları doğrudan **düz `settings`** üretir (modern `Xray-core v26.12.22+` ile uyumlu):
+  - `vless`: `{address, port, id, encryption, flow?}`
+  - `vmess`: `{address, port, id, alterId, security}`
+  - `trojan`: `{address, port, password}`
+  - `shadowsocks`: `{address, port, method, password}`
+- **`flattenLegacyOutbound()`** (`buildFullXrayConfigJson` sırasında otomatik çalışır), eski `settings.vnext[0].users[0]` (`vless`/`vmess`) ve `settings.servers[0]` (`trojan`/`shadowsocks`) yapılarını düz `settings` biçimine dönüştürür.
+- **`ensurePrivateBypassRouting()`** mevcut `routing.rules` başına bir yerel döngü (loopback) atlama kuralı (`127.0.0.0/8`, `::1/128` → `direct`) ekler veya tam özel aralık atlaması oluşturur (`127/8`, `::1/128`, `10/8`, `172.16/12`, `192.168/16`).
 
-### `armeabi-v7a` (`arm7`) Notu
-`XTLS/Xray-core` şu anda yalnızca `Xray-android-arm64-v8a.zip` ve `Xray-android-amd64.zip` yayınlamaktadır (`android-arm32` zip yoktur); bu nedenle uygulama içi Xray proxy şimdilik `armeabi-v7a` cihazlarda kullanılamaz.
+### Xray-Core İndirme ve Yerel İçe Aktarma
+- Önce `Xray-android-arm64-v8a.zip` veya `Xray-android-amd64.zip` + `.dgst` indirir; çıkarmadan önce `SHA2-256 = <64 hex>` doğrular (uyuşmazlıkta `SecurityException` fırlatır).
+- **Manuel içe aktarma (`importCoreFromUri`):** `.zip` (`PK`) veya ham ELF (`\x7fELF`) kabul eder, sürümü `xray version` ile yoklar.
+- **`armeabi-v7a` (`arm7`) sınırlaması:** `XTLS/Xray-core` bir `android-arm32` arşivi yayınlamadığından `selectXrayAssetName` `null` döndürür.
+
+### Abonelikler (Desteklenenler ve Desteklenmeyenler)
+- **Desteklenenler:** `http://` ve `https://` URL'leri, düz metin URI listeleri **veya** Base64 kodlu URI listeleri (standart veya URL güvenli Base64), kırpılmış URI'ye göre otomatik tekilleştirme (40 profile kadar), son URL hatırlanır.
+- **Desteklenmeyenler:** `hysteria2://`, `tuic://`, `wireguard://`, `socks://`, `ssr://`, Clash/Mihomo YAML, Sing-box JSON, SIP008 JSON, abonelik gövdeleri içindeki ham Xray JSON, `> 2 MiB` boyutundaki yükler veya otomatik arka plan yenileme.
+
+### `ProxyRoutingScope` ve Yük Devretme (Failover)
+- **`hubEnabled` (`true`):** `agy --hub` içine `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy` (`http://127.0.0.1:20809`), `ALL_PROXY`/`all_proxy` (`socks5h://127.0.0.1:20808`) ve `NO_PROXY`/`no_proxy` (`localhost,127.0.0.1,::1,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`) ekler.
+- **`downloadsEnabled` (`true`):** CLI kurucusunu, Xray indiricisini ve `InAppUpdater` aracını `getJavaNetProxy` üzerinden yönlendirir.
+- **`webViewEnabled` (`true`):** AndroidX `ProxyController` kullanır (`127.0.0.1:20809`, `<-loopback>`, `localhost`, `127.0.0.1`, `[::1]`, RFC1918 aralıklarını atlar).
+- **`terminalEnabled` (`false`):** **yeni** Dahili Terminal sekmelerinde proxy ortam değişkenlerini dışa aktarır.
+- **Yük devretme (`startWithFailover`):** etkin düğüm başarısız olursa ve `profiles.size > 1` ise diğerlerine toplu ping atar ve en hızlı olanı bir kez dener. `lifecycleMutex`, `start()`, indirme değiştirme ve içe aktarma değiştirme işlemlerini korur.
 
 ---
 
-## Uzak / Özel Hub (`RemoteHubController.kt`, `RemoteHubProfileStore.kt`)
+## 2. Uzak / Özel Hub (`RemoteHubController.kt`, `RemoteHubProfileStore.kt`)
 
-Tam ekran Android arayüzünü başka bir yerde — bilgisayarınızda, VPS'nizde, ev sunucunuzda veya Google Remote Control üzerinde — çalışan bir Hub'a bağlayın:
-- **Yerel Hub (varsayılan):** telefon içindeki `http://localhost:4400`.
-- **Google Remote Control:** `https://antigravity.google.com/` (yalnızca HTTPS, WebView içinde Google OAuth destekler).
-- **Özel Uzak Hub:** LAN (`192.168.x.x:4400`), Tailscale IP/MagicDNS, ters proxy (`https://hub.example.com`) veya SSH tüneli (`http://localhost:4400`).
-- **Kayıtlı Profiller:** birden fazla uzak Hub uç noktasını etiketleriyle saklayın ve tek dokunuşla geçiş yapın.
-- **QR Eşleştirme:** bir Hub URL'sini doğrudan kameradan tarayın.
-- **LAN Erişime Açma Anahtarı:** yerel Hub başlatılırken isteğe bağlı olarak `ANTIGRAVITY_CDE=true` ayarlar, böylece LAN'ınızdaki diğer cihazlar Hub'a ulaşabilir.
-- **Kimlik Doğrulama ve SSL:** özel Google dışı Hub'lar için HTTP Basic Auth isteklerini ve kendinden imzalı HTTPS sertifikalarına yönelik açık oturum bazlı onay istemlerini destekler. HTTPS olmayan uzak URL'ler açık bir güvenlik uyarısı gösterir.
-- **Tanılama Entegrasyonu:** aktif Uzak/Özel Hub durumu **Hub Günlüklerini Görüntüle** ve **Hata Raporları** içinde otomatik olarak yansıtılır.
+![Uzak / Özel Hub İletişim Kutusu](../assets/tr/04-remote-hub.webp)
+
+- **Profil deposu:** `antigravity_prefs` / `remote_hub_profiles_json`, **`MAX_PROFILES = 20`** (`{id, name, url, lastUsedAt}`), `id` veya büyük/küçük harf duyarsız `url` ile tekilleştirilir, `lastUsedAt` azalan sırasına göre dizilir.
+- **URL normalleştirme (`normalizeCustomHubUrl`):** `http://`/`https://` veya çıplak `host:port[/path]` kabul eder (`^[A-Za-z0-9._\-\[\]]+:\d{1,5}(/.*)?$` ile eşleşir, başına `http://` ekler), port `1..65535`, `#t=` token parçasını korur.
+- **Google Remote Control:** `https://antigravity.google.com/` (kesinlikle HTTPS, WebView içinde Google kimlik doğrulama sunucularına izin verir, asla özel profil olarak otomatik kaydedilmez, asla kendinden imzalı SSL atlatmaya izin vermez).
+- **LAN Erişimi (`expose_hub_lan`):** yerel Hub başlatılırken `ANTIGRAVITY_CDE=true` ayarlar ve **LAN QR Göster** özelliğini açar (`http://<lanIp>:4400/[#<fragment>]` adresini `560×560` ZXing QR olarak kodlar).
+- **QR Eşleştirme:** tarama, iletişim kutusu açıkken URL girişini doldurur; kapalıyken kaydetme ve bağlanma istemi açar.
+- **Uç Nokta Probu ve Origin Kontrolü (`probeHubEndpoint`, 4s zaman aşımı):** `GET` (`100..599` ulaşılabilir) artı `OPTIONS <origin>/exa.language_server_pb.LanguageServerService/Heartbeat` gönderir; `Access-Control-Allow-Origin` / `WWW-Authenticate` olmadan gelen HTTP `401`/`403` yanıtları `ORIGIN_BLOCKED` (`ANTIGRAVITY_CDE=true` / `AGY_ALLOWED_DOMAINS`) uyarısı verir. `/#t=` tokenı eksikse uyarır.
+- **HTTP Basic Auth:** `WebViewDatabase` kayıtlı kimlik bilgilerini kontrol eder; temalı kullanıcı adı/parola iletişim kutusunu açar; **Kayıtlı oturumları temizle**, onaydan sonra `WebViewDatabase` içeriğini temizler.
+- **Kendinden İmzalı SSL Onayı:** aşağıdakilerin TÜMÜ doğru değilse iptal eder: Google dışı özel Hub, boş olmayan URL, Google auth/Remote Control URL'si değil, `isTrustedHubUri(url)`. Onay **yalnızca bellek içi oturum süresincedir** (`sessionApprovedSslKeys`, anahtar biçimi `"$origin#${error.primaryError}"`).
+- **Şifresiz HTTP Uyarısı:** `localhost`, `127.0.0.1` veya `::1` dışındaki herhangi bir `http://` sunucusuna bağlanırken engellemeyen `Toast.LENGTH_LONG` uyarısı gösterir.

@@ -1,76 +1,109 @@
-# 05 — 多语言、安全与诊断
+# 05 — 多语言、安全与诊断（完整参考）
 
 [← 账号、备份与更新](04-Accounts-Backup-and-Updates.md) | [Wiki 首页](README.md)
 
-## 9 种语言与智能 BiDi/RTL 引擎
+![错误报告预览（LTR JSON）](../assets/zh-CN/06-bug-report.webp)
 
-相关实现位于 **`AntigravityLocaleHelper.kt`** 与 **`AntigravityJsBridge.kt`**。
+## 1. 全部 9 种语言与智能 BiDi/RTL（`AntigravityLocaleHelper.kt`、`persian_bidi.js`）
 
-### 支持的语言
-- **English** (`en`) — 默认 LTR
-- **Persian / فارسی** (`fa`) — RTL
-- **Arabic / العربية** (`ar`) — RTL
-- **Hebrew / עברית** (`he`，Android 资源目录 `values-iw`) — RTL
-- **Spanish / Español** (`es`) — LTR
-- **Russian / Русский** (`ru`) — LTR
-- **Turkish / Türkçe** (`tr`) — LTR
-- **Hindi / हिन्दी** (`hi`) — LTR
-- **Simplified Chinese / 简体中文** (`zh-CN`) — LTR
+偏好设置键：`antigravity_prefs` / `app_locale`（`""` = 跟随系统默认）。通过 `wrapContext()`（`Locale`、`LocaleList`、`setLayoutDirection`）+ `AppCompatDelegate.setApplicationLocales()` 生效。
 
-### 特性
-- **完整对齐：** 包含 430+ 条 Android 应用字符串 + 58 条基础 `agy_*` 字符串 + **1,018 条 Hub 界面字符串**，全部 8 种译文语言均已验证无格式占位符不匹配问题。
-- **运行时进度本地化：** 备份与恢复、Xray-core 下载器、应用内更新以及错误报告弹窗均已本地化。
-- **即时 `document-start` 智能 BiDi/RTL：** 默认开启，注入离线 **Vazirmatn** 字体并仅作用于波斯语/阿拉伯语 Unicode 范围，确保英文与等宽字体排版不受影响。
-- **严格锁定 LTR：** 代码块、diff、终端以及错误报告 JSON 预览（`TEXT_DIRECTION_LTR` + `Gravity.START`）即便在波斯语、阿拉伯语和希伯来语界面下也保持清晰左对齐。
+### 资源映射与字符串数量
+- **`en`** → `res/values/`（LTR）— `163` 基础 + `436` `antigravity_strings.xml` = **`599` 条 Android 字符串**
+- **`fa`（فارسی）** → `res/values-fa/`（**RTL**）— **`531`** Android + **`1,018`** Hub JSON 键
+- **`ar`（العربية）** → `res/values-ar/`（**RTL**）— **`530`** Android + **`1,018`** Hub JSON 键
+- **`he`（עברית）** → `res/values-iw/`（**RTL**；`normalizeTag` 映射 `he`/`iw`）— **`530`** Android + **`1,018`** Hub JSON 键
+- **`es`（Español）** → `res/values-es/`（LTR）— **`530`** Android + **`1,018`** Hub JSON 键
+- **`ru`（Русский）** → `res/values-ru/`（LTR）— **`530`** Android + **`1,018`** Hub JSON 键
+- **`tr`（Türkçe）** → `res/values-tr/`（LTR）— **`530`** Android + **`1,018`** Hub JSON 键
+- **`hi`（हिन्दी）** → `res/values-hi/`（LTR）— **`530`** Android + **`1,018`** Hub JSON 键
+- **`zh-CN`（简体中文）** → `res/values-zh-rCN/`（LTR）— **`530`** Android + **`1,018`** Hub JSON 键
 
----
-
-## 应用锁与安全架构
-
-相关实现位于 **`AntigravityLockController.kt`**、**`AntigravityLockStore.kt`** 与 **`PatternLockView.kt`**。
-
-### 应用锁
-- **3 种解锁方式：** Android **生物识别**、**数字 PIN** 或 **3×3 图案**。
-- **可配置自动锁定延迟**（从后台返回时生效）。
-- **最近任务隐私保护（`FLAG_SECURE`）：** 在 Android 多任务切换器中隐藏敏感的聊天与终端内容。
-
-### 安全加固规则
-- **本地桥接认证（`LocalBridgeServer.kt`）：** 绑定至 `127.0.0.1:4401`，校验 `Origin`，并要求每次安装随机生成的 32 字节令牌（`~/.agy_bridge/bridge.token`，权限 `0600`）。
-- **网络安全（`network_security_config.xml`）：** 对 `antigravity.google.com`、`antigravity.google`、`accounts.google.com`、`github.com` 与 `api.github.com` 强制 HTTPS；允许对 `localhost`/`127.0.0.1` 及用户配置的局域网/Tailscale/SSH Hub 使用 HTTP。
-- **WebView 隔离：** 已禁用 `file://` 访问；JS 桥接以及文件/麦克风权限严格限制在 `isTrustedHubUri` 源内。
-- **加密存储：** 代理配置、账号快照与锁屏密钥均通过 Android Keystore（`ResilientCredentialCipher`）加密保存。
-- **日志脱敏（`AntigravityLogRedactor.kt`）：** 自动剥离代理 URI、令牌、API Key、Cookie、URL、IPv4 地址、电子邮箱及私有文件路径。
+### 智能 BiDi/RTL 与字体作用域限定（`persian_bidi.js`）
+- **离线字体：** `https://appassets.androidplatform.net/assets/fonts/Vazirmatn-NL.woff2`（`AgyVazirmatn`，字重 `100..900`，`font-display: block`），严格限定在 **`unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF`**，确保拉丁/西里尔/希伯来等文字保留各自原生排版。
+- **BiDi 正文（`enableBidi`，默认 `true`）：** 为正文/输入框应用 `unicode-bidi: plaintext` + `[data-agy-bidi="1"]`。
+- **严格 LTR 锁定：** 对 `pre, code, kbd, samp, .monaco-editor, .xterm`、diff、终端、快捷键徽章、十六进制颜色、CSS 单位及错误报告 JSON 预览强制设置 `direction: ltr !important; text-align: left !important; unicode-bidi: isolate !important;`（`TEXT_DIRECTION_LTR` + `Gravity.START`）。
+- **React 安全翻译：** 使用 `WeakMap` 记录原始值（`origText`、`origAttr`、`origDir`、`origChromeDir`），实时切换语言时会先还原原文。新增的非正文 DOM 子树在 `MutationObserver` 中同步翻译（零闪烁）；正文翻译以 `110ms` + `requestAnimationFrame` 节流。
 
 ---
 
-## 可选加密错误报告（`BugReportManager.kt`、`BugReportPayloadBuilder.kt`）
+## 2. 应用锁（`AntigravityLockController.kt`、`AntigravityLockStore.kt`）
 
-完整政策请参阅 **[`docs/PRIVACY.md`](../../PRIVACY.md)**。
-
-- **严格默认关闭**——仅在更新后首次启动时询问一次，不会反复打扰。
-- **透明的 JSON 预览：** 发送前展示精确的脱敏 JSON 内容，提供**设备型号**与**日志**开关，并支持附加可选备注。
-- **端到端加密：** 经 gzip 压缩与 **`RSA-OAEP-256 + AES-256-GCM`** 加密后通过 HTTPS 发送至 `https://bugs.plazix.xyz/v1/report`（若本地 Xray 代理正在运行，则会通过代理发送）。
-- **零 IP 日志与自动删除：** 接收端不保存任何 IP 或访问日志；报告将在 **14 天**后自动删除。
-
-### 采集的诊断分区（仅在勾选日志开关时）
-- **`=== diagnostics ===`：** `SUPPORTED_ABIS`、`is64bit`、硬件/主板/SoC、`uname -a`、WebView 包名/版本/versionCode、内存（`totalMB`/`availMB`/`lowMem`）、应用堆与可用磁盘空间、活动网络及 VPN 传输布尔值、代理分流范围、Hub 进程 `VmRSS`/`VmSize`/`Threads`，以及 `arm7` 混合模式检查结果（`k64`、`glibc`、`agy.va39`）。
-- **`=== hub_probe ===`：** `4400` 端口检查、脱敏后的 `parsedHubUrl`、针对 `127.0.0.1:4400` 与 `localhost:4400`（`/` 和 `/main.js`，identity + gzip——包含状态码、字节数与耗时）的实时 HTTP 探测，以及最新的 DOM 探测结果。
-- **`=== webview_events ===`：** 早期 `DOCUMENT_START_SCRIPT` 钩子（`window.onerror`、`unhandledrejection`、加载失败的 `<script>`/`<link>` 标签）、`JS_ERR`/`JS_WARN` 控制台事件、`NET_ERR`、`HTTP_ERR`、`SSL_ERR`、`PAGE_START`/`PAGE_DONE`、`RENDER_GONE`（含 `rendererPriorityAtExit`），以及只读 DOM/ResourceTiming 探测（`t+2s`、`t+7s`：`rootLen`、`readyState`、`hasHashTok`、`/main.js` 耗时/字节数、JS 堆 `usedMB`/`limitMB`）。
-- **日志尾部：** `agy.log`、`agy.log.prev`、`xray.log`、`install.log`（总计最多 `240` 行脱敏日志）。
-
-**绝不会发送：** 电子邮箱、OAuth 令牌、Cookie、`#t=` Hub 令牌、代理配置、订阅链接、终端历史、聊天文本、项目文件、硬件 ID 或 IP 地址。
+- **验证方式（`app_lock_method`）：** `NONE`、`BIOMETRIC`（`BIOMETRIC_STRONG | BIOMETRIC_WEAK`，API 30+ 叠加 `DEVICE_CREDENTIAL`）、`PIN`（**4–8 位数字**）、`PATTERN`（3×3 九宫格，**`>= 4` 个不重复节点 `0..8`**）。
+- **哈希方案：** 16 字节 `SecureRandom` 随机盐 + **`1,000` 轮 `SHA-256`**（`"$salt:${method}:$secret"`），使用常量时间 `MessageDigest.isEqual()` 校验。
+- **自动重新锁定超时（`app_lock_relock_timeout_sec`）：** `0`（立即）、**`15`**（默认）、`60`、`300` 秒。基于 `SystemClock.elapsedRealtime()` 计时；跳过配置变更与单次外部 Intent 往返。
+- **防暴力破解冷却：** **`5` 次验证失败 → `30s` 锁定**（`500ms` UI 倒计时刷新，键盘禁用并置 `alpha=0.45f`）。
+- **最近任务隐私保护（`app_lock_recents_privacy`，默认 `false`）：** 切换 `WindowManager.LayoutParams.FLAG_SECURE`。
 
 ---
 
-## 故障排查
+## 3. 权限与网络安全
 
-- **Hub 在终端里正常启动，但 WebView 黑屏/空白：**
-  1. 检查 VPN/FakeIP 设置（尝试短暂关闭 VPN 或直接打开 `127.0.0.1:4400/#t=...`）。
-  2. 在内置终端执行 `curl -sS -o /dev/null -w "%{http_code} %{size_download} %{time_total}s\n" http://127.0.0.1:4400/main.js`（预期输出类似 `200 15879908 ...`）。
-  3. 关闭后台高内存应用或标签页（内存不足可能导致 WebView 渲染进程在解析约 16 MB 的 `main.js` 时被系统杀死）。
-  4. 在 **`v1.3.3-beta1+`** 上发送一份脱敏错误报告，以便通过 `webview_events` 与 `hub_probe` 定位具体故障点。
-- **`arm7` 安装提示不支持 32 位内核：** 你的手机搭载的是 32 位 Linux 内核或纯 32 位 CPU（`armv7l`）。缺少 64 位 AArch64 内核时无法原生运行 `agy.va39`。
-- **`arm7` 以退出码 `132`（`SIGILL`）退出：** 你的 CPU 缺少 `agy.va39` 所需的 ARMv8.1+ LSE 原子指令集。
-- **出现 FakeIP `198.18.x.x:0: bind: cannot assign requested address`：** 请确保 `$PREFIX/etc/hosts` 以及（`arm7` 上的）`$PREFIX/glibc/etc/hosts` 中包含 `127.0.0.1 localhost` 与 `::1 localhost`。
-- **Xray-core 在旧版自定义 JSON 上启动失败：** 更新或重新导入该配置，以便 `V2RayConfigBuilder` 为 `Xray-core v26.12.22+` 自动扁平化 outbound `settings`。
-- **`x86_64` 模拟器上缺少 `android_amd64` CLI 二进制文件：** 属于正常现象（Google 仅发布 `android_arm64` 与 `linux_amd64`）。请使用 **Remote / Custom Hub**（远程/自定义 Hub）连接到宿主机上的 `agy --hub`。
+### `AndroidManifest.xml`（14 项权限与关键标志）
+- 关键标志：`allowBackup="false"`、`installLocation="internalOnly"`、`supportsRtl="true"`、`requestLegacyExternalStorage="true"`、`FileProvider` `exported="false"`。
+- 自定义危险权限：`com.agy.os.permission.RUN_COMMAND`。
+- 权限清单：`ACCESS_NETWORK_STATE`、`INTERNET`、`RECORD_AUDIO`、`MODIFY_AUDIO_SETTINGS`、`POST_NOTIFICATIONS`、`READ_EXTERNAL_STORAGE`、`WRITE_EXTERNAL_STORAGE`、`MANAGE_EXTERNAL_STORAGE`、`WAKE_LOCK`、`VIBRATE`、`FOREGROUND_SERVICE`、`REQUEST_INSTALL_PACKAGES`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`、`USE_BIOMETRIC`。
+
+### `network_security_config.xml`
+- **`cleartextTrafficPermitted="false"`**（`includeSubdomains="true"`）：`antigravity.google.com`、`antigravity.google`、`accounts.google.com`、`github.com`、`api.github.com`。
+- **基础配置：** `cleartextTrafficPermitted="true"`，信任系统 CA 锚点（用于支持 `localhost`/`127.0.0.1` 及用户配置的局域网/Tailscale/SSH 隧道 HTTP Hub）。
+
+---
+
+## 4. 可选加密错误报告（`BugReportManager.kt`、`BugReportPayloadBuilder.kt`）
+
+完整政策请参阅：[`docs/PRIVACY.md`](../../PRIVACY.md)。
+
+- **默认严格关闭**（`agy_bug_reports` / `opt_in_enabled`），仅在更新后询问一次，绝不重复打扰。
+- **待发送队列：** `<noBackupFilesDir>/agy_bug_reports_pending/`（最多 `3` 份快照；非致命问题按指纹冷却 `24h`；崩溃报告绕过冷却）。
+- **上报端点：** `POST https://bugs.plazix.xyz/v1/report`（`connect 8s`，`read 8s`，禁止重定向，若本地 Xray 代理正在运行则走代理）。接收端不记录任何 IP 或访问日志，并于 **14 天后自动删除**。
+- **加密方式：** gzip 压缩 UTF-8 JSON → **AES-256-GCM**（随机 32 字节密钥、12 字节 IV、128 位认证标签、AAD `"agy-bug-report-v1"`）→ 使用 **RSA-2048 OAEP-SHA-256** 封装密钥。信封上限：**`64 KB`**（服务端解压上限：`256 KB`）。
+- **报告分类：** `crash`、`proxy`、`backup`、`bridge`、`updater`、`cipher`、`hub`、`manual`。
+- **指纹公式：** `SHA-256(category|errorClass|topAppFrame)` 的前 12 个十六进制字符。
+- **架构上限：** `MAX_LOG_LINES = 240`，单行 `<= 850` 字符，`message <= 1000`，`user_note <= 1000`，`stacktrace <= 18000`（预览对话框仅截断显示前 `6000` 字符；上传时仍保留完整 JSON）。
+
+### 全部 12 条脱敏正则表达式
+- **阶段 1（`AntigravityLogRedactor`）：** (1) `vless|vmess|trojan|ss://...` → `[REDACTED_PROXY_URI]`，(2) URL `#?&(t|token|access_token|refresh_token|id_token|code|secret|key|api_key)=...`，(3) `Authorization` / `Bearer` 请求头，(4) JSON 敏感字段（`access_token`、`password`、`privateKey`、`publicKey`、`shortId` 等），(5) JSON UUID `"id"`，(6) 已知令牌前缀（`ya29.`、`AIza`、`gh[pousr]_`、`sk-`、JWT `eyJ...`），(7) 邮箱地址。
+- **阶段 2（`BugReportPayloadBuilder.redactDeep`）：** (8) `Cookie`/`Set-Cookie`/`X-API-Key` 请求头，(9) 通用 `http(s)://...` URL → `[REDACTED_URL]`，(10) IPv4 地址 → `[REDACTED_IP]`，(11) 邮箱地址，(12) `/data/(user/\d+|data)/<pkg>/files` → `<app_files>`。
+
+### 噪声过滤器（`isLikelyNoise`）
+绝不过滤 `crash` 或 `manual`。丢弃 `CancellationException`、`UnknownHostException`、`ConnectException`、`SocketTimeoutException`、`NoRouteToHostException`、`SocketException`、`InterruptedIOException`、`SSLException`、`IllegalArgumentException`（针对 `proxy`/`backup`），以及预期的用户/磁盘错误（`enospc`、`permission denied`、`malformed`、`user cancelled` 等）。
+
+### `v1.3.3-beta1` 的 `logs[]` 诊断分段
+1. **`=== diagnostics ===`：** `abis`、`is64bit`、`hw`/`board`/`soc`（API 31+）、`kernel`、`webviewPkg`/`ver`/`vc`、`ram`（`totalMB`/`availMB`/`threshMB`/`lowMem`/`memClass`）、`appHeap`/`disk`、`net`（`wifi`/`cell`/`vpn`/`validated`）、`cfg`（`hubMode`/`proxyScope`/`regionBypass`/`lan`/`beta`）、`bin`（含 `arm7` 上的 `k64`/`glibc`/`glibcPatched`/`va39`）、`hubProc`（`pid`、`State`、`VmRSS`、`VmSize`、`Threads`）、`uname -a`。
+2. **`=== hub_probe ===`：** `port4400`、脱敏后的 `parsedHubUrl`、4 次实时 GET 探测（`127.0.0.1:4400/` 与 `/main.js` identity 编码、`localhost:4400/` 与 `/main.js` gzip 编码 — 包含 status、bytes、cl、enc、ms）、`lastDomProbe`。
+3. **`=== webview_events ===`**（80 条 UTC 环形缓冲区中的最后 50 条）：`PAGE_START`、`PAGE_DONE`、`NET_ERR`、`HTTP_ERR`、`SSL_ERR`、`RENDER_GONE`（`didCrash`、`priorityAtExit`）、`JS_ERR`、`JS_WARN`、`DOM`。
+4. **`WEBVIEW_DIAG_JS`（document-start 注入）：** 在 `/main.js` 启动前捕获最多 `25` 条未捕获 `error`、失败的 `<script>`/`<link>` 以及 `unhandledrejection` 事件。
+5. **`DOM_PROBE_JS`（`t+2s` 与 `t+7s`）：** 只读快照 `{title, ready, path, hashTok, rootLen, rootTxtLen, scripts, bg, scheme, errs, mj:{st,ms,xfer,enc,dec}, mem:{u,t,l}}`（绝不包含聊天文本或令牌）。
+6. **日志尾部：** `agy.log`（55 行）、`agy.log.prev`（20 行）、`xray.log`（25 行）、`install.log`（20 行）。
+
+---
+
+## 5. 已知怪癖与缺陷（源自源码审计）
+
+1. **`agent_bridge.js` 的 `isFaUi()`：** 当前仅检查 `enablePersianUi`（`norm != "en"`），因此非英语且非波斯语的语言（`ar`、`he`、`es`、`ru`、`tr`、`hi`、`zh-CN`）在注入的顶栏控制按钮、麦克风测试器卡片和相册附件项上可能显示波斯语文本。
+2. **语言选择对话框对比度：** 深色模式下单选列表项可能出现深色文字叠加在深色背景上的情况（`AntigravityDialogHelper.applyTheme`）。
+3. **`HubThemeSnapshot.kt`：** `btn_proxy_*`、`sheet_btn_report_bug`、`summary_proxy` 与 `chevron_proxy` 未列入显式次级样式 ID 列表中。
+4. **旧版 WebView `agent_busy` 回退：** `window.AntigravityAndroid` 回退通道会丢弃 `agent_busy` 状态变化（自动唤醒锁与空闲休眠忙碌保护依赖 `AntigravityBridge.postMessage`）。
+5. **`persian_bidi.js` 正则表达式：** 动态模型名称与额度开关正则当前仅在 `lang === 'fa'` 时执行。
+6. **内置终端配色：** 终端浮层使用硬编码深色配色方案，而非跟随 `HubThemeSnapshot`。
+
+---
+
+## 6. 分步故障排查
+
+- **终端中 Hub 正常运行（`hub_running: true`），但 WebView 呈深色空白：**
+  1. 在内置终端内测试：
+     ```bash
+     curl -sS -o /dev/null -w "%{http_code} %{size_download} %{time_total}s\n" http://127.0.0.1:4400/main.js
+     ```
+     预期结果：`200 15879908 ...`（证明 `agy` 本身运行健康！）。
+  2. 测试 `curl -sS --compressed ... http://localhost:4400/main.js`（用于排查 FakeIP VPN / gzip 问题）。
+  3. 关闭占内存的标签页/应用（解析 `15.9 MB` 的 `main.js` 约需 80–150 MB V8 堆内存）。
+  4. 尝试短暂关闭 VPN 后访问 `127.0.0.1:4400/#t=...`，或发送一份 **`v1.3.3-beta1+`** 错误报告以检查 `webview_events` + `hub_probe`。
+- **Android 12+ 幽灵进程杀手（`signal 9`）：** 控制中心 → `Hub, Logs & Updates` → **Android 12+ Fix**，执行一次复制出的 `adb shell` 命令。
+- **`arm7` 32 位内核报错：** 设备启动了 32 位 Linux 内核或使用纯 32 位 CPU（`armv7l`），无法执行原生 `agy.va39`。
+- **`arm7` 退出码 `132`（`SIGILL`）：** CPU 缺少 ARMv8.1+ LSE 原子指令。
+- **FakeIP 报错 `198.18.x.x:0: bind: cannot assign requested address`：** 确保 `$PREFIX/etc/hosts` 与（`arm7` 上的）`$PREFIX/glibc/etc/hosts` 包含 `127.0.0.1 localhost` 与 `::1 localhost`。
+- **Xray 旧版 JSON 报错：** 重新导入该配置，使 `flattenLegacyOutbound()` 将 `vnext`/`servers` 转换为扁平化 `settings`。
+- **`x86_64` 模拟器 `android_amd64` 404：** 符合预期 —— 请使用 **远程 / 自定义 Hub** 指向宿主机运行的 `agy --hub`。

@@ -1,57 +1,82 @@
-# 03 — V2Ray प्रॉक्सी और रिमोट Hub
+# 03 — V2Ray प्रॉक्सी और रिमोट Hub (पूर्ण संदर्भ)
 
 [← UI, कंट्रोल सेंटर और टर्मिनल](02-UI-Control-Center-and-Terminal.md) | [Wiki होम](README.md) | [अगला: अकाउंट, बैकअप और अपडेट →](04-Accounts-Backup-and-Updates.md)
 
-## बिल्ट-इन V2Ray / Xray-Core प्रॉक्सी (बिना `VpnService`)
+![V2Ray / Proxy Panel](../assets/hi/03-proxy.webp)
 
-यह **`AntigravityProxyConfig.kt`**, **`AntigravityProxyManager.kt`**, और **`AntigravityProxyTileService.kt`** में कार्यान्वित है।
+## 1. बिल्ट-इन V2Ray / Xray-Core प्रॉक्सी (बिना `VpnService`)
 
-सिस्टम VPN ऐप्स के विपरीत, यह प्रॉक्सी Android के `VpnService` स्लॉट पर कब्ज़ा किए बिना एक **ऐप-लोकल Xray-core प्रोसेस** (`~/.agy_proxy/xray`) चलाती है। आपके अन्य ऐप और सिस्टम VPN बिना किसी बदलाव के काम करते रहते हैं।
+**`AntigravityProxyConfig.kt`**, **`AntigravityProxyManager.kt`**, और **`AntigravityProxyTileService.kt`** में लागू किया गया है। Android के `VpnService` स्लॉट पर कब्ज़ा किए बिना एक ऐप-लोकल Xray-core बाइनरी (`~/.agy_proxy/xray`) चलाता है, इसलिए आपके अन्य ऐप्स और सिस्टम VPN अप्रभावित रहते हैं।
 
-### समर्थित प्रोटोकॉल और ट्रांसपोर्ट
-- **`VLESS`** — TCP, WebSocket (स्वतंत्र WS `host` के साथ), gRPC, XHTTP, REALITY, TLS, IPv6।
-- **`VMess`** — मानक `vmess://` Base64 JSON कॉन्फ़िग।
-- **`Trojan`** — TLS/WS/gRPC/TCP।
-- **`Shadowsocks`** — मानक और SIP002 (पासवर्ड में `@` समर्थित)।
-- **रॉ Xray JSON** — कस्टम Xray आउटबाउंड या पूर्ण JSON कॉन्फ़िग सीधे पेस्ट करें।
+### पोर्ट्स, पथ, env और प्रीफ़रेंस की
+- **लोकल SOCKS5 इनबाउंड:** `127.0.0.1:20808` (`DEFAULT_SOCKS_PORT`, `auth: "noauth"`, `udp: true`)
+- **लोकल HTTP इनबाउंड:** `127.0.0.1:20809` (`DEFAULT_HTTP_PORT`)
+- **दोनों इनबाउंड्स पर स्निफ़िंग:** `enabled: true`, `destOverride: ["http","tls","quic"]`, `routeOnly: true`
+- **`~/.agy_proxy/` के अंतर्गत फ़ाइलें:** `xray` (यदि `> 100 KB` हो तो इंस्टॉल, `0755`), `config.json` (`0600`), `xray.log` (`0600`), `xray.pid`, `version`, वैकल्पिक `geoip.dat` / `geosite.dat`
+- **Xray चाइल्ड env:** `XRAY_LOCATION_ASSET=$PROXY_DIR`, `GOMEMLIMIT=48MiB`, `GOGC=50`
+- **Keystore एन्क्रिप्शन:** `ResilientCredentialCipher` के माध्यम से अलियास `antigravity_proxy_profiles_v1`
+- **SharedPreferences (`antigravity_prefs`):** `agy_proxy_enabled` (`false`), `agy_proxy_active_id`, `agy_proxy_profiles_enc`, `agy_proxy_scope_hub` (`true`), `agy_proxy_scope_downloads` (`true`), `agy_proxy_scope_webview` (`true`), `agy_proxy_scope_terminal` (`false`), `agy_proxy_last_sub_url` (`""`)
 
-### `Xray-core v26.12.22+` कम्पैटिबिलिटी
-- `V2RayConfigBuilder` सभी 4 प्रोटोकॉल के लिए **फ़्लैट आउटबाउंड `settings`** जनरेट करता है (`Xray-core v26.12.22+` के अनुकूल, जिसने पुराने `vnext`/`servers` रैपर हटा दिए थे)।
-- पुराने कस्टम JSON कॉन्फ़िग को सुरक्षित रूप से **ऑटो-फ़्लैटन** किया जाता है और WebSocket `host` स्वतंत्र रूप से लिखा जाता है।
-- डाउनलोड किए गए Xray आर्काइव को एक्सट्रैक्ट करने से पहले अपस्ट्रीम `SHA2-256` डाइजेस्ट फ़ाइलों से सत्यापित किया जाता है।
+### सीमाएँ और टाइमआउट
+- **`MAX_PROFILES = 40`** (जोड़ने, सहेजने, एक्सपोर्ट, इम्पोर्ट, सब्सक्रिप्शन मर्ज पर लागू)
+- **`MAX_SUBSCRIPTION_BYTES = 2 MiB`** (`connect 8s`, `read 15s`, रीडायरेक्ट्स का पालन करता है)
+- **Xray रिलीज़ टैग लुकअप:** `connect 6s`, `read 8s` (फ़ॉलबैक कॉन्स्टेंट: `v26.11.9`)
+- **डाउनलोड कनेक्शन:** `connect 10s`, `read 30s`, अधिकतम `5` रीडायरेक्ट्स (HTTPS अलाउलिस्ट: `github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`)
+- **बाइनरी संस्करण प्रोब:** `xray version`, टाइमआउट `5s`
+- **स्टार्टअप बाइंड प्रतीक्षा:** `127.0.0.1:20809` को पोल करते हुए `35 × 100ms` (`3.5s`)
+- **स्टॉप अनुक्रम:** `SIGTERM` (सत्यापित कि `/proc/<pid>/cmdline` में `"xray"` है), `3 × 50ms`, फिर `SIGKILL`
+- **सक्रिय HTTP पिंग (`testLatencyMs`):** `127.0.0.1:20809` के माध्यम से `GET https://www.gstatic.com/generate_204` (`5s` टाइमआउट, HTTP `200..399`)
+- **बैच TCP पिंग (`testAllProfilesLatencyAndPickFastest`):** `Semaphore(6)` के साथ रॉ TCP `Socket.connect`, `3s` टाइमआउट (पूर्ण TLS/REALITY हैंडशेक का परीक्षण **नहीं** करता); अप्राप्य सेंटिनल `-2L`, अपरीक्षित `-1L`
 
-### प्रोफ़ाइल जोड़ना और प्रबंधित करना
-- **एकल URI / रॉ JSON:** `vless://`, `vmess://`, `trojan://`, `ss://` या रॉ JSON पेस्ट करें।
-- **QR कोड स्कैन:** कैमरे से सीधे स्कैन करें।
-- **सब्सक्रिप्शन URL:** `http://` और `https://` को सपोर्ट करता है (रीडायरेक्ट फ़ॉलो करता है और यदि सक्षम हो तो सक्रिय प्रॉक्सी से रूट होता है), दोनों **प्लेन-टेक्स्ट URI सूचियाँ** और **Base64-एन्कोडेड** सूचियाँ।
-  - अधिकतम **40 प्रोफ़ाइल** (`MAX_PROFILES = 40`), ऑटो-डीडुप्लिकेटेड, और एक ही एन्क्रिप्टेड Keystore बैच राइट में सेव।
-  - त्वरित पुनः-इम्पोर्ट के लिए अंतिम सब्सक्रिप्शन URL याद रखता है।
-  - *अभी समर्थित नहीं:* Clash/Mihomo YAML या Sing-box JSON सब्सक्रिप्शन, या स्वचालित बैकग्राउंड रिफ़्रेश।
-- **लेटेंसी टेस्टिंग और सॉर्टिंग:** सक्रिय/सेव किए गए नोड्स का टेस्ट करता है और सबसे कम पिंग के अनुसार सॉर्ट करता है।
-- **लाइफसाइकल सुरक्षा:** म्युटेक्स-संरक्षित स्टार्ट/स्टॉप रेस कंडीशन और अनाथ (orphan) `xray` प्रोसेस को रोकता है; बैकअप रीस्टोर से पहले भी Xray को स्वचालित रूप से रोक दिया जाता है।
+### समर्थित URI स्कीम्स और प्रोटोकॉल
+- **`vless://`** — डिफ़ॉल्ट पोर्ट `443`, `encryption` डिफ़ॉल्ट `"none"`, वैकल्पिक `flow`, डिफ़ॉल्ट सुरक्षा `"none"`
+- **`vmess://`** — Base64 JSON (`add`, `port`, `id`, `aid`, `scy`, `ps`, `net`, `tls`, `sni`, `host`, `path`, `alpn`, `fp`)
+- **`trojan://`** — डिफ़ॉल्ट पोर्ट `443`, userInfo से पासवर्ड, डिफ़ॉल्ट सुरक्षा `"tls"`
+- **`ss://`** — SIP002 (`base64(method:password)@host:port` या प्लेनटेक्स्ट, पासवर्ड के अंदर `@` समर्थित) और लीगेसी `base64(method:password@host:port)`; IPv6 `[host]:port` समर्थित; `?plugin=...` अनदेखा किया जाता है
+- **रॉ Xray JSON** — केवल डायरेक्ट पेस्ट (`{` से शुरू होना चाहिए और गैर-खाली `outbounds[]` होना चाहिए)
 
-### अलग-अलग हिस्सों के रूटिंग स्विच (`ProxyRoutingScope`)
-केवल Antigravity के उन हिस्सों को रूट करें जिनकी आपको ज़रूरत है:
-- **Hub (`hubEnabled`):** `agy --hub` को प्रॉक्सी एनवायरनमेंट वेरिएबल (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) पास करता है।
-- **Downloads & Updates (`downloadsEnabled`):** CLI इंस्टॉलर, Xray-core डाउनलोडर और `InAppUpdater` APK डाउनलोड को प्रॉक्सी के माध्यम से रूट करता है।
-- **WebView (`webViewEnabled`):** AndroidX `ProxyController` के ज़रिए प्रॉक्सी सेटिंग्स सख्ती से केवल ऐप के WebView पर लागू करता है।
-- **Terminal (`terminalEnabled`):** नए बिल्ट-इन टर्मिनल सेशन के अंदर प्रॉक्सी एनवायरनमेंट वेरिएबल एक्सपोर्ट करता है (डिफ़ॉल्ट `false`)।
+### ट्रांसपोर्ट और सुरक्षा ब्लॉक (`buildStreamSettings`)
+- **सुरक्षा:** `tls` (`serverName`, `fingerprint`, `alpn[]`, `allowInsecure`) और `reality` (`serverName`, `fingerprint` डिफ़ॉल्ट `"chrome"`, `publicKey`/`pbk`, `shortId`/`sid`, `spiderX`/`spx`, `mldsa65Verify`/`pqv`)
+- **ट्रांसपोर्ट:** `tcp`/`raw` (`headerType=http`), `ws` (`path`, स्वतंत्र `host`), `grpc` (`serviceName`, `authority`, `multiMode`), `httpupgrade` (`path`, `host`), `xhttp`/`splithttp` (`path`, `host`, `mode`, JSON `extra`), `http`/`h2` (`path`, कॉमा-स्प्लिट `host[]`)
+- **डिफ़ॉल्ट DNS (शेयर-लिंक कॉन्फ़िग):** `https://1.1.1.1/dns-query`, `https://8.8.8.8/dns-query`, `localhost` (`queryStrategy: "UseIPv4"`)
 
-`NO_PROXY` हमेशा `localhost,127.0.0.1,::1,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` को बाईपास करता है।
+### फ़्लैट आउटबाउंड सेटिंग्स और लीगेसी JSON ऑटो-फ़्लैटनिंग
+- शेयर-लिंक पार्सर सीधे **फ़्लैट `settings`** आउटपुट करते हैं (आधुनिक `Xray-core v26.12.22+` के साथ संगत):
+  - `vless`: `{address, port, id, encryption, flow?}`
+  - `vmess`: `{address, port, id, alterId, security}`
+  - `trojan`: `{address, port, password}`
+  - `shadowsocks`: `{address, port, method, password}`
+- **`flattenLegacyOutbound()`** (`buildFullXrayConfigJson` के दौरान स्वचालित रूप से चलता है) लीगेसी `settings.vnext[0].users[0]` (`vless`/`vmess`) और `settings.servers[0]` (`trojan`/`shadowsocks`) को फ़्लैट `settings` में बदल देता है।
+- **`ensurePrivateBypassRouting()`** मौजूदा `routing.rules` में लूपबैक बाईपास नियम (`127.0.0.0/8`, `::1/128` → `direct`) पहले जोड़ता है, या एक पूर्ण प्राइवेट-रेंज बाईपास (`127/8`, `::1/128`, `10/8`, `172.16/12`, `192.168/16`) बनाता है।
 
-### `armeabi-v7a` (`arm7`) नोट
-`XTLS/Xray-core` वर्तमान में केवल `Xray-android-arm64-v8a.zip` और `Xray-android-amd64.zip` प्रकाशित करता है (कोई `android-arm32` zip नहीं), इसलिए अभी `armeabi-v7a` डिवाइस पर इन-ऐप Xray प्रॉक्सी उपलब्ध नहीं है।
+### Xray-Core डाउनलोड और लोकल इम्पोर्ट
+- पहले `Xray-android-arm64-v8a.zip` या `Xray-android-amd64.zip` + `.dgst` डाउनलोड करता है; एक्सट्रैक्ट करने से पहले `SHA2-256 = <64 hex>` सत्यापित करता है (मेल न खाने पर `SecurityException` फेंकता है)।
+- **मैनुअल इम्पोर्ट (`importCoreFromUri`):** `.zip` (`PK`) या रॉ ELF (`\x7fELF`) स्वीकार करता है, `xray version` से संस्करण प्रोब करता है।
+- **`armeabi-v7a` (`arm7`) सीमा:** `XTLS/Xray-core` कोई `android-arm32` आर्काइव प्रकाशित नहीं करता, इसलिए `selectXrayAssetName` `null` लौटाता है।
+
+### सब्सक्रिप्शन (क्या समर्थित है और क्या नहीं)
+- **समर्थित:** `http://` और `https://` URLs, प्लेन-टेक्स्ट URI सूचियाँ **या** Base64-एन्कोडेड URI सूचियाँ (मानक या URL-सेफ़ Base64), ट्रिम्ड URI द्वारा ऑटो-डिडुप्लीकेशन (अधिकतम 40 प्रोफ़ाइल), अंतिम URL याद रखा जाता है।
+- **असमर्थित:** `hysteria2://`, `tuic://`, `wireguard://`, `socks://`, `ssr://`, Clash/Mihomo YAML, Sing-box JSON, SIP008 JSON, सब्सक्रिप्शन बॉडी के अंदर रॉ Xray JSON, `> 2 MiB` पेलोड, या स्वचालित बैकग्राउंड रिफ़्रेश।
+
+### `ProxyRoutingScope` और फ़ेलओवर
+- **`hubEnabled` (`true`):** `agy --hub` में `HTTP_PROXY`/`HTTPS_PROXY`/`http_proxy`/`https_proxy` (`http://127.0.0.1:20809`), `ALL_PROXY`/`all_proxy` (`socks5h://127.0.0.1:20808`), और `NO_PROXY`/`no_proxy` (`localhost,127.0.0.1,::1,.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`) इंजेक्ट करता है।
+- **`downloadsEnabled` (`true`):** CLI इंस्टॉलर, Xray डाउनलोडर, और `InAppUpdater` को `getJavaNetProxy` के माध्यम से रूट करता है।
+- **`webViewEnabled` (`true`):** AndroidX `ProxyController` (`127.0.0.1:20809`) का उपयोग करता है (`<-loopback>`, `localhost`, `127.0.0.1`, `[::1]`, RFC1918 रेंज को बाईपास करते हुए)।
+- **`terminalEnabled` (`false`):** **नए** बिल्ट-इन टर्मिनल टैब में प्रॉक्सी env वेरिएबल्स एक्सपोर्ट करता है।
+- **फ़ेलओवर (`startWithFailover`):** यदि सक्रिय नोड विफल होता है और `profiles.size > 1` है, तो दूसरों को बैच-पिंग करता है और सबसे तेज़ नोड का एक बार प्रयास करता है। `lifecycleMutex` `start()`, डाउनलोड प्रतिस्थापन, और इम्पोर्ट प्रतिस्थापन की सुरक्षा करता है।
 
 ---
 
-## Remote / Custom Hub (`RemoteHubController.kt`, `RemoteHubProfileStore.kt`)
+## 2. रिमोट / कस्टम Hub (`RemoteHubController.kt`, `RemoteHubProfileStore.kt`)
 
-फुलस्क्रीन Android UI को कहीं और चल रहे Hub से कनेक्ट करें — आपका PC, VPS, होम-लैब, या Google Remote Control:
-- **Local Hub (डिफ़ॉल्ट):** फ़ोन के भीतर `http://localhost:4400`।
-- **Google Remote Control:** `https://antigravity.google.com/` (सख्ती से HTTPS, WebView के अंदर Google OAuth समर्थित)।
-- **Custom Remote Hub:** LAN (`192.168.x.x:4400`), Tailscale IP/MagicDNS, रिवर्स प्रॉक्सी (`https://hub.example.com`) या SSH टनल (`http://localhost:4400`)।
-- **सेव की गई प्रोफ़ाइलें:** लेबल के साथ एकाधिक रिमोट Hub एंडपॉइंट स्टोर करें और एक टैप में स्विच करें।
-- **QR पेयरिंग:** कैमरे से सीधे Hub URL स्कैन करें।
-- **LAN एक्सपोज़र टॉगल:** लोकल Hub लॉन्च करते समय वैकल्पिक रूप से `ANTIGRAVITY_CDE=true` सेट करता है ताकि आपके LAN के अन्य डिवाइस उस तक पहुँच सकें।
-- **Auth और SSL:** HTTP Basic Auth चुनौतियों और कस्टम गैर-Google Hubs पर सेल्फ-साइन्ड HTTPS प्रमाणपत्रों के लिए स्पष्ट प्रति-सेशन अनुमोदन प्रॉम्प्ट को सपोर्ट करता है। गैर-HTTPS रिमोट URL एक स्पष्ट सुरक्षा चेतावनी दिखाते हैं।
-- **डायग्नोस्टिक्स इंटीग्रेशन:** सक्रिय Remote/Custom Hub स्थिति स्वचालित रूप से **View Hub Logs** और **Bug Reports** में दिखाई देती है।
+![Remote / Custom Hub Dialog](../assets/hi/04-remote-hub.webp)
+
+- **प्रोफ़ाइल स्टोर:** `antigravity_prefs` / `remote_hub_profiles_json`, **`MAX_PROFILES = 20`** (`{id, name, url, lastUsedAt}`), `id` या केस-इनसेंसिटिव `url` द्वारा डिडुप्लीकेटेड, `lastUsedAt` अवरोही क्रम में सॉर्ट किया गया।
+- **URL नॉर्मलाइज़ेशन (`normalizeCustomHubUrl`):** `http://`/`https://` या बेयर `host:port[/path]` स्वीकार करता है (`^[A-Za-z0-9._\-\[\]]+:\d{1,5}(/.*)?$` से मेल खाता है, `http://` प्रीपेंड करता है), पोर्ट `1..65535`, `#t=` टोकन फ़्रैगमेंट सुरक्षित रखता है।
+- **Google Remote Control:** `https://antigravity.google.com/` (कड़ाई से HTTPS, WebView के अंदर Google auth होस्ट्स की अनुमति देता है, कस्टम प्रोफ़ाइल के रूप में कभी स्वतः सहेजा नहीं जाता, सेल्फ़-साइन्ड SSL बाईपास की कभी अनुमति नहीं देता)।
+- **LAN एक्सपोज़र (`expose_hub_lan`):** लोकल Hub लॉन्च करते समय `ANTIGRAVITY_CDE=true` सेट करता है और **Show LAN QR** अनलॉक करता है (`http://<lanIp>:4400/[#<fragment>]` को `560×560` ZXing QR के रूप में एन्कोड करता है)।
+- **QR पेयरिंग:** डायलॉग खुला होने पर स्कैनिंग URL इनपुट भर देती है, या बंद होने पर सहेजने व कनेक्ट करने का संकेत देती है।
+- **एंडपॉइंट प्रोब और ओरिजिन जाँच (`probeHubEndpoint`, 4s टाइमआउट):** `GET` (`100..599` रीचेबल) साथ ही `OPTIONS <origin>/exa.language_server_pb.LanguageServerService/Heartbeat` भेजता है; बिना `Access-Control-Allow-Origin` / `WWW-Authenticate` के HTTP `401`/`403` पर `ORIGIN_BLOCKED` (`ANTIGRAVITY_CDE=true` / `AGY_ALLOWED_DOMAINS`) की चेतावनी देता है। यदि `/#t=` टोकन गायब हो तो चेतावनी देता है।
+- **HTTP Basic Auth:** `WebViewDatabase` में सहेजे गए क्रेडेंशियल जाँचता है; थीम्ड यूज़रनेम/पासवर्ड डायलॉग दिखाता है; **Clear saved logins** पुष्टि के बाद `WebViewDatabase` साफ़ करता है।
+- **सेल्फ़-साइन्ड SSL स्वीकृति:** तब तक रद्द करता है जब तक कि सभी सत्य न हों: गैर-Google कस्टम Hub, गैर-खाली URL, Google auth/Remote Control URL नहीं, `isTrustedHubUri(url)`। स्वीकृति केवल **इन-मेमोरी सत्र-आधारित** होती है (`"$origin#${error.primaryError}"` द्वारा कुंजीबद्ध `sessionApprovedSslKeys`)।
+- **क्लीयरटेक्स्ट HTTP चेतावनी:** जब भी `localhost`, `127.0.0.1`, या `::1` के अलावा किसी `http://` होस्ट से कनेक्ट किया जाता है तो नॉन-ब्लॉकिंग `Toast.LENGTH_LONG` चेतावनी दिखाता है।

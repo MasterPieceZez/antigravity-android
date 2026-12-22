@@ -1,76 +1,109 @@
-# 05 — Языки, безопасность и диагностика
+# 05 — Языки, безопасность и диагностика (Полный справочник)
 
-[← Аккаунты, резервное копирование и обновления](04-Accounts-Backup-and-Updates.md) | [Главная вики](README.md)
+[← Аккаунты, резервное копирование и обновления](04-Accounts-Backup-and-Updates.md) | [Главная Вики](README.md)
 
-## 9 языков и умный движок BiDi/RTL
+![Предпросмотр отчёта об ошибке (LTR JSON)](../assets/ru/06-bug-report.webp)
 
-Реализовано в **`AntigravityLocaleHelper.kt`** и **`AntigravityJsBridge.kt`**.
+## 1. Все 9 языков и умный BiDi/RTL (`AntigravityLocaleHelper.kt`, `persian_bidi.js`)
 
-### Поддерживаемые языки
-- **Английский / English** (`en`) — по умолчанию, LTR
-- **Персидский / فارسی** (`fa`) — RTL
-- **Арабский / العربية** (`ar`) — RTL
-- **Иврит / עברית** (`he`, каталог ресурсов Android `values-iw`) — RTL
-- **Испанский / Español** (`es`) — LTR
-- **Русский** (`ru`) — LTR
-- **Турецкий / Türkçe** (`tr`) — LTR
-- **Хинди / हिन्दी** (`hi`) — LTR
-- **Упрощённый китайский / 简体中文** (`zh-CN`) — LTR
+Настройка: `antigravity_prefs` / `app_locale` (`""` = системный по умолчанию). Применяется через `wrapContext()` (`Locale`, `LocaleList`, `setLayoutDirection`) + `AppCompatDelegate.setApplicationLocales()`.
 
-### Возможности
-- **Полный паритет:** 430+ строк Android-приложения + 58 базовых строк `agy_*` + **1 018 строк веб-интерфейса Hub**, проверено на отсутствие расхождений в спецификаторах форматирования во всех 8 переведённых локалях.
-- **Локализация прогресса выполнения:** диалоги резервного копирования и восстановления, загрузчика Xray-core, встроенного обновления и отправки отчётов об ошибках полностью переведены.
-- **Мгновенный умный BiDi/RTL на `document-start`:** включён по умолчанию, внедряет офлайн-шрифт **Vazirmatn**, ограниченный диапазонами персидских и арабских символов Unicode, чтобы английская и моноширинная типографика оставалась нетронутой.
-- **Строгая фиксация LTR:** блоки кода, диффы, терминалы и предпросмотр JSON баг-репортов (`TEXT_DIRECTION_LTR` + `Gravity.START`) остаются чёткими и выровненными по левому краю даже в персидском, арабском и иврите.
+### Сопоставление ресурсов и количество строк
+- **`en`** → `res/values/` (LTR) — `163` базовых + `436` `antigravity_strings.xml` = **`599` Android-строк**
+- **`fa` (فارسی)** → `res/values-fa/` (**RTL**) — **`531`** Android + **`1,018`** ключей JSON Hub
+- **`ar` (العربية)** → `res/values-ar/` (**RTL**) — **`530`** Android + **`1,018`** ключей JSON Hub
+- **`he` (עברית)** → `res/values-iw/` (**RTL**; `normalizeTag` сопоставляет `he`/`iw`) — **`530`** Android + **`1,018`** ключей JSON Hub
+- **`es` (Español)** → `res/values-es/` (LTR) — **`530`** Android + **`1,018`** ключей JSON Hub
+- **`ru` (Русский)** → `res/values-ru/` (LTR) — **`530`** Android + **`1,018`** ключей JSON Hub
+- **`tr` (Türkçe)** → `res/values-tr/` (LTR) — **`530`** Android + **`1,018`** ключей JSON Hub
+- **`hi` (हिन्दी)** → `res/values-hi/` (LTR) — **`530`** Android + **`1,018`** ключей JSON Hub
+- **`zh-CN` (简体中文)** → `res/values-zh-rCN/` (LTR) — **`530`** Android + **`1,018`** ключей JSON Hub
 
----
-
-## Блокировка приложения и архитектура безопасности
-
-Реализовано в **`AntigravityLockController.kt`**, **`AntigravityLockStore.kt`** и **`PatternLockView.kt`**.
-
-### Блокировка приложения
-- **3 способа разблокировки:** **биометрия** Android, **числовой PIN-код** или **графический ключ 3×3**.
-- **Настраиваемая задержка автоблокировки** при возврате из фона.
-- **Приватность в списке недавних приложений (`FLAG_SECURE`):** скрывает содержимое чатов и терминалов в переключателе приложений Android.
-
-### Меры усиления безопасности
-- **Авторизация локального моста (`LocalBridgeServer.kt`):** привязан к `127.0.0.1:4401`, проверяет `Origin`, требует 32-байтный случайный токен на каждую установку (`~/.agy_bridge/bridge.token`, права `0600`).
-- **Сетевая безопасность (`network_security_config.xml`):** принудительно требует HTTPS для `antigravity.google.com`, `antigravity.google`, `accounts.google.com`, `github.com` и `api.github.com`. Разрешает HTTP для `localhost`/`127.0.0.1` и настроенных пользователем хабов LAN/Tailscale/SSH.
-- **Изоляция WebView:** доступ к `file://` отключён; JS-мост, а также разрешения на файлы и микрофон ограничены строго доверенными источниками `isTrustedHubUri`.
-- **Зашифрованное хранилище:** профили прокси, снимки аккаунтов и секреты блокировки защищены шифрованием Android Keystore (`ResilientCredentialCipher`).
-- **Фильтрация логов (`AntigravityLogRedactor.kt`):** удаляет URI прокси, токены, API-ключи, cookies, URL, IPv4-адреса, email и пути к приватным файлам.
+### Умный BiDi/RTL и область действия шрифта (`persian_bidi.js`)
+- **Офлайн-шрифт:** `https://appassets.androidplatform.net/assets/fonts/Vazirmatn-NL.woff2` (`AgyVazirmatn`, начертания `100..900`, `font-display: block`), строго ограничен **`unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF`**, чтобы латиница/кириллица/иврит и т.д. сохраняли родную типографику.
+- **BiDi-текст (`enableBidi`, по умолчанию `true`):** `unicode-bidi: plaintext` для абзацев/полей ввода + `[data-agy-bidi="1"]`.
+- **Строгая блокировка LTR:** `direction: ltr !important; text-align: left !important; unicode-bidi: isolate !important;` для `pre, code, kbd, samp, .monaco-editor, .xterm`, диффов, терминалов, значков клавиш, hex-цветов, единиц CSS и предпросмотра JSON отчёта об ошибке (`TEXT_DIRECTION_LTR` + `Gravity.START`).
+- **Безопасный для React перевод:** хранит оригиналы в `WeakMap` (`origText`, `origAttr`, `origDir`, `origChromeDir`), поэтому переключение языка на лету сначала восстанавливает исходные значения. Новые не-текстовые поддеревья DOM переводятся синхронно в `MutationObserver` (без «мигания»); обычный текст обновляется с задержкой `110ms` + `requestAnimationFrame`.
 
 ---
 
-## Добровольная зашифрованная отправка отчётов об ошибках (`BugReportManager.kt`, `BugReportPayloadBuilder.kt`)
+## 2. Блокировка приложения (`AntigravityLockController.kt`, `AntigravityLockStore.kt`)
 
-Полная политика приведена в **[`docs/PRIVACY.md`](../../PRIVACY.md)**.
-
-- **Строго выключена по умолчанию** — спрашивает один раз при первом запуске после обновления и больше не напоминает.
-- **Прозрачный предпросмотр JSON:** показывает точный очищенный JSON перед отправкой, с переключателями **модели устройства** и **логов**, а также необязательной заметкой пользователя.
-- **Сквозное шифрование:** gzip + **`RSA-OAEP-256 + AES-256-GCM`**, отправка по HTTPS на `https://bugs.plazix.xyz/v1/report` (при запущенном локальном прокси Xray проходит через него).
-- **Без логирования IP и с автоудалением:** принимающий сервер не сохраняет IP-адреса и логи доступа; отчёты автоматически удаляются через **14 дней**.
-
-### Собираемые разделы диагностики (если включён переключатель логов)
-- **`=== diagnostics ===`:** `SUPPORTED_ABIS`, `is64bit`, железо/плата/SoC, `uname -a`, пакет/версия/versionCode WebView, ОЗУ (`totalMB`/`availMB`/`lowMem`), куча приложения и свободное место на диске, активная сеть и флаг VPN-транспорта, область маршрутизации прокси, `VmRSS`/`VmSize`/`Threads` процесса хаба и проверки гибридного режима `arm7` (`k64`, `glibc`, `agy.va39`).
-- **`=== hub_probe ===`:** проверка порта `4400`, очищенный `parsedHubUrl`, живые HTTP-проверки для `127.0.0.1:4400` и `localhost:4400` (`/` и `/main.js`, identity + gzip — статус, число байт, время), плюс последний DOM-зонд.
-- **`=== webview_events ===`:** ранний перехватчик `DOCUMENT_START_SCRIPT` (`window.onerror`, `unhandledrejection`, неудачные теги `<script>`/`<link>`), события консоли `JS_ERR`/`JS_WARN`, `NET_ERR`, `HTTP_ERR`, `SSL_ERR`, `PAGE_START`/`PAGE_DONE`, `RENDER_GONE` (включая `rendererPriorityAtExit`) и зонды DOM/ResourceTiming только для чтения (`t+2s`, `t+7s`: `rootLen`, `readyState`, `hasHashTok`, время/размер `/main.js`, куча JS `usedMB`/`limitMB`).
-- **Концы логов:** `agy.log`, `agy.log.prev`, `xray.log`, `install.log` (до `240` очищенных строк в сумме).
-
-**Никогда не отправляются:** email, OAuth-токены, cookies, токены хаба `#t=`, конфигурации прокси, URL подписок, история терминала, текст чатов, файлы проектов, аппаратные идентификаторы или IP-адреса.
+- **Методы (`app_lock_method`):** `NONE`, `BIOMETRIC` (`BIOMETRIC_STRONG | BIOMETRIC_WEAK`, + `DEVICE_CREDENTIAL` на API 30+), `PIN` (**4–8 цифр**), `PATTERN` (сетка 3×3, **`>= 4` уникальных узлов `0..8`**).
+- **Хеширование:** 16-байтная соль `SecureRandom` + **`1,000` раундов `SHA-256`** (`"$salt:${method}:$secret"`), сравнение за постоянное время `MessageDigest.isEqual()`.
+- **Таймауты повторной блокировки (`app_lock_relock_timeout_sec`):** `0` (сразу), **`15`** (по умолчанию), `60`, `300` секунд. Отсчитывается через `SystemClock.elapsedRealtime()`; пропускает смену конфигурации и одиночные переходы по внешним интентам.
+- **Защита от перебора:** **`5` неудачных попыток → блокировка на `30s`** (обновление UI каждые `500ms`, клавиатура отключена с `alpha=0.45f`).
+- **Приватность в «Недавних» (`app_lock_recents_privacy`, по умолчанию `false`):** переключает `WindowManager.LayoutParams.FLAG_SECURE`.
 
 ---
 
-## Устранение неполадок
+## 3. Разрешения и сетевая безопасность
 
-- **Хаб запускается в терминале, но WebView пустой и тёмный:**
-  1. Проверьте настройки VPN/FakeIP (попробуйте ненадолго отключить VPN или открыть `127.0.0.1:4400/#t=...`).
-  2. Выполните во встроенном терминале `curl -sS -o /dev/null -w "%{http_code} %{size_download} %{time_total}s\n" http://127.0.0.1:4400/main.js` (ожидается `200 15879908 ...`).
-  3. Закройте тяжёлые фоновые приложения и вкладки (нехватка ОЗУ может завершить процесс рендерера WebView при разборе бандла `main.js` размером ~16 МБ).
-  4. Отправьте очищенный отчёт об ошибке на **`v1.3.3-beta1+`**, чтобы `webview_events` + `hub_probe` точно указали на причину сбоя.
-- **При установке `arm7` сообщается, что 32-битное ядро не поддерживается:** ваш смартфон имеет 32-битное ядро Linux или настоящий 32-битный процессор (`armv7l`). Нативный `agy.va39` не может работать без 64-битного ядра AArch64.
-- **`arm7` завершается с кодом `132` (`SIGILL`):** ваш процессор не поддерживает атомарные инструкции ARMv8.1+ LSE, необходимые для `agy.va39`.
-- **Ошибка FakeIP `198.18.x.x:0: bind: cannot assign requested address`:** убедитесь, что `$PREFIX/etc/hosts` и (на `arm7`) `$PREFIX/glibc/etc/hosts` содержат `127.0.0.1 localhost` и `::1 localhost`.
-- **Xray-core не запускается со старым пользовательским JSON:** обновите или повторно импортируйте профиль, чтобы `V2RayConfigBuilder` автоматически преобразовал outbound `settings` в плоский формат для `Xray-core v26.12.22+`.
-- **Нет бинарника CLI `android_amd64` на эмуляторе `x86_64`:** это ожидаемо (Google публикует только `android_arm64` и `linux_amd64`). Используйте **Удалённый / пользовательский хаб**, чтобы подключить приложение к хостовому `agy --hub`.
+### `AndroidManifest.xml` (14 разрешений и ключевые флаги)
+- Флаги: `allowBackup="false"`, `installLocation="internalOnly"`, `supportsRtl="true"`, `requestLegacyExternalStorage="true"`, `FileProvider` `exported="false"`.
+- Собственное опасное разрешение: `com.agy.os.permission.RUN_COMMAND`.
+- Разрешения: `ACCESS_NETWORK_STATE`, `INTERNET`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`, `WAKE_LOCK`, `VIBRATE`, `FOREGROUND_SERVICE`, `REQUEST_INSTALL_PACKAGES`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `USE_BIOMETRIC`.
+
+### `network_security_config.xml`
+- **`cleartextTrafficPermitted="false"`** (`includeSubdomains="true"`): `antigravity.google.com`, `antigravity.google`, `accounts.google.com`, `github.com`, `api.github.com`.
+- **Базовая конфигурация:** `cleartextTrafficPermitted="true"` с системными корневыми сертификатами (позволяет работу `localhost`/`127.0.0.1` и пользовательских HTTP-Hub через LAN/Tailscale/SSH-туннель).
+
+---
+
+## 4. Добровольная зашифрованная отправка отчётов об ошибках (`BugReportManager.kt`, `BugReportPayloadBuilder.kt`)
+
+Полная политика: [`docs/PRIVACY.md`](../../PRIVACY.md).
+
+- **Строго ВЫКЛЮЧЕНА по умолчанию** (`agy_bug_reports` / `opt_in_enabled`), запрашивается один раз после обновления, больше не беспокоит.
+- **Очередь ожидания:** `<noBackupFilesDir>/agy_bug_reports_pending/` (макс. `3` снимка; пауза `24h` на отпечаток для некритических ошибок; сбои/crash обходят паузу).
+- **Эндпоинт:** `POST https://bugs.plazix.xyz/v1/report` (`connect 8s`, `read 8s`, без редиректов, при запущенном локальном прокси Xray идёт через него). Сервер не хранит IP/логи доступа и **автоматически удаляет данные через 14 дней**.
+- **Шифрование:** gzip UTF-8 JSON → **AES-256-GCM** (случайный 32-байтный ключ, 12-байтный IV, 128-битный тег, AAD `"agy-bug-report-v1"`) → ключ обёрнут через **RSA-2048 OAEP-SHA-256**. Лимит конверта: **`64 KB`** (лимит распаковки на сервере: `256 KB`).
+- **Категории:** `crash`, `proxy`, `backup`, `bridge`, `updater`, `cipher`, `hub`, `manual`.
+- **Отпечаток (Fingerprint):** первые 12 hex-символов `SHA-256(category|errorClass|topAppFrame)`.
+- **Лимиты схемы:** `MAX_LOG_LINES = 240`, строка `<= 850` символов, `message <= 1000`, `user_note <= 1000`, `stacktrace <= 18000` (диалог предпросмотра обрезает показ на `6000` символах; отправляется полный JSON).
+
+### Все 12 регулярных выражений редактирования
+- **Этап 1 (`AntigravityLogRedactor`):** (1) `vless|vmess|trojan|ss://...` → `[REDACTED_PROXY_URI]`, (2) URL `#?&(t|token|access_token|refresh_token|id_token|code|secret|key|api_key)=...`, (3) заголовки `Authorization` / `Bearer`, (4) секретные поля JSON (`access_token`, `password`, `privateKey`, `publicKey`, `shortId` и др.), (5) JSON UUID `"id"`, (6) известные префиксы (`ya29.`, `AIza`, `gh[pousr]_`, `sk-`, JWT `eyJ...`), (7) адреса email.
+- **Этап 2 (`BugReportPayloadBuilder.redactDeep`):** (8) заголовки `Cookie`/`Set-Cookie`/`X-API-Key`, (9) общие URL `http(s)://...` → `[REDACTED_URL]`, (10) адреса IPv4 → `[REDACTED_IP]`, (11) адреса email, (12) `/data/(user/\d+|data)/<pkg>/files` → `<app_files>`.
+
+### Фильтр шума (`isLikelyNoise`)
+Никогда не фильтрует `crash` или `manual`. Отбрасывает `CancellationException`, `UnknownHostException`, `ConnectException`, `SocketTimeoutException`, `NoRouteToHostException`, `SocketException`, `InterruptedIOException`, `SSLException`, `IllegalArgumentException` (для `proxy`/`backup`), а также ожидаемые пользовательские/дисковые ошибки (`enospc`, `permission denied`, `malformed`, `user cancelled` и т.д.).
+
+### Секции диагностики `v1.3.3-beta1` внутри `logs[]`
+1. **`=== diagnostics ===`:** `abis`, `is64bit`, `hw`/`board`/`soc` (API 31+), `kernel`, `webviewPkg`/`ver`/`vc`, `ram` (`totalMB`/`availMB`/`threshMB`/`lowMem`/`memClass`), `appHeap`/`disk`, `net` (`wifi`/`cell`/`vpn`/`validated`), `cfg` (`hubMode`/`proxyScope`/`regionBypass`/`lan`/`beta`), `bin` (включая `k64`/`glibc`/`glibcPatched`/`va39` на `arm7`), `hubProc` (`pid`, `State`, `VmRSS`, `VmSize`, `Threads`), `uname -a`.
+2. **`=== hub_probe ===`:** `port4400`, очищенный `parsedHubUrl`, 4 живые GET-пробы (`127.0.0.1:4400/` и `/main.js` identity, `localhost:4400/` и `/main.js` gzip — статус, байты, cl, enc, ms), `lastDomProbe`.
+3. **`=== webview_events ===`** (последние 50 из кольцевого буфера на 80 записей UTC): `PAGE_START`, `PAGE_DONE`, `NET_ERR`, `HTTP_ERR`, `SSL_ERR`, `RENDER_GONE` (`didCrash`, `priorityAtExit`), `JS_ERR`, `JS_WARN`, `DOM`.
+4. **`WEBVIEW_DIAG_JS` (document-start):** перехватывает до `25` необработанных `error`, неудачных загрузок `<script>`/`<link>` и событий `unhandledrejection` до загрузки `/main.js`.
+5. **`DOM_PROBE_JS` (`t+2s` и `t+7s`):** только для чтения `{title, ready, path, hashTok, rootLen, rootTxtLen, scripts, bg, scheme, errs, mj:{st,ms,xfer,enc,dec}, mem:{u,t,l}}` (никогда не собирает текст чатов или токены).
+6. **Хвосты логов:** `agy.log` (55 строк), `agy.log.prev` (20 строк), `xray.log` (25 строк), `install.log` (20 строк).
+
+---
+
+## 5. Известные нюансы и ошибки (по аудиту исходного кода)
+
+1. **`agent_bridge.js` `isFaUi()`:** сейчас проверяет `enablePersianUi` (`norm != "en"`), поэтому неанглийские и неперсидские локали (`ar`, `he`, `es`, `ru`, `tr`, `hi`, `zh-CN`) могут отображать персидский текст на встроенной кнопке управления в заголовке, карточке тестера микрофона и пункте вложения из галереи.
+2. **Контрастность диалога выбора языка:** радиокнопки могут отображаться тёмным текстом на тёмном фоне в тёмной теме (`AntigravityDialogHelper.applyTheme`).
+3. **`HubThemeSnapshot.kt`:** `btn_proxy_*`, `sheet_btn_report_bug`, `summary_proxy` и `chevron_proxy` отсутствуют в явных списках ID для вторичной стилизации.
+4. **Запасной вариант `agent_busy` в старом WebView:** откат на `window.AntigravityAndroid` теряет переходы `agent_busy` (автоматический wake lock и защита от сна при занятом агенте требуют `AntigravityBridge.postMessage`).
+5. **Регулярные выражения `persian_bidi.js`:** динамические регулярные выражения для имён моделей и переключателя кредитов сейчас работают только для `lang === 'fa'`.
+6. **Цвета встроенного терминала:** оверлей терминала использует жёстко заданную тёмную палитру вместо `HubThemeSnapshot`.
+
+---
+
+## 6. Пошаговое устранение неполадок
+
+- **Hub работает в терминале (`hub_running: true`), но WebView пустой и тёмный:**
+  1. Проверьте во встроенном терминале:
+     ```bash
+     curl -sS -o /dev/null -w "%{http_code} %{size_download} %{time_total}s\n" http://127.0.0.1:4400/main.js
+     ```
+     Ожидается: `200 15879908 ...` (подтверждает, что `agy` исправен!).
+  2. Проверьте `curl -sS --compressed ... http://localhost:4400/main.js` (выявляет проблемы FakeIP VPN / gzip).
+  3. Закройте тяжёлые вкладки/приложения (разбор `15.9 MB` `main.js` требует ~80–150 МБ кучи V8).
+  4. Попробуйте `127.0.0.1:4400/#t=...`, ненадолго отключив VPN, или отправьте отчёт об ошибке **`v1.3.3-beta1+`**, чтобы изучить `webview_events` + `hub_probe`.
+- **Android 12+ Phantom Process Killer (`signal 9`):** Центр управления → `Hub, Logs & Updates` → **Android 12+ Fix** и один раз выполните скопированную команду `adb shell`.
+- **Ошибка 32-битного ядра на `arm7`:** устройство загрузило 32-битное ядро Linux или имеет настоящий 32-битный CPU (`armv7l`). Нативный `agy.va39` не может выполниться.
+- **Выход с кодом `132` (`SIGILL`) на `arm7`:** процессор не поддерживает атомарные инструкции ARMv8.1+ LSE.
+- **FakeIP `198.18.x.x:0: bind: cannot assign requested address`:** убедитесь, что `$PREFIX/etc/hosts` и (на `arm7`) `$PREFIX/glibc/etc/hosts` содержат `127.0.0.1 localhost` и `::1 localhost`.
+- **Ошибка устаревшего JSON в Xray:** импортируйте профиль заново, чтобы `flattenLegacyOutbound()` преобразовал `vnext`/`servers` в плоский `settings`.
+- **404 для `android_amd64` на эмуляторе `x86_64`:** ожидаемое поведение — используйте **Удалённый / пользовательский Hub** для подключения к хостовому `agy --hub`.
