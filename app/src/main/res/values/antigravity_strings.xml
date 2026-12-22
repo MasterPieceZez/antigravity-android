@@ -414,4 +414,6 @@
     <string name="agy_quick_action_switch_account">Switch Account</string>
     <string name="agy_quick_action_reload_hub">Reload Hub</string>
     <string name="agy_quick_action_open_terminal">Open Terminal</string>
+    <string name="agy_switch_bug_reports">Anonymous bug reports (opt-in)</string>
+    <string name="agy_btn_report_bug">Preview &amp; Send Bug Report</string>
 </resources>

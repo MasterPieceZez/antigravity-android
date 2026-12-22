@@ -176,7 +176,9 @@ object InAppUpdater {
             onProgress(99, "Verifying SHA-256...")
             if (!expectedSha.equals(computedSha, ignoreCase = true)) {
                 partFile.delete()
-                return@withContext Result.failure(SecurityException("APK SHA-256 checksum mismatch"))
+                val err = SecurityException("APK SHA-256 checksum mismatch")
+                BugReportManager.recordNonFatal("updater", err.message ?: "SHA-256 mismatch", err, context)
+                return@withContext Result.failure(err)
             }
 
             if (targetFile.exists()) targetFile.delete()

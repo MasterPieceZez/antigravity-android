@@ -97,6 +97,7 @@ class LocalBridgeServer(
             } catch (e: Exception) {
                 if (isActive) {
                     Logger.logError("LocalBridgeServer", "Bridge failed on port ${AntigravityEngine.BRIDGE_PORT}: ${e.message}")
+                    BugReportManager.recordNonFatal("bridge", "Bridge failed on port ${AntigravityEngine.BRIDGE_PORT}: ${e.message}", e)
                 }
             } finally {
                 listening = false

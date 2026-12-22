@@ -365,6 +365,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         AntigravityLocaleHelper.applySavedLocale(this)
         super.onCreate(savedInstanceState)
         AntigravityEngine.initPaths(this)
+        BugReportManager.installCrashHandler(applicationContext)
         AntigravityEngine.syncCustomHubOrigin(this)
         lifecycleScope.launch(Dispatchers.IO) {
             AntigravityJsBridge.warmup(applicationContext)
@@ -443,6 +444,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             }
         }
         checkForUpdatesAndAnnouncementsOnLaunch()
+        if (!BugReportManager.maybeShowPendingCrashPrompt(this)) {
+            BugReportManager.maybeShowOneTimePrompt(this)
+        }
     }
 
     private fun checkForUpdatesAndAnnouncementsOnLaunch() {

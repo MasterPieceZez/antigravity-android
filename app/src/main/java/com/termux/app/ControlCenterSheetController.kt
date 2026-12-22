@@ -1261,6 +1261,17 @@ class ControlCenterSheetController(
             AntigravityEngine.setBetaUpdateChannelEnabled(activity, checked)
         }
 
+        val switchBugReports = view.findViewById<Switch>(R.id.switch_bug_reports)
+        switchBugReports.isChecked = BugReportManager.isEnabled(activity)
+        switchBugReports.setOnCheckedChangeListener { _, checked ->
+            BugReportManager.setEnabled(activity, checked)
+        }
+
+        view.findViewById<View>(R.id.sheet_btn_report_bug).setOnClickListener {
+            dialog.dismiss()
+            BugReportManager.showPreviewDialog(activity, category = "manual")
+        }
+
         // Offline Backup & Restore
         view.findViewById<View>(R.id.sheet_btn_backup_full).setOnClickListener {
             callbacks.onRunBackup(BackupMode.FULL, progressBar, statusText)

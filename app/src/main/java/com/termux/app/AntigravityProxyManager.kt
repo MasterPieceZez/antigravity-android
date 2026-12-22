@@ -888,12 +888,12 @@ object AntigravityProxyManager {
                                 AntigravityLogRedactor.redact(readFileTail(logFile, 16 * 1024).lines().takeLast(4).joinToString(" | "))
                             }.getOrDefault("")
                             activeProcess.compareAndSet(proc, null)
-                            return@withLock Result.failure(
-                                IllegalStateException(
-                                    if (errTail.isNotBlank()) "Xray exited: $errTail"
-                                    else "Xray exited unexpectedly"
-                                )
+                            val err = IllegalStateException(
+                                if (errTail.isNotBlank()) "Xray exited: $errTail"
+                                else "Xray exited unexpectedly"
                             )
+                            BugReportManager.recordNonFatal("proxy", err.message ?: "Xray exited", err, context)
+                            return@withLock Result.failure(err)
                         }
                         if (isPortListening(HTTP_PORT, 150)) {
                             ready = true
@@ -904,7 +904,9 @@ object AntigravityProxyManager {
                     }
                     if (!ready) {
                         stopInternal()
-                        return@withLock Result.failure(IllegalStateException("Xray local port timed out"))
+                        val err = IllegalStateException("Xray local port timed out")
+                        BugReportManager.recordNonFatal("proxy", err.message ?: "Xray local port timed out", err, context)
+                        return@withLock Result.failure(err)
                     }
                     setActiveProfileId(context, target.id)
                     applyWebViewProxy(context)

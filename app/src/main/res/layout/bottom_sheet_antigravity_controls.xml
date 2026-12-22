@@ -1301,6 +1301,31 @@
                     android:text="@string/agy_switch_beta_updates"
                     android:textColor="@color/agy_text_primary"
                     android:textSize="12.5sp" />
+
+                <Switch
+                    android:id="@+id/switch_bug_reports"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:checked="false"
+                    android:text="@string/agy_switch_bug_reports"
+                    android:textColor="@color/agy_text_primary"
+                    android:textSize="12.5sp" />
+
+                <TextView
+                    android:id="@+id/sheet_btn_report_bug"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/agy_btn_secondary"
+                    android:gravity="center"
+                    android:minHeight="40dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/agy_btn_report_bug"
+                    android:textColor="@color/agy_text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 
