@@ -123,12 +123,10 @@ class ResilientCredentialCipher(
     keyAlias: String = "agy_account_snapshot_v1",
     private val primary: CredentialCipher = AndroidKeystoreCredentialCipher(keyAlias)
 ) : CredentialCipher {
-    private val fallbackLock = Any()
-
     private val fallbackKeyFile: File
         get() = File(fallbackKeyDir, FALLBACK_KEY_FILE)
 
-    private fun getOrCreateFallbackKey(): SecretKey = synchronized(fallbackLock) {
+    private fun getOrCreateFallbackKey(): SecretKey = synchronized(FALLBACK_KEY_LOCK) {
         val file = fallbackKeyFile
         if (file.isFile) {
             val existing = file.readBytes()
@@ -205,6 +203,7 @@ class ResilientCredentialCipher(
     }
 
     companion object {
+        private val FALLBACK_KEY_LOCK = Any()
         private const val FALLBACK_KEY_FILE = "agy_account_fallback.key"
         internal val FALLBACK_MAGIC = byteArrayOf(
             'A'.code.toByte(), 'G'.code.toByte(), 'Y'.code.toByte(), 'E'.code.toByte(),

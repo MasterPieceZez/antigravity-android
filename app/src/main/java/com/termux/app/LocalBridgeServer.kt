@@ -33,6 +33,7 @@ class LocalBridgeServer(
     private val onNotify: (title: String, body: String) -> Unit
 ) {
     private var scope: CoroutineScope? = null
+    @Volatile
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private val clientSemaphore = Semaphore(16)
@@ -47,6 +48,7 @@ class LocalBridgeServer(
         val s = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = s
         acceptJob = s.launch {
+            var boundSocket: ServerSocket? = null
             try {
                 var ss: ServerSocket? = null
                 for (attempt in 1..3) {
@@ -66,7 +68,8 @@ class LocalBridgeServer(
                         delay(500L * attempt)
                     }
                 }
-                val boundSocket = ss ?: return@launch
+                boundSocket = ss ?: return@launch
+                if (!isActive) return@launch
                 serverSocket = boundSocket
                 listening = true
                 while (isActive && !boundSocket.isClosed) {
@@ -97,6 +100,10 @@ class LocalBridgeServer(
                 }
             } finally {
                 listening = false
+                runCatching { boundSocket?.close() }
+                if (serverSocket === boundSocket) {
+                    serverSocket = null
+                }
             }
         }
     }

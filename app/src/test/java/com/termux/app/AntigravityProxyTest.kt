@@ -241,4 +241,17 @@ class AntigravityProxyTest {
         assertTrue(found[1].startsWith("trojan://"))
         assertTrue(AntigravityProxyManager.extractShareableProxyInputs("https://example.com/article").isEmpty())
     }
+
+    @Test
+    fun parseShadowsocks_handlesAtSignInPasswordAndQueryParams() {
+        val uri = "ss://aes-256-gcm:p@ss@word@ss.example.com:8388?plugin=obfs-local%3Bobfs-host%3Dfoo@bar#SS-AtSign"
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(uri).getOrThrow()
+        assertEquals("ss", parsed.protocol)
+        assertEquals("SS-AtSign", parsed.name)
+        assertEquals("ss.example.com", parsed.server)
+        assertEquals(8388, parsed.port)
+        val srv = parsed.outboundJson.getJSONObject("settings").getJSONArray("servers").getJSONObject(0)
+        assertEquals("aes-256-gcm", srv.getString("method"))
+        assertEquals("p@ss@word", srv.getString("password"))
+    }
 }

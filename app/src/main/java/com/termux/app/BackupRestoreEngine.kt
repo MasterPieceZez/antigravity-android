@@ -426,6 +426,7 @@ object BackupRestoreEngine {
 
             currentCoroutineContext().ensureActive()
             onProgress(8, "Stopping background processes...")
+            AntigravityProxyManager.stop(context)
             AntigravityEngine.stopBackgroundProcessesSuspend()
 
             val zstd = resolveZstdBinary(context)
@@ -883,6 +884,11 @@ object BackupRestoreEngine {
             agyBin.setExecutable(true, false)
             runCatching { Os.chmod(agyBin.absolutePath, 0b111101101) }
         }
+        val xrayBin = File(AntigravityProxyManager.XRAY_BIN)
+        if (xrayBin.isFile) {
+            xrayBin.setExecutable(true, false)
+            runCatching { Os.chmod(xrayBin.absolutePath, 0b111101101) }
+        }
         val usrBin = File("${AntigravityEngine.PREFIX_DIR}/bin")
         if (usrBin.isDirectory) {
             usrBin.listFiles()?.forEach { f ->
@@ -1162,7 +1168,7 @@ object BackupRestoreEngine {
             } else {
                 val saved = AntigravityFileHelper.saveToDownloadsWithFallback(
                     context,
-                    outFile.name,
+                    baseFileName,
                     "application/zstd"
                 ) { dst ->
                     FileInputStream(outFile).use { src -> src.copyTo(dst) }

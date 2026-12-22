@@ -9,14 +9,18 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -67,6 +71,7 @@ object AntigravityProxyManager {
     val VERSION_FILE: String = "$PROXY_DIR/version"
 
     private val activeProcess = AtomicReference<Process?>(null)
+    private val lifecycleMutex = Mutex()
     @Volatile
     private var cachedCipher: CredentialCipher? = null
 
@@ -232,7 +237,9 @@ object AntigravityProxyManager {
         val existing = listProfiles(context)
         val updated = (listOf(profile) + existing.filterNot { it.rawConfig == profile.rawConfig })
             .take(MAX_PROFILES)
-        persistProfiles(context, updated)
+        if (!persistProfiles(context, updated)) {
+            return Result.failure(IllegalStateException("Failed to persist encrypted proxy profile"))
+        }
         if (getActiveProfileId(context).isNullOrBlank()) {
             setActiveProfileId(context, profile.id)
         }
@@ -321,7 +328,7 @@ object AntigravityProxyManager {
         }.getOrDefault(emptyList())
     }
 
-    private fun persistProfiles(context: Context, profiles: List<ProxyProfile>) {
+    private fun persistProfiles(context: Context, profiles: List<ProxyProfile>): Boolean {
         val arr = JSONArray()
         for (p in profiles.take(MAX_PROFILES)) {
             arr.put(
@@ -338,12 +345,13 @@ object AntigravityProxyManager {
             )
         }
         val plain = arr.toString().toByteArray(Charsets.UTF_8)
-        val encrypted = getCipher(context).encrypt(plain).getOrElse { return }
+        val encrypted = getCipher(context).encrypt(plain).getOrElse { return false }
         val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PROFILES_ENC, encoded)
             .apply()
+        return true
     }
 
     fun exportPortableProfiles(context: Context, outFile: File): Int {
@@ -402,7 +410,7 @@ object AntigravityProxyManager {
 
     suspend fun importSubscription(context: Context, subUrl: String): Result<Int> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val uri = URI(subUrl.trim())
                 require(uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) {
                     "Subscription URL must start with https:// or http://"
@@ -426,17 +434,45 @@ object AntigravityProxyManager {
                 if (uris.isEmpty()) {
                     throw IllegalStateException("No supported V2Ray links found in subscription")
                 }
-                var added = 0
+                val now = System.currentTimeMillis()
+                val parsedProfiles = ArrayList<ProxyProfile>(uris.size.coerceAtMost(MAX_PROFILES))
+                val seenRaw = HashSet<String>()
                 for (link in uris.take(MAX_PROFILES)) {
-                    if (addProfileFromRaw(context, link).isSuccess) {
-                        added++
-                    }
+                    val trimmedLink = link.trim()
+                    if (!seenRaw.add(trimmedLink)) continue
+                    val parsed = V2RayConfigBuilder.parseShareLinkOrJson(trimmedLink).getOrNull() ?: continue
+                    parsedProfiles.add(
+                        ProxyProfile(
+                            id = UUID.randomUUID().toString(),
+                            name = parsed.name,
+                            protocol = parsed.protocol,
+                            rawConfig = trimmedLink,
+                            server = parsed.server,
+                            port = parsed.port,
+                            lastLatencyMs = -1L,
+                            addedAt = now
+                        )
+                    )
                 }
-                if (added == 0) {
+                if (parsedProfiles.isEmpty()) {
                     throw IllegalStateException("Failed to parse any config from subscription")
                 }
+                val existing = listProfiles(context)
+                val merged = (parsedProfiles + existing.filterNot { ex -> ex.rawConfig in seenRaw })
+                    .take(MAX_PROFILES)
+                if (!persistProfiles(context, merged)) {
+                    throw IllegalStateException("Failed to persist encrypted proxy profiles")
+                }
+                val activeId = getActiveProfileId(context)
+                if (activeId.isNullOrBlank() || merged.none { it.id == activeId }) {
+                    setActiveProfileId(context, merged.firstOrNull()?.id)
+                }
                 setLastSubscriptionUrl(context, subUrl.trim())
-                added
+                Result.success(parsedProfiles.size)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             }
         }
 
@@ -568,15 +604,21 @@ object AntigravityProxyManager {
                 throw IllegalStateException("Archive did not contain an 'xray' binary")
             }
             runCatching { Os.chmod(tmpBin.absolutePath, 0b111101101) } // 0755
-            if (finalBin.exists()) finalBin.delete()
-            if (!tmpBin.renameTo(finalBin)) {
-                tmpBin.copyTo(finalBin, overwrite = true)
-                tmpBin.delete()
+            lifecycleMutex.withLock {
+                stopInternal()
+                if (finalBin.exists()) finalBin.delete()
+                if (!tmpBin.renameTo(finalBin)) {
+                    tmpBin.copyTo(finalBin, overwrite = true)
+                    tmpBin.delete()
+                }
+                runCatching { Os.chmod(finalBin.absolutePath, 0b111101101) } // 0755
+                File(VERSION_FILE).writeText(tag)
             }
-            runCatching { Os.chmod(finalBin.absolutePath, 0b111101101) } // 0755
-            File(VERSION_FILE).writeText(tag)
+            applyWebViewProxy(context)
             onProgress(100, "Xray-core $tag installed!")
             Result.success(tag)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -618,16 +660,22 @@ object AntigravityProxyManager {
                 val versionLine = probeBinaryVersion(tmpBin)
                     ?: throw IllegalStateException("Imported binary failed to run 'version' check")
 
-                if (finalBin.exists()) finalBin.delete()
-                if (!tmpBin.renameTo(finalBin)) {
-                    tmpBin.copyTo(finalBin, overwrite = true)
-                    tmpBin.delete()
-                }
-                runCatching { Os.chmod(finalBin.absolutePath, 0b111101101) }
                 val shortVer = versionLine.substringAfter("Xray ", versionLine).substringBefore(" ").trim()
                     .ifBlank { "local" }
-                File(VERSION_FILE).writeText(shortVer)
+                lifecycleMutex.withLock {
+                    stopInternal()
+                    if (finalBin.exists()) finalBin.delete()
+                    if (!tmpBin.renameTo(finalBin)) {
+                        tmpBin.copyTo(finalBin, overwrite = true)
+                        tmpBin.delete()
+                    }
+                    runCatching { Os.chmod(finalBin.absolutePath, 0b111101101) }
+                    File(VERSION_FILE).writeText(shortVer)
+                }
+                applyWebViewProxy(context)
                 Result.success(shortVer)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(e)
             } finally {
@@ -712,9 +760,41 @@ object AntigravityProxyManager {
         val pb = ProcessBuilder(bin.absolutePath, "version")
         pb.redirectErrorStream(true)
         val p = pb.start()
-        val firstLine = p.inputStream.bufferedReader().use { it.readLine() }
-        val code = p.waitFor()
-        if (code == 0) firstLine else null
+        val firstLineRef = AtomicReference<String?>(null)
+        val reader = Thread {
+            runCatching {
+                p.inputStream.bufferedReader().use { br ->
+                    firstLineRef.set(br.readLine())
+                    while (br.readLine() != null) {
+                        // Drain remaining lines so child never blocks on a full pipe.
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+        val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            p.waitFor(5, TimeUnit.SECONDS)
+        } else {
+            val deadline = System.currentTimeMillis() + 5_000L
+            var done = false
+            while (System.currentTimeMillis() < deadline) {
+                if (!isProcessAlive(p)) {
+                    done = true
+                    break
+                }
+                Thread.sleep(50L)
+            }
+            done
+        }
+        if (!finished) {
+            p.stopIfRunning()
+            reader.join(500L)
+            return@runCatching null
+        }
+        reader.join(1_000L)
+        if (p.exitValue() == 0) firstLineRef.get() else null
     }.getOrNull()
 
     // ---- Runtime Process Lifecycle ----
@@ -761,76 +841,81 @@ object AntigravityProxyManager {
 
     suspend fun start(context: Context, profile: ProxyProfile? = getActiveProfile(context)): Result<Unit> =
         withContext(Dispatchers.IO) {
-            if (!isCoreInstalled()) {
-                return@withContext Result.failure(IllegalStateException("Xray-core is not installed yet"))
-            }
-            val target = profile ?: return@withContext Result.failure(
-                IllegalStateException("No proxy profile configured")
-            )
-            val fullJson = V2RayConfigBuilder.buildFullXrayConfigJson(target.rawConfig, SOCKS_PORT, HTTP_PORT)
-                .getOrElse { return@withContext Result.failure(it) }
-
-            stopInternal()
-
-            val dir = File(PROXY_DIR).apply { mkdirs() }
-            val cfgFile = File(CONFIG_FILE)
-            runCatching { cfgFile.writeText("") }
-            runCatching { Os.chmod(cfgFile.absolutePath, 0b110000000) } // 0600 before writing secrets
-            cfgFile.writeText(fullJson)
-            runCatching { Os.chmod(cfgFile.absolutePath, 0b110000000) }
-
-            val logFile = File(XRAY_LOG)
-            runCatching { logFile.writeText("") }
-            runCatching { Os.chmod(logFile.absolutePath, 0b110000000) }
-
-            try {
-                val pb = ProcessBuilder(XRAY_BIN, "run", "-c", CONFIG_FILE)
-                pb.directory(dir)
-                pb.environment()["XRAY_LOCATION_ASSET"] = PROXY_DIR
-                pb.environment()["GOMEMLIMIT"] = "48MiB"
-                pb.environment()["GOGC"] = "50"
-                pb.redirectErrorStream(true)
-                pb.redirectOutput(logFile)
-                val proc = pb.start()
-                activeProcess.set(proc)
-                val pid = extractUnixPid(proc)
-                if (pid > 0) {
-                    runCatching { File(PID_FILE).writeText(pid.toString()) }
+            lifecycleMutex.withLock {
+                if (!isCoreInstalled()) {
+                    return@withLock Result.failure(IllegalStateException("Xray-core is not installed yet"))
                 }
+                val target = profile ?: return@withLock Result.failure(
+                    IllegalStateException("No proxy profile configured")
+                )
+                val fullJson = V2RayConfigBuilder.buildFullXrayConfigJson(target.rawConfig, SOCKS_PORT, HTTP_PORT)
+                    .getOrElse { return@withLock Result.failure(it) }
 
-                // Wait up to 3.5s for local HTTP inbound to bind.
-                var ready = false
-                var elapsed = 0
-                while (elapsed < 35) {
-                    if (!isProcessAlive(proc)) {
-                        val errTail = runCatching {
-                            AntigravityLogRedactor.redact(readFileTail(logFile, 16 * 1024).lines().takeLast(4).joinToString(" | "))
-                        }.getOrDefault("")
-                        activeProcess.compareAndSet(proc, null)
-                        return@withContext Result.failure(
-                            IllegalStateException(
-                                if (errTail.isNotBlank()) "Xray exited: $errTail"
-                                else "Xray exited unexpectedly"
-                            )
-                        )
-                    }
-                    if (isPortListening(HTTP_PORT, 150)) {
-                        ready = true
-                        break
-                    }
-                    delay(100)
-                    elapsed++
-                }
-                if (!ready) {
-                    stopInternal()
-                    return@withContext Result.failure(IllegalStateException("Xray local port timed out"))
-                }
-                setActiveProfileId(context, target.id)
-                applyWebViewProxy(context)
-                Result.success(Unit)
-            } catch (e: Exception) {
                 stopInternal()
-                Result.failure(e)
+
+                val dir = File(PROXY_DIR).apply { mkdirs() }
+                val cfgFile = File(CONFIG_FILE)
+                runCatching { cfgFile.writeText("") }
+                runCatching { Os.chmod(cfgFile.absolutePath, 0b110000000) } // 0600 before writing secrets
+                cfgFile.writeText(fullJson)
+                runCatching { Os.chmod(cfgFile.absolutePath, 0b110000000) }
+
+                val logFile = File(XRAY_LOG)
+                runCatching { logFile.writeText("") }
+                runCatching { Os.chmod(logFile.absolutePath, 0b110000000) }
+
+                try {
+                    val pb = ProcessBuilder(XRAY_BIN, "run", "-c", CONFIG_FILE)
+                    pb.directory(dir)
+                    pb.environment()["XRAY_LOCATION_ASSET"] = PROXY_DIR
+                    pb.environment()["GOMEMLIMIT"] = "48MiB"
+                    pb.environment()["GOGC"] = "50"
+                    pb.redirectErrorStream(true)
+                    pb.redirectOutput(logFile)
+                    val proc = pb.start()
+                    activeProcess.set(proc)
+                    val pid = extractUnixPid(proc)
+                    if (pid > 0) {
+                        runCatching { File(PID_FILE).writeText(pid.toString()) }
+                    }
+
+                    // Wait up to 3.5s for local HTTP inbound to bind.
+                    var ready = false
+                    var elapsed = 0
+                    while (elapsed < 35) {
+                        if (!isProcessAlive(proc)) {
+                            val errTail = runCatching {
+                                AntigravityLogRedactor.redact(readFileTail(logFile, 16 * 1024).lines().takeLast(4).joinToString(" | "))
+                            }.getOrDefault("")
+                            activeProcess.compareAndSet(proc, null)
+                            return@withLock Result.failure(
+                                IllegalStateException(
+                                    if (errTail.isNotBlank()) "Xray exited: $errTail"
+                                    else "Xray exited unexpectedly"
+                                )
+                            )
+                        }
+                        if (isPortListening(HTTP_PORT, 150)) {
+                            ready = true
+                            break
+                        }
+                        delay(100)
+                        elapsed++
+                    }
+                    if (!ready) {
+                        stopInternal()
+                        return@withLock Result.failure(IllegalStateException("Xray local port timed out"))
+                    }
+                    setActiveProfileId(context, target.id)
+                    applyWebViewProxy(context)
+                    Result.success(Unit)
+                } catch (e: CancellationException) {
+                    stopInternal()
+                    throw e
+                } catch (e: Exception) {
+                    stopInternal()
+                    Result.failure(e)
+                }
             }
         }
 
@@ -961,7 +1046,13 @@ object AntigravityProxyManager {
                 }
             }.awaitAll()
         }
-        val sorted = measured.sortedWith(
+        val latencyById = measured.associate { it.id to it.lastLatencyMs }
+        val latest = listProfiles(context)
+        val merged = (if (latest.isNotEmpty()) latest else measured).map { p ->
+            val probed = latencyById[p.id]
+            if (probed != null) p.copy(lastLatencyMs = probed) else p
+        }
+        val sorted = merged.sortedWith(
             compareBy<ProxyProfile>(
                 {
                     when {

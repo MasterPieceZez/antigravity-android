@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.termux.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -185,6 +186,10 @@ object InAppUpdater {
             }
             onProgress(100, "Verified")
             Result.success(targetFile)
+        } catch (e: CancellationException) {
+            runCatching { partFile.delete() }
+            runCatching { targetFile.delete() }
+            throw e
         } catch (e: Exception) {
             runCatching { partFile.delete() }
             runCatching { targetFile.delete() }

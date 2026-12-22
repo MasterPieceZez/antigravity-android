@@ -446,10 +446,12 @@ object V2RayConfigBuilder {
         val host: String
         val port: Int
 
-        if (mainPart.contains("@")) {
-            // SIP002: base64(method:password)@host:port
-            val userPart = mainPart.substringBefore("@")
-            val hostPortPart = mainPart.substringAfter("@").substringBefore("?")
+        val beforeQuery = mainPart.substringBefore("?")
+        val atIdx = beforeQuery.lastIndexOf('@')
+        if (atIdx > 0) {
+            // SIP002: base64(method:password)@host:port (or plaintext user:pass@host:port)
+            val userPart = beforeQuery.substring(0, atIdx)
+            val hostPortPart = beforeQuery.substring(atIdx + 1)
             val decodedUser = if (userPart.contains(":")) {
                 urlDecode(userPart)
             } else {

@@ -9,9 +9,11 @@ import android.service.quicksettings.TileService
 import com.termux.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Android Quick Settings tile to inspect or toggle the built-in Xray-core proxy.
@@ -19,6 +21,8 @@ import kotlinx.coroutines.launch
 class AntigravityProxyTileService : TileService() {
 
     private val tileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var toggleJob: Job? = null
 
     override fun onStartListening() {
         super.onStartListening()
@@ -32,10 +36,20 @@ class AntigravityProxyTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (toggleJob?.isActive == true) return
         if (AntigravityProxyManager.isRunning()) {
             AntigravityProxyManager.setEnabled(this, false)
-            AntigravityProxyManager.stop(this)
-            updateTileState()
+            qsTile?.let { tile ->
+                tile.state = Tile.STATE_INACTIVE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    tile.subtitle = getString(R.string.agy_proxy_summary_off)
+                }
+                tile.updateTile()
+            }
+            toggleJob = tileScope.launch {
+                AntigravityProxyManager.stop(applicationContext)
+                withContext(Dispatchers.Main) { updateTileState() }
+            }
             return
         }
 
@@ -54,12 +68,12 @@ class AntigravityProxyTileService : TileService() {
             tile.updateTile()
         }
 
-        tileScope.launch {
+        toggleJob = tileScope.launch {
             val res = AntigravityProxyManager.startWithFailover(applicationContext)
             if (res.isFailure) {
                 AntigravityProxyManager.setEnabled(applicationContext, false)
             }
-            updateTileState()
+            withContext(Dispatchers.Main) { updateTileState() }
         }
     }
 
