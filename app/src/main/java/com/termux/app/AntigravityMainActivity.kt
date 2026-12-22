@@ -2833,7 +2833,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                             append("(current agy.log empty — showing previous log)\n")
                             append(prevText.lineSequence().toList().takeLast(80).joinToString("\n"))
                         } else {
-                            append("(no log yet — hubListening=${AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 150)}, agyInstalled=${AntigravityEngine.isAgyInstalled()})")
+                            val customUrl = AntigravityEngine.getCustomHubUrl(this@AntigravityMainActivity)
+                            if (customUrl != null) {
+                                append("(remote hub mode active — ${AntigravityLogRedactor.redact(customUrl.substringBefore('#'))})")
+                            } else {
+                                append("(no log yet — hubListening=${AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 150)}, agyInstalled=${AntigravityEngine.isAgyInstalled()})")
+                            }
                         }
                     }
                     val installTail = AntigravityEngine.readInstallLogTail(16384).trim()
@@ -3458,6 +3463,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 if (isFinishing || isDestroyed) return@launch
                 result.onSuccess { res ->
                     val mb = res.sizeBytes / (1024.0 * 1024.0)
+                    val todayLabel = getString(R.string.agy_last_backup_today)
+                    statusText.rootView.findViewById<TextView>(R.id.txt_last_backup_info)?.text = todayLabel
+                    statusText.rootView.findViewById<TextView>(R.id.summary_backup)?.text =
+                        todayLabel.substringAfter(": ").ifBlank { todayLabel }
                     Toast.makeText(
                         this@AntigravityMainActivity,
                         getString(R.string.agy_toast_backup_saved, res.displayName, mb),
@@ -3520,6 +3529,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 if (isFinishing || isDestroyed) return@launch
                 result.onSuccess { res ->
                     val mb = res.sizeBytes / (1024.0 * 1024.0)
+                    val todayLabel = getString(R.string.agy_last_backup_today)
+                    statusText.rootView.findViewById<TextView>(R.id.txt_last_backup_info)?.text = todayLabel
+                    statusText.rootView.findViewById<TextView>(R.id.summary_backup)?.text =
+                        todayLabel.substringAfter(": ").ifBlank { todayLabel }
                     Toast.makeText(
                         this@AntigravityMainActivity,
                         getString(R.string.agy_toast_backup_saved, res.displayName, mb),

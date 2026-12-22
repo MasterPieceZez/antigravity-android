@@ -534,4 +534,26 @@
     <string name="agy_quick_action_open_terminal">باز کردن ترمینال</string>
     <string name="agy_switch_bug_reports">گزارش خطای ناشناس (اختیاری)</string>
     <string name="agy_btn_report_bug">پیش‌نمایش و ارسال گزارش خطا</string>
+    <string name="agy_bug_prompt_title">گزارش خطای اختیاری</string>
+    <string name="agy_bug_prompt_msg">برای رفع سریع‌تر باگ‌ها کمک می‌کنید؟ گزارش رمزگذاری‌شده خطا و کرش به‌صورت پیش‌فرض خاموش است.\n\n• حجم بسیار کم: ~۲ تا ۸ کیلوبایت در هر گزارش (&lt; ۱ مگابایت برای صدها خطا)\n• فقط ارسال می‌شود: نسخه اپ، نسخه اندروید، مدل گوشی، ردخطا و لاگ سانسورشده\n• هرگز ارسال نمی‌شود: حساب‌ها، توکن‌ها، کانفیگ پروکسی، آدرس‌ها، پرامپت‌ها، فایل‌ها یا IP\n• روی دستگاه رمزگذاری و به bugs.plazix.xyz ارسال می‌شود (حذف خودکار پس از ۱۴ روز)\n\nقبل از ارسال می‌توانید دقیقاً محتوا را پیش‌نمایش کنید یا هر زمان از مرکز کنترل خاموش/روشن کنید.</string>
+    <string name="agy_bug_btn_enable">فعال‌سازی</string>
+    <string name="agy_bug_btn_not_now">فعلاً نه</string>
+    <string name="agy_bug_toast_enabled">گزارش خطای اختیاری فعال شد</string>
+    <string name="agy_bug_crash_title">کرش شناسایی شد</string>
+    <string name="agy_bug_issue_title">مشکل شناسایی شد (%1$s)</string>
+    <string name="agy_bug_crash_intro">آنتی‌گرویتی دفعه قبل به‌طور غیرمنتظره بسته شد.</string>
+    <string name="agy_bug_issue_intro">یک خطای غیرمنتظره در بخش %1$s رخ داد.</string>
+    <string name="agy_bug_pending_ask">آیا مایلید داده‌های سانسورشده را پیش‌نمایش کرده و به‌صورت رمزگذاری‌شده ارسال کنید؟</string>
+    <string name="agy_bug_btn_preview_send">پیش‌نمایش و ارسال</string>
+    <string name="agy_bug_btn_discard">حذف</string>
+    <string name="agy_bug_preview_title">پیش‌نمایش و ارسال گزارش خطا</string>
+    <string name="agy_bug_preview_info">دقیقاً این JSON پیش از ارسال به bugs.plazix.xyz فشرده و با RSA+AES رمزگذاری می‌شود (بدون ذخیره IP، حذف خودکار پس از ۱۴ روز):</string>
+    <string name="agy_bug_note_hint">یادداشت اختیاری (مثلاً چه اتفاقی افتاد / تست)</string>
+    <string name="agy_bug_chk_model">ارسال برند و مدل گوشی</string>
+    <string name="agy_bug_chk_logs">ارسال لاگ‌های سانسورشده</string>
+    <string name="agy_bug_btn_send">ارسال رمزگذاری‌شده</string>
+    <string name="agy_bug_toast_sending">در حال ارسال گزارش رمزگذاری‌شده…</string>
+    <string name="agy_bug_toast_sent">گزارش ارسال شد (شناسه: %1$s)</string>
+    <string name="agy_bug_toast_failed">ارسال ناموفق: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (مجموعاً %1$d کاراکتر، ~۲–۶ کیلوبایت فشرده)</string>
 </resources>

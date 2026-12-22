@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">Abrir terminal</string>
     <string name="agy_switch_bug_reports">Informes de errores anónimos (opcional)</string>
     <string name="agy_btn_report_bug">Previsualizar y enviar informe</string>
+    <string name="agy_bug_prompt_title">Informes de errores opcionales</string>
+    <string name="agy_bug_prompt_msg">¿Nos ayudas a corregir errores más rápido? El envío cifrado de fallos está DESACTIVADO por defecto.\n\n• Consumo mínimo: ~2–8 KB por informe (&lt; 1 MB para cientos de fallos)\n• Solo se envía: versión, API de Android, modelo, traza del error y registros censurados\n• Nunca se envía: cuentas, tokens, configs proxy, URLs, prompts, archivos ni IP\n• Cifrado en el dispositivo antes de enviarse a bugs.plazix.xyz (borrado en 14 días)\n\nPuedes previsualizar los datos exactos o cambiarlo en el Centro de control.</string>
+    <string name="agy_bug_btn_enable">Activar</string>
+    <string name="agy_bug_btn_not_now">Ahora no</string>
+    <string name="agy_bug_toast_enabled">Informes opcionales activados</string>
+    <string name="agy_bug_crash_title">Cierre inesperado detectado</string>
+    <string name="agy_bug_issue_title">Problema detectado (%1$s)</string>
+    <string name="agy_bug_crash_intro">Antigravity se cerró inesperadamente la última vez.</string>
+    <string name="agy_bug_issue_intro">Ocurrió un error inesperado en %1$s.</string>
+    <string name="agy_bug_pending_ask">¿Quieres previsualizar los datos censurados y enviarlos cifrados?</string>
+    <string name="agy_bug_btn_preview_send">Previsualizar y enviar</string>
+    <string name="agy_bug_btn_discard">Descartar</string>
+    <string name="agy_bug_preview_title">Previsualizar y enviar informe</string>
+    <string name="agy_bug_preview_info">JSON exacto que se comprimirá y cifrará con RSA+AES antes de enviarse a bugs.plazix.xyz (sin IP guardada, borrado en 14 días):</string>
+    <string name="agy_bug_note_hint">Nota opcional (p. ej. qué pasó / prueba)</string>
+    <string name="agy_bug_chk_model">Incluir marca y modelo del teléfono</string>
+    <string name="agy_bug_chk_logs">Incluir registros censurados</string>
+    <string name="agy_bug_btn_send">Enviar cifrado</string>
+    <string name="agy_bug_toast_sending">Enviando informe cifrado…</string>
+    <string name="agy_bug_toast_sent">Informe enviado (ID: %1$s)</string>
+    <string name="agy_bug_toast_failed">Error al enviar: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (%1$d caracteres en total, ~2–6 KB comprimido)</string>
 </resources>

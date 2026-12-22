@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">टर्मिनल खोलें</string>
     <string name="agy_switch_bug_reports">अनाम बग रिपोर्ट (वैकल्पिक)</string>
     <string name="agy_btn_report_bug">पूर्वावलोकन करें और रिपोर्ट भेजें</string>
+    <string name="agy_bug_prompt_title">वैकल्पिक बग रिपोर्टिंग</string>
+    <string name="agy_bug_prompt_msg">बग तेजी से ठीक करने में मदद करेंगे? एन्क्रिप्टेड बग रिपोर्टिंग डिफ़ॉल्ट रूप से बंद है।\n\n• बहुत कम डेटा: ~2–8 KB प्रति रिपोर्ट (सैकड़ों रिपोर्ट के लिए &lt; 1 MB)\n• केवल भेजा जाता है: ऐप संस्करण, Android API, फ़ोन मॉडल, एरर स्टैकट्रेस और सुरक्षित लॉग\n• कभी नहीं भेजा जाता: अकाउंट, टोकन, प्रॉक्सी कॉन्फ़िग, URL, प्रॉम्प्ट, फ़ाइलें या IP\n• bugs.plazix.xyz पर भेजने से पहले डिवाइस पर एन्क्रिप्ट (14 दिन में स्वतः डिलीट)\n\nआप भेजने से पहले पूरा डेटा देख सकते हैं या कंट्रोल सेंटर से कभी भी बदल सकते हैं।</string>
+    <string name="agy_bug_btn_enable">चालू करें</string>
+    <string name="agy_bug_btn_not_now">अभी नहीं</string>
+    <string name="agy_bug_toast_enabled">वैकल्पिक बग रिपोर्टिंग चालू की गई</string>
+    <string name="agy_bug_crash_title">क्रैश का पता चला</string>
+    <string name="agy_bug_issue_title">समस्या का पता चला (%1$s)</string>
+    <string name="agy_bug_crash_intro">पिछली बार Antigravity अचानक बंद हो गया था।</string>
+    <string name="agy_bug_issue_intro">%1$s में एक अप्रत्याशित त्रुटि आई।</string>
+    <string name="agy_bug_pending_ask">क्या आप सुरक्षित डेटा का पूर्वावलोकन कर एन्क्रिप्टेड भेजना चाहेंगे?</string>
+    <string name="agy_bug_btn_preview_send">पूर्वावलोकन व भेजें</string>
+    <string name="agy_bug_btn_discard">हटाएं</string>
+    <string name="agy_bug_preview_title">पूर्वावलोकन और बग रिपोर्ट भेजें</string>
+    <string name="agy_bug_preview_info">bugs.plazix.xyz पर भेजने से पहले यही JSON gzip और RSA+AES एन्क्रिप्ट होगा (IP सहेजा नहीं जाता, 14 दिन में स्वतः डिलीट):</string>
+    <string name="agy_bug_note_hint">वैकल्पिक नोट (जैसे क्या हुआ / टेस्ट)</string>
+    <string name="agy_bug_chk_model">फ़ोन ब्रांड और मॉडल शामिल करें</string>
+    <string name="agy_bug_chk_logs">सुरक्षित लॉग शामिल करें</string>
+    <string name="agy_bug_btn_send">एन्क्रिप्टेड भेजें</string>
+    <string name="agy_bug_toast_sending">एन्क्रिप्टेड रिपोर्ट भेजी जा रही है…</string>
+    <string name="agy_bug_toast_sent">रिपोर्ट भेजी गई (ID: %1$s)</string>
+    <string name="agy_bug_toast_failed">भेजना विफल: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (कुल %1$d अक्षर, ~2–6 KB gzip)</string>
 </resources>

@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">Terminali Aç</string>
     <string name="agy_switch_bug_reports">Anonim hata raporları (isteğe bağlı)</string>
     <string name="agy_btn_report_bug">Önizle ve Hata Raporu Gönder</string>
+    <string name="agy_bug_prompt_title">İsteğe Bağlı Hata Raporlama</string>
+    <string name="agy_bug_prompt_msg">Hataları daha hızlı düzeltmemize yardım eder misiniz? Şifreli hata raporlama varsayılan olarak KAPALIDIR.\n\n• Çok düşük kullanım: rapor başına ~2–8 KB (yüzlerce rapor için &lt; 1 MB)\n• Yalnızca gönderilir: uygulama sürümü, Android API, model, hata izi ve sansürlü günlükler\n• Asla gönderilmez: hesaplar, tokenlar, proxy ayarları, URL\'ler, dosyalar veya IP\n• bugs.plazix.xyz adresine gönderilmeden önce cihazda şifrelenir (14 günde silinir)\n\nGöndermeden önce verileri önizleyebilir veya Kontrol Merkezi\'nden değiştirebilirsiniz.</string>
+    <string name="agy_bug_btn_enable">Etkinleştir</string>
+    <string name="agy_bug_btn_not_now">Şimdi değil</string>
+    <string name="agy_bug_toast_enabled">İsteğe bağlı hata raporlama etkinleştirildi</string>
+    <string name="agy_bug_crash_title">Çökme Algılandı</string>
+    <string name="agy_bug_issue_title">Sorun Algılandı (%1$s)</string>
+    <string name="agy_bug_crash_intro">Antigravity son açılışta beklenmedik şekilde kapandı.</string>
+    <string name="agy_bug_issue_intro">%1$s bölümünde beklenmedik bir hata oluştu.</string>
+    <string name="agy_bug_pending_ask">Sansürlü verileri önizleyip şifreli olarak göndermek ister misiniz?</string>
+    <string name="agy_bug_btn_preview_send">Önizle ve Gönder</string>
+    <string name="agy_bug_btn_discard">Sil</string>
+    <string name="agy_bug_preview_title">Önizle ve Hata Raporu Gönder</string>
+    <string name="agy_bug_preview_info">bugs.plazix.xyz adresine gönderilmeden önce gzip ve RSA+AES ile şifrelenecek JSON (IP tutulmaz, 14 günde silinir):</string>
+    <string name="agy_bug_note_hint">İsteğe bağlı not (ör. ne oldu / test)</string>
+    <string name="agy_bug_chk_model">Telefon marka ve modelini ekle</string>
+    <string name="agy_bug_chk_logs">Sansürlü günlükleri ekle</string>
+    <string name="agy_bug_btn_send">Şifreli Gönder</string>
+    <string name="agy_bug_toast_sending">Şifreli rapor gönderiliyor…</string>
+    <string name="agy_bug_toast_sent">Rapor gönderildi (ID: %1$s)</string>
+    <string name="agy_bug_toast_failed">Gönderim başarısız: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (toplam %1$d karakter, ~2–6 KB sıkıştırılmış)</string>
 </resources>

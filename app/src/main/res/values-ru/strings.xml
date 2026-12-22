@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">Открыть терминал</string>
     <string name="agy_switch_bug_reports">Анонимные отчёты об ошибках (опционально)</string>
     <string name="agy_btn_report_bug">Предпросмотр и отправка отчёта</string>
+    <string name="agy_bug_prompt_title">Анонимные отчёты об ошибках</string>
+    <string name="agy_bug_prompt_msg">Поможете быстрее исправлять баги? Зашифрованная отправка отчётов ВЫКЛЮЧЕНА по умолчанию.\n\n• Минимум трафика: ~2–8 КБ на отчёт (&lt; 1 МБ на сотни ошибок)\n• Отправляется: версия, Android API, модель, стектрейс и очищенные логи\n• Никогда не отправляется: аккаунты, токены, конфиги прокси, URL, файлы и IP\n• Шифруется на устройстве перед отправкой на bugs.plazix.xyz (удаление через 14 дней)\n\nПеред отправкой можно просмотреть точные данные или переключить в Центре управления.</string>
+    <string name="agy_bug_btn_enable">Включить</string>
+    <string name="agy_bug_btn_not_now">Не сейчас</string>
+    <string name="agy_bug_toast_enabled">Отчёты об ошибках включены</string>
+    <string name="agy_bug_crash_title">Обнаружен сбой</string>
+    <string name="agy_bug_issue_title">Обнаружена ошибка (%1$s)</string>
+    <string name="agy_bug_crash_intro">В прошлый раз Antigravity неожиданно закрылся.</string>
+    <string name="agy_bug_issue_intro">Произошла неожиданная ошибка в %1$s.</string>
+    <string name="agy_bug_pending_ask">Хотите просмотреть очищенные данные и отправить их в зашифрованном виде?</string>
+    <string name="agy_bug_btn_preview_send">Просмотр и отправка</string>
+    <string name="agy_bug_btn_discard">Удалить</string>
+    <string name="agy_bug_preview_title">Предпросмотр и отправка отчёта</string>
+    <string name="agy_bug_preview_info">Этот JSON будет сжат и зашифрован RSA+AES перед отправкой на bugs.plazix.xyz (без IP, удаление через 14 дней):</string>
+    <string name="agy_bug_note_hint">Необязательная заметка (например, что произошло / тест)</string>
+    <string name="agy_bug_chk_model">Включить бренд и модель телефона</string>
+    <string name="agy_bug_chk_logs">Включить очищенные логи</string>
+    <string name="agy_bug_btn_send">Отправить зашифрованным</string>
+    <string name="agy_bug_toast_sending">Отправка зашифрованного отчёта…</string>
+    <string name="agy_bug_toast_sent">Отчёт отправлен (ID: %1$s)</string>
+    <string name="agy_bug_toast_failed">Ошибка отправки: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (всего %1$d симв., ~2–6 КБ сжато)</string>
 </resources>

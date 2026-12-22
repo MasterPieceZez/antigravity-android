@@ -49,7 +49,8 @@ class AntigravityProxyTest {
         assertEquals("vless", parsed.protocol)
         val ws = parsed.outboundJson.getJSONObject("streamSettings").getJSONObject("wsSettings")
         assertEquals("/ws-ray", ws.getString("path"))
-        assertEquals("ws.example.com", ws.getJSONObject("headers").getString("Host"))
+        assertEquals("ws.example.com", ws.getString("host"))
+        assertFalse(parsed.outboundJson.getJSONObject("settings").has("vnext"))
     }
 
     @Test
@@ -121,6 +122,10 @@ class AntigravityProxyTest {
         val inbounds = built.getJSONArray("inbounds")
         assertEquals(10808, inbounds.getJSONObject(0).getInt("port"))
         assertEquals(10809, inbounds.getJSONObject(1).getInt("port"))
+        val proxyOut = built.getJSONArray("outbounds").getJSONObject(0)
+        assertFalse(proxyOut.getJSONObject("settings").has("vnext"))
+        assertEquals("1.2.3.4", proxyOut.getJSONObject("settings").getString("address"))
+        assertEquals("abc", proxyOut.getJSONObject("settings").getString("id"))
         assertTrue(built.has("routing"))
     }
 
@@ -250,8 +255,35 @@ class AntigravityProxyTest {
         assertEquals("SS-AtSign", parsed.name)
         assertEquals("ss.example.com", parsed.server)
         assertEquals(8388, parsed.port)
-        val srv = parsed.outboundJson.getJSONObject("settings").getJSONArray("servers").getJSONObject(0)
-        assertEquals("aes-256-gcm", srv.getString("method"))
-        assertEquals("p@ss@word", srv.getString("password"))
+        val settings = parsed.outboundJson.getJSONObject("settings")
+        assertFalse(settings.has("servers"))
+        assertEquals("ss.example.com", settings.getString("address"))
+        assertEquals(8388, settings.getInt("port"))
+        assertEquals("aes-256-gcm", settings.getString("method"))
+        assertEquals("p@ss@word", settings.getString("password"))
+    }
+
+    @Test
+    fun allFourProtocols_emitFlatXray26OutboundSettings() {
+        val vless = V2RayConfigBuilder.parseShareLinkOrJson(
+            "vless://11111111-2222-3333-4444-555555555555@v.example.com:443?encryption=none#V"
+        ).getOrThrow().outboundJson.getJSONObject("settings")
+        assertFalse(vless.has("vnext"))
+        assertEquals("v.example.com", vless.getString("address"))
+
+        val vmJson = JSONObject().put("v", "2").put("add", "m.example.com").put("port", 443)
+            .put("id", "22222222-2222-2222-2222-222222222222").toString()
+        val vmess = V2RayConfigBuilder.parseShareLinkOrJson(
+            "vmess://" + Base64.getEncoder().encodeToString(vmJson.toByteArray(Charsets.UTF_8))
+        ).getOrThrow().outboundJson.getJSONObject("settings")
+        assertFalse(vmess.has("vnext"))
+        assertEquals("m.example.com", vmess.getString("address"))
+
+        val trojan = V2RayConfigBuilder.parseShareLinkOrJson(
+            "trojan://pw@t.example.com:443#T"
+        ).getOrThrow().outboundJson.getJSONObject("settings")
+        assertFalse(trojan.has("servers"))
+        assertEquals("t.example.com", trojan.getString("address"))
+        assertEquals("pw", trojan.getString("password"))
     }
 }

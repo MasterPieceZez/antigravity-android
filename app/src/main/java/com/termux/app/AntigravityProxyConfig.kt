@@ -246,6 +246,9 @@ object V2RayConfigBuilder {
                         .put("settings", JSONObject())
                 )
             }
+            for (i in 0 until outbounds.length()) {
+                outbounds.optJSONObject(i)?.let { flattenLegacyOutbound(it) }
+            }
         }
         if (root.has("routing")) {
             val routing = root.optJSONObject("routing") ?: return
@@ -300,8 +303,44 @@ object V2RayConfigBuilder {
         )
     }
 
+    private fun flattenLegacyOutbound(outbound: JSONObject) {
+        val protocol = outbound.optString("protocol").lowercase(Locale.US)
+        val settings = outbound.optJSONObject("settings") ?: return
+        when (protocol) {
+            "vless", "vmess" -> {
+                val vnext = settings.optJSONArray("vnext")?.optJSONObject(0) ?: return
+                val flat = JSONObject()
+                vnext.optString("address").takeIf { it.isNotBlank() }?.let { flat.put("address", it) }
+                vnext.optInt("port", 0).takeIf { it > 0 }?.let { flat.put("port", it) }
+                val user = vnext.optJSONArray("users")?.optJSONObject(0)
+                if (user != null) {
+                    val keys = user.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        flat.put(k, user.get(k))
+                    }
+                }
+                outbound.put("settings", flat)
+            }
+            "trojan", "shadowsocks" -> {
+                val srv = settings.optJSONArray("servers")?.optJSONObject(0) ?: return
+                val flat = JSONObject()
+                val keys = srv.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    flat.put(k, srv.get(k))
+                }
+                outbound.put("settings", flat)
+            }
+        }
+    }
+
     private fun extractServerPortFromOutbound(outbound: JSONObject): Pair<String, Int> {
         val settings = outbound.optJSONObject("settings") ?: return "custom" to 0
+        val flatAddr = settings.optString("address")
+        if (flatAddr.isNotBlank()) {
+            return flatAddr to settings.optInt("port", 0)
+        }
         val vnext = settings.optJSONArray("vnext")?.optJSONObject(0)
         if (vnext != null) {
             return vnext.optString("address", "custom") to vnext.optInt("port", 0)
@@ -328,22 +367,20 @@ object V2RayConfigBuilder {
 
         val encryption = params["encryption"].orEmpty().ifBlank { "none" }
         val flow = params["flow"].orEmpty().trim()
-        val userObj = JSONObject()
+        val settings = JSONObject()
+            .put("address", host)
+            .put("port", port)
             .put("id", uuid)
             .put("encryption", encryption)
         if (flow.isNotEmpty()) {
-            userObj.put("flow", flow)
+            settings.put("flow", flow)
         }
-        val vnext = JSONObject()
-            .put("address", host)
-            .put("port", port)
-            .put("users", JSONArray().put(userObj))
 
         val stream = buildStreamSettings(params, defaultSecurity = "none")
         val outbound = JSONObject()
             .put("tag", "proxy")
             .put("protocol", "vless")
-            .put("settings", JSONObject().put("vnext", JSONArray().put(vnext)))
+            .put("settings", settings)
             .put("streamSettings", stream)
 
         return ParsedProxyConfig("vless", name, host, port, outbound)
@@ -369,14 +406,12 @@ object V2RayConfigBuilder {
         val security = json.optString("scy", "auto").ifBlank { "auto" }
         val name = json.optString("ps").trim().ifBlank { "VMess $host:$port" }
 
-        val userObj = JSONObject()
+        val settings = JSONObject()
+            .put("address", host)
+            .put("port", port)
             .put("id", uuid)
             .put("alterId", alterId)
             .put("security", security)
-        val vnext = JSONObject()
-            .put("address", host)
-            .put("port", port)
-            .put("users", JSONArray().put(userObj))
 
         val params = linkedMapOf<String, String>()
         val net = json.optString("net", "tcp").ifBlank { "tcp" }
@@ -403,7 +438,7 @@ object V2RayConfigBuilder {
         val outbound = JSONObject()
             .put("tag", "proxy")
             .put("protocol", "vmess")
-            .put("settings", JSONObject().put("vnext", JSONArray().put(vnext)))
+            .put("settings", settings)
             .put("streamSettings", buildStreamSettings(params, defaultSecurity = "none"))
 
         return ParsedProxyConfig("vmess", name, host, port, outbound)
@@ -422,7 +457,7 @@ object V2RayConfigBuilder {
         val name = rawFragment.takeIf { it.isNotEmpty() }?.let { urlDecode(it).trim() }
             ?.takeIf { it.isNotEmpty() } ?: "Trojan $host:$port"
 
-        val serverObj = JSONObject()
+        val settings = JSONObject()
             .put("address", host)
             .put("port", port)
             .put("password", password)
@@ -430,7 +465,7 @@ object V2RayConfigBuilder {
         val outbound = JSONObject()
             .put("tag", "proxy")
             .put("protocol", "trojan")
-            .put("settings", JSONObject().put("servers", JSONArray().put(serverObj)))
+            .put("settings", settings)
             .put("streamSettings", buildStreamSettings(params, defaultSecurity = "tls"))
 
         return ParsedProxyConfig("trojan", name, host, port, outbound)
@@ -484,7 +519,7 @@ object V2RayConfigBuilder {
         val name = fragmentPart.takeIf { it.isNotEmpty() }?.let { urlDecode(it).trim() }
             ?.takeIf { it.isNotEmpty() } ?: "SS $host:$port"
 
-        val serverObj = JSONObject()
+        val settings = JSONObject()
             .put("address", host)
             .put("port", port)
             .put("method", method)
@@ -493,7 +528,7 @@ object V2RayConfigBuilder {
         val outbound = JSONObject()
             .put("tag", "proxy")
             .put("protocol", "shadowsocks")
-            .put("settings", JSONObject().put("servers", JSONArray().put(serverObj)))
+            .put("settings", settings)
 
         return ParsedProxyConfig("ss", name, host, port, outbound)
     }
@@ -584,7 +619,7 @@ object V2RayConfigBuilder {
             "ws" -> {
                 val ws = JSONObject().put("path", path)
                 if (hostHdr != null) {
-                    ws.put("headers", JSONObject().put("Host", hostHdr))
+                    ws.put("host", hostHdr)
                 }
                 stream.put("wsSettings", ws)
             }

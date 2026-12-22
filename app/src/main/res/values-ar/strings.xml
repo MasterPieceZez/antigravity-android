@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">فتح الطرفية</string>
     <string name="agy_switch_bug_reports">تقارير الأخطاء المجهولة (اختياري)</string>
     <string name="agy_btn_report_bug">معاينة وإرسال تقرير خطأ</string>
+    <string name="agy_bug_prompt_title">تقارير الأخطاء الاختيارية</string>
+    <string name="agy_bug_prompt_msg">هل ترغب في مساعدتنا على إصلاح الأخطاء بشكل أسرع؟ التقارير المشفّرة معطّلة افتراضياً.\n\n• استهلاك بيانات ضئيل: ~2–8 كيلوبايت لكل تقرير (&lt; 1 ميغابايت لمئات التقارير)\n• يُرسل فقط: إصدار التطبيق، إصدار أندرويد، طراز الهاتف، أثر الخطأ، والسجلات المنقّحة\n• لا يُرسل أبداً: الحسابات، الرموز، إعدادات البروكسي، الروابط، الملفات، أو عنوان IP\n• يُشفّر على جهازك قبل الإرسال إلى bugs.plazix.xyz (حذف تلقائي بعد 14 يوماً)\n\nيمكنك معاينة البيانات قبل الإرسال أو تغيير الإعداد في أي وقت من مركز التحكم.</string>
+    <string name="agy_bug_btn_enable">تفعيل</string>
+    <string name="agy_bug_btn_not_now">ليس الآن</string>
+    <string name="agy_bug_toast_enabled">تم تفعيل تقارير الأخطاء الاختيارية</string>
+    <string name="agy_bug_crash_title">تم اكتشاف تعطل</string>
+    <string name="agy_bug_issue_title">تم اكتشاف مشكلة (%1$s)</string>
+    <string name="agy_bug_crash_intro">أُغلق التطبيق بشكل غير متوقع في المرة السابقة.</string>
+    <string name="agy_bug_issue_intro">حدث خطأ غير متوقع في %1$s.</string>
+    <string name="agy_bug_pending_ask">هل تود معاينة البيانات المنقّحة وإرسالها مشفّرة؟</string>
+    <string name="agy_bug_btn_preview_send">معاينة وإرسال</string>
+    <string name="agy_bug_btn_discard">تجاهل</string>
+    <string name="agy_bug_preview_title">معاينة وإرسال تقرير خطأ</string>
+    <string name="agy_bug_preview_info">هذا هو ملف JSON الذي سيُضغط ويُشفّر بـ RSA+AES قبل إرساله إلى bugs.plazix.xyz (بدون حفظ IP، حذف تلقائي بعد 14 يوماً):</string>
+    <string name="agy_bug_note_hint">ملاحظة اختيارية (مثلاً ماذا حدث / اختبار)</string>
+    <string name="agy_bug_chk_model">تضمين الشركة وطراز الهاتف</string>
+    <string name="agy_bug_chk_logs">تضمين السجلات المنقّحة</string>
+    <string name="agy_bug_btn_send">إرسال مشفّر</string>
+    <string name="agy_bug_toast_sending">جارٍ إرسال التقرير المشفّر…</string>
+    <string name="agy_bug_toast_sent">تم إرسال التقرير (المعرف: %1$s)</string>
+    <string name="agy_bug_toast_failed">فشل الإرسال: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (الإجمالي %1$d حرف، ~2–6 كيلوبايت مضغوط)</string>
 </resources>

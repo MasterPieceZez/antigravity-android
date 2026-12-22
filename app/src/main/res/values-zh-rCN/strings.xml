@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">打开终端</string>
     <string name="agy_switch_bug_reports">匿名错误报告（可选）</string>
     <string name="agy_btn_report_bug">预览并发送错误报告</string>
+    <string name="agy_bug_prompt_title">可选错误报告</string>
+    <string name="agy_bug_prompt_msg">愿意帮助我们更快修复问题吗？加密错误报告默认关闭。\n\n• 极低流量：每份报告约 2–8 KB（数百份不到 1 MB）\n• 仅发送：应用版本、Android API、手机型号、错误堆栈与脱敏日志\n• 绝不发送：账号、令牌、代理配置、URL、提示词、文件或 IP\n• 在设备端加密后发送至 bugs.plazix.xyz（14 天自动删除）\n\n发送前可预览完整内容，也可随时在控制中心开关。</string>
+    <string name="agy_bug_btn_enable">启用</string>
+    <string name="agy_bug_btn_not_now">暂不</string>
+    <string name="agy_bug_toast_enabled">已启用可选错误报告</string>
+    <string name="agy_bug_crash_title">检测到崩溃</string>
+    <string name="agy_bug_issue_title">检测到问题（%1$s）</string>
+    <string name="agy_bug_crash_intro">Antigravity 上次意外关闭。</string>
+    <string name="agy_bug_issue_intro">%1$s 发生了意外错误。</string>
+    <string name="agy_bug_pending_ask">是否预览脱敏数据并加密发送？</string>
+    <string name="agy_bug_btn_preview_send">预览并发送</string>
+    <string name="agy_bug_btn_discard">丢弃</string>
+    <string name="agy_bug_preview_title">预览并发送错误报告</string>
+    <string name="agy_bug_preview_info">以下 JSON 将在发送至 bugs.plazix.xyz 前进行 gzip 压缩和 RSA+AES 加密（不记录 IP，14 天自动删除）：</string>
+    <string name="agy_bug_note_hint">可选备注（例如发生了什么 / 测试）</string>
+    <string name="agy_bug_chk_model">包含手机品牌与型号</string>
+    <string name="agy_bug_chk_logs">包含脱敏日志</string>
+    <string name="agy_bug_btn_send">加密发送</string>
+    <string name="agy_bug_toast_sending">正在发送加密报告…</string>
+    <string name="agy_bug_toast_sent">报告已发送（ID：%1$s）</string>
+    <string name="agy_bug_toast_failed">发送失败：%1$s</string>
+    <string name="agy_bug_preview_truncated">\n…（共 %1$d 字符，压缩后约 2–6 KB）</string>
 </resources>

@@ -494,4 +494,26 @@
     <string name="agy_quick_action_open_terminal">פתח טרמינל</string>
     <string name="agy_switch_bug_reports">דיווחי באגים אנונימיים (אופציונלי)</string>
     <string name="agy_btn_report_bug">תצוגה מקדימה ושליחת דוח באג</string>
+    <string name="agy_bug_prompt_title">דיווחי באגים אופציונליים</string>
+    <string name="agy_bug_prompt_msg">רוצה לעזור לנו לתקן באגים מהר יותר? דיווח קריסות מוצפן כבוי כברירת מחדל.\n\n• שימוש מזערי: ~2–8 KB לדיווח (&lt; 1 MB למאות באגים)\n• נשלח בלבד: גרסת אפליקציה, Android API, דגם טלפון, מחסנית שגיאה ולוגים מצונזרים\n• לא נשלח לעולם: חשבונות, טוקנים, הגדרות פרוקסי, קישורים, פרומפטים, קבצים או IP\n• מוצפן במכשיר לפני שליחה ל-bugs.plazix.xyz (מחיקה אוטומטית אחרי 14 יום)\n\nניתן לצפות בנתונים המדויקים לפני השליחה או לשנות בכל עת ממרכז הבקרה.</string>
+    <string name="agy_bug_btn_enable">הפעל</string>
+    <string name="agy_bug_btn_not_now">לא עכשיו</string>
+    <string name="agy_bug_toast_enabled">דיווח באגים אופציונלי הופעל</string>
+    <string name="agy_bug_crash_title">זוהתה קריסה</string>
+    <string name="agy_bug_issue_title">זוהתה תקלה (%1$s)</string>
+    <string name="agy_bug_crash_intro">Antigravity נסגר באופן בלתי צפוי בפעם הקודמת.</string>
+    <string name="agy_bug_issue_intro">אירעה שגיאה בלתי צפויה ב-%1$s.</string>
+    <string name="agy_bug_pending_ask">האם תרצה לצפות בנתונים המצונזרים ולשלוח אותם מוצפנים?</string>
+    <string name="agy_bug_btn_preview_send">תצוגה ושליחה</string>
+    <string name="agy_bug_btn_discard">בטל</string>
+    <string name="agy_bug_preview_title">תצוגה מקדימה ושליחת דוח באג</string>
+    <string name="agy_bug_preview_info">זהו ה-JSON שיידחס ויוצפן ב-RSA+AES לפני שליחה ל-bugs.plazix.xyz (ללא שמירת IP, נמחק אחרי 14 יום):</string>
+    <string name="agy_bug_note_hint">הערה אופציונלית (למשל מה קרה / בדיקה)</string>
+    <string name="agy_bug_chk_model">כלול יצרן ודגם טלפון</string>
+    <string name="agy_bug_chk_logs">כלול לוגים מצונזרים</string>
+    <string name="agy_bug_btn_send">שלח מוצפן</string>
+    <string name="agy_bug_toast_sending">שולח דוח מוצפן…</string>
+    <string name="agy_bug_toast_sent">הדוח נשלח (מזהה: %1$s)</string>
+    <string name="agy_bug_toast_failed">השליחה נכשלה: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (סה״כ %1$d תווים, ~2–6 KB דחוס)</string>
 </resources>

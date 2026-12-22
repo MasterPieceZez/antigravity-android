@@ -43,6 +43,7 @@ Then open Antigravity and choose **Import Backup / Port Termux (.tar.zst)**. Pat
 ## Security notes
 - Local bridge requests on `127.0.0.1:4401` validate `Origin` headers and require a per-install random token stored at `~/.agy_bridge/bridge.token` (`0600`).
 - `network_security_config.xml` strictly enforces HTTPS for Google Remote Control, OAuth, and GitHub domains, while allowing cleartext HTTP for `localhost`/`127.0.0.1` and user-configured LAN/Tailscale/SSH-tunnel Hubs (with an in-app warning for non-HTTPS remote endpoints). `file://` WebView access is disabled.
+- Optional bug reporting is **off by default**, previewable before sending, deeply redacted, and end-to-end encrypted (`RSA-OAEP-256 + AES-256-GCM`). See [`docs/PRIVACY.md`](docs/PRIVACY.md) for the exact fields sent, never sent, and 14-day retention policy.
 
 ## Support & Donations
 

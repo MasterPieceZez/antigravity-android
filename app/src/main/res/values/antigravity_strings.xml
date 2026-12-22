@@ -416,4 +416,26 @@
     <string name="agy_quick_action_open_terminal">Open Terminal</string>
     <string name="agy_switch_bug_reports">Anonymous bug reports (opt-in)</string>
     <string name="agy_btn_report_bug">Preview &amp; Send Bug Report</string>
+    <string name="agy_bug_prompt_title">Optional Bug Reporting</string>
+    <string name="agy_bug_prompt_msg">Help us fix bugs faster? Optional encrypted crash &amp; bug reporting is OFF by default.\n\n• Tiny usage: ~2–8 KB per report (&lt; 1 MB for hundreds of bugs)\n• Sent only: app version, Android API, phone model, error stacktrace, and redacted logs\n• Never sent: accounts, tokens, proxy configs, URLs, prompts, files, or IP logs\n• Encrypted on-device before upload to bugs.plazix.xyz (14-day auto-delete)\n\nYou can preview the exact data before sending or toggle it anytime in Control Center.</string>
+    <string name="agy_bug_btn_enable">Enable</string>
+    <string name="agy_bug_btn_not_now">Not now</string>
+    <string name="agy_bug_toast_enabled">Opt-in bug reporting enabled</string>
+    <string name="agy_bug_crash_title">Crash Detected</string>
+    <string name="agy_bug_issue_title">Issue Detected (%1$s)</string>
+    <string name="agy_bug_crash_intro">Antigravity closed unexpectedly last time.</string>
+    <string name="agy_bug_issue_intro">An unexpected %1$s error occurred.</string>
+    <string name="agy_bug_pending_ask">Would you like to preview the exact redacted data and send it encrypted?</string>
+    <string name="agy_bug_btn_preview_send">Preview &amp; Send</string>
+    <string name="agy_bug_btn_discard">Discard</string>
+    <string name="agy_bug_preview_title">Preview &amp; Send Bug Report</string>
+    <string name="agy_bug_preview_info">Exact JSON that will be gzipped &amp; RSA+AES encrypted before sending to bugs.plazix.xyz (no IP stored, auto-deleted in 14 days):</string>
+    <string name="agy_bug_note_hint">Optional note (e.g. what happened / test)</string>
+    <string name="agy_bug_chk_model">Include phone brand &amp; model</string>
+    <string name="agy_bug_chk_logs">Include redacted logs</string>
+    <string name="agy_bug_btn_send">Send Encrypted</string>
+    <string name="agy_bug_toast_sending">Sending encrypted report…</string>
+    <string name="agy_bug_toast_sent">Report sent (ID: %1$s)</string>
+    <string name="agy_bug_toast_failed">Send failed: %1$s</string>
+    <string name="agy_bug_preview_truncated">\n… (%1$d chars total, ~2–6 KB gzipped)</string>
 </resources>

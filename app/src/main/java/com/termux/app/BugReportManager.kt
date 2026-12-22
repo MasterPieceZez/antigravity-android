@@ -233,7 +233,23 @@ object BugReportManager {
         val xrayVersion = runCatching { AntigravityProxyManager.getInstalledCoreVersion().orEmpty() }.getOrDefault("")
         val proxyRunning = runCatching { AntigravityProxyManager.isRunning() }.getOrDefault(false)
         val hubRunning = runCatching {
-            AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 80)
+            val customUrl = AntigravityEngine.getCustomHubUrl(context)
+            if (customUrl != null) {
+                val uri = java.net.URI(customUrl)
+                val host = uri.host
+                val port = when {
+                    uri.port > 0 -> uri.port
+                    uri.scheme.equals("https", true) -> 443
+                    else -> 80
+                }
+                if (host != null && (host == "127.0.0.1" || host.equals("localhost", true))) {
+                    AntigravityEngine.isPortOpen(port, 120)
+                } else {
+                    true
+                }
+            } else {
+                AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 80)
+            }
         }.getOrDefault(false)
         val locale = runCatching {
             AntigravityLocaleHelper.resolveEffectiveLanguage(context)
@@ -313,22 +329,14 @@ object BugReportManager {
         if (hasShownOneTimePrompt(activity)) return
         markOneTimePromptShown(activity)
 
-        val msg = buildString {
-            append("Help us fix bugs faster? Optional encrypted crash & bug reporting is OFF by default.\n\n")
-            append("• Tiny usage: ~2–8 KB per report (< 1 MB for hundreds of bugs)\n")
-            append("• Sent only: app version, Android API, phone model, error stacktrace, and redacted logs\n")
-            append("• Never sent: accounts, tokens, proxy configs, URLs, prompts, files, or IP logs\n")
-            append("• Encrypted on-device before upload to bugs.plazix.xyz (14-day auto-delete)\n\n")
-            append("You can preview the exact data before sending or toggle it anytime in Control Center.")
-        }
         val builder = AntigravityDialogHelper.builder(activity)
-            .setTitle("Optional Bug Reporting")
-            .setMessage(msg)
-            .setPositiveButton("Enable") { _, _ ->
+            .setTitle(R.string.agy_bug_prompt_title)
+            .setMessage(activity.getString(R.string.agy_bug_prompt_msg))
+            .setPositiveButton(R.string.agy_bug_btn_enable) { _, _ ->
                 setEnabled(activity, true)
-                Toast.makeText(activity, "Opt-in bug reporting enabled", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, activity.getString(R.string.agy_bug_toast_enabled), Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Not now") { _, _ ->
+            .setNegativeButton(R.string.agy_bug_btn_not_now) { _, _ ->
                 setEnabled(activity, false)
             }
         AntigravityDialogHelper.showThemed(builder, activity)
@@ -346,25 +354,30 @@ object BugReportManager {
         val isCrash = category == "crash"
         if (!isCrash && !isEnabled(activity)) return false
 
-        val errTitle = if (isCrash) "Crash Detected" else "Issue Detected ($category)"
+        val errTitle = if (isCrash) {
+            activity.getString(R.string.agy_bug_crash_title)
+        } else {
+            activity.getString(R.string.agy_bug_issue_title, category)
+        }
         val errMsg = buildString {
-            if (isCrash) {
-                append("Antigravity closed unexpectedly last time.\n\n")
-            } else {
-                append("An unexpected $category error occurred.\n\n")
-            }
+            append(
+                if (isCrash) activity.getString(R.string.agy_bug_crash_intro)
+                else activity.getString(R.string.agy_bug_issue_intro, category)
+            )
+            append("\n\n")
             append(errObj?.optString("class").orEmpty().substringAfterLast('.'))
             val m = errObj?.optString("message").orEmpty()
             if (m.isNotBlank()) append(": ").append(m.take(180))
-            append("\n\nWould you like to preview the exact redacted data and send it encrypted?")
+            append("\n\n")
+            append(activity.getString(R.string.agy_bug_pending_ask))
         }
         val b = AntigravityDialogHelper.builder(activity)
             .setTitle(errTitle)
             .setMessage(errMsg)
-            .setPositiveButton("Preview & Send") { _, _ ->
+            .setPositiveButton(R.string.agy_bug_btn_preview_send) { _, _ ->
                 showPreviewDialog(activity, existingPayload = obj, pendingFile = file)
             }
-            .setNegativeButton("Discard") { _, _ ->
+            .setNegativeButton(R.string.agy_bug_btn_discard) { _, _ ->
                 clearPendingReport(file)
             }
         AntigravityDialogHelper.showThemed(b, activity)
@@ -407,14 +420,14 @@ object BugReportManager {
             }
 
             val info = TextView(activity).apply {
-                text = "Exact JSON that will be gzipped & RSA+AES encrypted before sending to bugs.plazix.xyz (no IP stored, auto-deleted in 14 days):"
+                text = activity.getString(R.string.agy_bug_preview_info)
                 textSize = 11.5f
                 setTextColor(palette.textSecondary)
             }
             root.addView(info)
 
             val noteInput = EditText(activity).apply {
-                hint = "Optional note (e.g. what happened / test)"
+                hint = activity.getString(R.string.agy_bug_note_hint)
                 setText(existingPayload?.optString("user_note").orEmpty())
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 maxLines = 3
@@ -425,13 +438,13 @@ object BugReportManager {
             root.addView(noteInput)
 
             val chkModel = CheckBox(activity).apply {
-                text = "Include phone brand & model"
+                text = activity.getString(R.string.agy_bug_chk_model)
                 isChecked = true
                 setTextColor(palette.textPrimary)
                 textSize = 12f
             }
             val chkLogs = CheckBox(activity).apply {
-                text = "Include redacted logs"
+                text = activity.getString(R.string.agy_bug_chk_logs)
                 isChecked = true
                 setTextColor(palette.textPrimary)
                 textSize = 12f
@@ -484,7 +497,7 @@ object BugReportManager {
                 val p = currentPayload()
                 val text = p.toString(2)
                 previewTv.text = if (text.length > 6000) {
-                    text.take(6000) + "\n... (${text.length} chars total, ~2–6 KB gzipped)"
+                    text.take(6000) + activity.getString(R.string.agy_bug_preview_truncated, text.length)
                 } else {
                     text
                 }
@@ -494,24 +507,24 @@ object BugReportManager {
             refreshPreview()
 
             val builder = AntigravityDialogHelper.builder(activity)
-                .setTitle("Preview & Send Bug Report")
+                .setTitle(R.string.agy_bug_preview_title)
                 .setView(root)
-                .setPositiveButton("Send Encrypted") { _, _ ->
+                .setPositiveButton(R.string.agy_bug_btn_send) { _, _ ->
                     val payload = currentPayload()
-                    Toast.makeText(activity, "Sending encrypted report...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, activity.getString(R.string.agy_bug_toast_sending), Toast.LENGTH_SHORT).show()
                     uiScope.launch {
                         val res = sendEncryptedReport(activity.applicationContext, payload)
                         res.onSuccess { rid ->
                             clearPendingReport(pendingFile)
                             Toast.makeText(
                                 activity,
-                                "Report sent (ID: ${rid.take(8)})",
+                                activity.getString(R.string.agy_bug_toast_sent, rid.take(8)),
                                 Toast.LENGTH_LONG
                             ).show()
                         }.onFailure { err ->
                             Toast.makeText(
                                 activity,
-                                "Send failed: ${err.message?.take(80) ?: "network error"}",
+                                activity.getString(R.string.agy_bug_toast_failed, err.message?.take(80) ?: "network error"),
                                 Toast.LENGTH_LONG
                             ).show()
                         }

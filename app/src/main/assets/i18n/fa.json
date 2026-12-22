@@ -703,7 +703,7 @@
   "When toggled on, Antigravity will use your AI credits to fulfill model requests once you're out of model quota. Antigravity will always use your model quota first before using AI credits.": "در صورت فعال بودن، پس از پایان سهمیه مدل از اعتبار هوش مصنوعی برای پاسخگویی استفاده می‌شود. همیشه ابتدا سهمیه مدل مصرف می‌شود.",
   "Low": "کم",
   "Medium": "متوسط",
-  "High": "زیاد",
+  "High": "بالا",
   "Extra": "بسیار زیاد",
   "Max": "حداکثر",
   "Default (Gemini Pro)": "پیش‌فرض (Gemini Pro)",
