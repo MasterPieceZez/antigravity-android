@@ -645,4 +645,43 @@ class AntigravityCoreTest {
         assertTrue(faJs.contains("Gemini 4 Hydrogen"))
         assertTrue(faJs.contains("lookupInlineSplitFa"))
     }
+
+    @Test
+    fun hybridArm7_helpersAndProbeElfAreValid() {
+        assertTrue(AntigravityEngine.isHybridArm7Abi(arrayOf("armeabi-v7a")))
+        assertTrue(AntigravityEngine.isHybridArm7Abi(arrayOf("armv8l")))
+        assertTrue(AntigravityEngine.isHybridArm7Abi(arrayOf("armv7l")))
+        assertFalse(AntigravityEngine.isHybridArm7Abi(arrayOf("arm64-v8a")))
+        assertFalse(AntigravityEngine.isHybridArm7Abi(arrayOf("x86_64")))
+        assertFalse(AntigravityEngine.isHybridArm7Abi(emptyArray()))
+
+        val elf = AntigravityEngine.decodeAarch64ProbeBytes()
+        assertEquals(132, elf.size)
+        assertEquals(0x7f.toByte(), elf[0])
+        assertEquals('E'.code.toByte(), elf[1])
+        assertEquals('L'.code.toByte(), elf[2])
+        assertEquals('F'.code.toByte(), elf[3])
+        assertEquals(2.toByte(), elf[4]) // ELFCLASS64
+        assertEquals(0xb7.toByte(), elf[18]) // EM_AARCH64 (LE)
+        assertEquals(0x00.toByte(), elf[19])
+
+        val launcher = AntigravityEngine.buildHybridAgyLauncherScript()
+        assertTrue(launcher.startsWith("#!/data/data/com.agy.os/files/usr/bin/sh\n"))
+        assertTrue(launcher.contains("unset LD_PRELOAD LD_LIBRARY_PATH"))
+        assertTrue(launcher.contains("_AGY_CLEAN"))
+        assertTrue(launcher.contains("GODEBUG=netdns=cgo"))
+        assertTrue(launcher.contains("ld-linux-aarch64.so.1"))
+        assertTrue(launcher.contains("agy.va39"))
+
+        val tmpDir = tempFolder.newFolder("agy-glibc-test")
+        val lib = java.io.File(tmpDir, "libc_test.bin")
+        val content = "prefix=/data/data/com.termux/files/usr/glibc/etc/hosts;end"
+        lib.writeBytes(content.toByteArray(Charsets.US_ASCII))
+        val patchedCount = AntigravityEngine.patchGlibcPaths(tmpDir)
+        assertEquals(1, patchedCount)
+        val updated = lib.readText(Charsets.US_ASCII)
+        assertEquals(content.length, updated.length)
+        assertTrue(updated.contains("/data/data/com.agy.os/files/usr/glibc/etc/hosts"))
+        assertFalse(updated.contains("com.termux"))
+    }
 }

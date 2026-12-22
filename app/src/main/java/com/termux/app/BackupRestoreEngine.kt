@@ -891,6 +891,16 @@ object BackupRestoreEngine {
             agyBin.setExecutable(true, false)
             runCatching { Os.chmod(agyBin.absolutePath, 0b111101101) }
         }
+        val agyVa39 = File(AntigravityEngine.AGY_VA39_BIN)
+        if (agyVa39.isFile) {
+            agyVa39.setExecutable(true, false)
+            runCatching { Os.chmod(agyVa39.absolutePath, 0b111101101) }
+        }
+        val glibcLoader = File(AntigravityEngine.GLIBC_LOADER)
+        if (glibcLoader.isFile) {
+            glibcLoader.setExecutable(true, false)
+            runCatching { Os.chmod(glibcLoader.absolutePath, 0b111101101) }
+        }
         val xrayBin = File(AntigravityProxyManager.XRAY_BIN)
         if (xrayBin.isFile) {
             xrayBin.setExecutable(true, false)
