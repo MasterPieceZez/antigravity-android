@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.StatFs
 import android.system.Os
+import com.termux.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +32,13 @@ data class BackupResult(val displayName: String, val sizeBytes: Long)
 enum class BackupMode(val slug: String, val label: String) {
     FULL("full", "Full Backup (Personal)"),
     PACKAGES_ONLY("packages", "Environment & Agents (No Home Files)"),
-    CONFIG_PROJECTS("workspace", "Config & Projects (Lightweight)")
+    CONFIG_PROJECTS("workspace", "Config & Projects (Lightweight)");
+
+    fun localizedLabel(context: Context): String = when (this) {
+        FULL -> context.getString(R.string.agy_btn_backup_full)
+        PACKAGES_ONLY -> context.getString(R.string.agy_btn_backup_packages)
+        CONFIG_PROJECTS -> context.getString(R.string.agy_btn_backup_workspace)
+    }
 }
 
 object BackupRestoreEngine {
@@ -419,13 +426,13 @@ object BackupRestoreEngine {
                 )
             }
 
-            onProgress(4, String.format(Locale.US, "Verifying & inspecting archive (%.1f MB)...", totalMb))
+            onProgress(4, context.getString(R.string.agy_prog_backup_inspecting, totalMb))
             currentCoroutineContext().ensureActive()
             val checkResult = validateArchiveAndHash(context, archiveFile)
             val expectedSha = checkResult.getOrElse { return Result.failure(it) }
 
             currentCoroutineContext().ensureActive()
-            onProgress(8, "Stopping background processes...")
+            onProgress(8, context.getString(R.string.agy_prog_backup_stopping))
             AntigravityProxyManager.stop(context)
             AntigravityEngine.stopBackgroundProcessesSuspend()
 
@@ -441,7 +448,7 @@ object BackupRestoreEngine {
             if (stagingDir.exists()) deleteRecursivelySafe(stagingDir)
             stagingDir.mkdirs()
 
-            onProgress(10, "Extracting Linux environment & Antigravity...")
+            onProgress(10, context.getString(R.string.agy_prog_backup_extracting))
 
             var zstdProc: Process? = null
             var patchProc: Process? = null
@@ -551,7 +558,7 @@ object BackupRestoreEngine {
                                     val readMb = bytesRead / (1024.0 * 1024.0)
                                     onProgress(
                                         pct,
-                                        String.format(Locale.US, "Restoring %.1f / %.1f MB (%d%%)", readMb, totalMb, pct)
+                                        context.getString(R.string.agy_prog_backup_restoring, readMb, totalMb, pct)
                                     )
                                 }
                             }
@@ -595,7 +602,7 @@ object BackupRestoreEngine {
                 }
 
                 currentCoroutineContext().ensureActive()
-                onProgress(92, "Swapping staged environment...")
+                onProgress(92, context.getString(R.string.agy_prog_backup_swapping))
                 _cancellableFlow.value = false
                 val swapRes = swapStagedDirs(filesRoot, stagingDir)
                 if (swapRes.isFailure) {
@@ -611,9 +618,9 @@ object BackupRestoreEngine {
                 runCatching { deleteRecursivelySafe(stagingDir) }
             }
 
-            onProgress(95, "Fixing permissions & provisioning bridge...")
+            onProgress(95, context.getString(R.string.agy_prog_backup_fixing_perms))
             fixPostRestorePermissions(context)
-            onProgress(100, "Restore complete")
+            onProgress(100, context.getString(R.string.agy_prog_backup_restore_done))
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -1025,7 +1032,7 @@ object BackupRestoreEngine {
                 }
             }
 
-            onProgress(5, "Archiving & compressing (${mode.label})...")
+            onProgress(5, context.getString(R.string.agy_prog_backup_archiving, mode.localizedLabel(context)))
 
             val tarCmd = mutableListOf(
                 tar.absolutePath,
@@ -1113,7 +1120,7 @@ object BackupRestoreEngine {
                             val fakePct = (10 + ((78.0 * rawMb) / (rawMb + 250.0)).toInt()).coerceIn(10, 88)
                             onProgress(
                                 fakePct,
-                                String.format(Locale.US, "Packed %.1f MB -> %.1f MB (.zst)", rawMb, outMb)
+                                context.getString(R.string.agy_prog_backup_packed, rawMb, outMb)
                             )
                         }
                     }
@@ -1133,7 +1140,7 @@ object BackupRestoreEngine {
                 )
             }
 
-            onProgress(92, "Verifying archive with zstd -t...")
+            onProgress(92, context.getString(R.string.agy_prog_backup_verifying))
             val verify = verifyArchive(context, outFile)
             if (verify.isFailure) {
                 runCatching { outFile.delete() }
@@ -1143,7 +1150,7 @@ object BackupRestoreEngine {
             val finalBytes = outFile.length()
             val finalMb = finalBytes / (1024.0 * 1024.0)
             val displayLoc = if (customOutputStreamProvider != null) {
-                onProgress(95, "Saving backup to selected location...")
+                onProgress(95, context.getString(R.string.agy_prog_backup_saving))
                 try {
                     val dstStream = customOutputStreamProvider.invoke()
                         ?: throw IllegalStateException("Unable to open destination document")
@@ -1177,7 +1184,7 @@ object BackupRestoreEngine {
                 saved.getOrElse { return Result.failure(it) }
             }
             recordBackupTimestamp(context)
-            onProgress(100, String.format(Locale.US, "Verified: %s (%.1f MB)", displayLoc, finalMb))
+            onProgress(100, context.getString(R.string.agy_prog_backup_verified, displayLoc, finalMb))
             Result.success(BackupResult(displayLoc, finalBytes))
         } catch (e: kotlinx.coroutines.CancellationException) {
             runCatching { outFile.delete() }

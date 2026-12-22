@@ -3445,7 +3445,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         progressBar.visibility = View.VISIBLE
         statusText.visibility = View.VISIBLE
         progressBar.progress = 2
-        statusText.text = getString(R.string.agy_backup_starting, mode.label)
+        statusText.text = getString(R.string.agy_backup_starting, mode.localizedLabel(this))
 
         lifecycleScope.launch {
             try {
@@ -3502,7 +3502,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         progressBar.visibility = View.VISIBLE
         statusText.visibility = View.VISIBLE
         progressBar.progress = 2
-        statusText.text = getString(R.string.agy_backup_starting, mode.label)
+        statusText.text = getString(R.string.agy_backup_starting, mode.localizedLabel(this))
 
         lifecycleScope.launch {
             try {

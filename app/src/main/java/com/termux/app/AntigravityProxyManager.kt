@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import com.termux.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -540,12 +541,12 @@ object AntigravityProxyManager {
         val tmpBin = File(dir, "xray.tmp")
         val finalBin = File(XRAY_BIN)
         try {
-            onProgress(5, "Checking latest Xray-core release...")
+            onProgress(5, context.getString(R.string.agy_prog_xray_checking))
             val tag = fetchLatestXrayTag(proxy) ?: V2RayConfigBuilder.FALLBACK_XRAY_VERSION
             val baseUrl = "https://github.com/XTLS/Xray-core/releases/download/$tag/$assetName"
             val dgstUrl = "$baseUrl.dgst"
 
-            onProgress(10, "Fetching checksum for $tag...")
+            onProgress(10, context.getString(R.string.agy_prog_xray_checksum, tag))
             val dgstText = openSafeConnection(dgstUrl, proxy).let { conn ->
                 try {
                     if (conn.responseCode !in 200..299) {
@@ -559,7 +560,7 @@ object AntigravityProxyManager {
             val expectedSha = V2RayConfigBuilder.parseDgstSha256(dgstText)
                 ?: throw IllegalStateException("Could not parse SHA2-256 from Xray .dgst file")
 
-            onProgress(15, "Downloading Xray-core $tag...")
+            onProgress(15, context.getString(R.string.agy_prog_xray_downloading, tag))
             val digest = MessageDigest.getInstance("SHA-256")
             openSafeConnection(baseUrl, proxy).let { conn ->
                 try {
@@ -582,7 +583,7 @@ object AntigravityProxyManager {
                                     val pct = (15 + (readTotal * 70 / total)).toInt().coerceIn(15, 85)
                                     if (pct != lastPct) {
                                         lastPct = pct
-                                        onProgress(pct, "Downloading Xray-core $tag ($pct%)...")
+                                        onProgress(pct, context.getString(R.string.agy_prog_xray_downloading_pct, tag, pct))
                                     }
                                 }
                             }
@@ -593,13 +594,13 @@ object AntigravityProxyManager {
                 }
             }
 
-            onProgress(88, "Verifying SHA-256 checksum...")
+            onProgress(88, context.getString(R.string.agy_prog_xray_verifying))
             val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
             if (!actualSha.equals(expectedSha, ignoreCase = true)) {
                 throw SecurityException("Xray-core SHA-256 mismatch!")
             }
 
-            onProgress(92, "Extracting xray binary...")
+            onProgress(92, context.getString(R.string.agy_prog_xray_extracting))
             if (!extractXrayAssetsFromZip(tmpZip, tmpBin, dir)) {
                 throw IllegalStateException("Archive did not contain an 'xray' binary")
             }
@@ -615,7 +616,7 @@ object AntigravityProxyManager {
                 File(VERSION_FILE).writeText(tag)
             }
             applyWebViewProxy(context)
-            onProgress(100, "Xray-core $tag installed!")
+            onProgress(100, context.getString(R.string.agy_prog_xray_installed, tag))
             Result.success(tag)
         } catch (e: CancellationException) {
             throw e

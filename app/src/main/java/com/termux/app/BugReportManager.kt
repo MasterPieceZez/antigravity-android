@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Typeface
 import android.os.Build
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -455,6 +457,8 @@ object BugReportManager {
             val previewTv = TextView(activity).apply {
                 typeface = Typeface.MONOSPACE
                 textSize = 10f
+                textDirection = View.TEXT_DIRECTION_LTR
+                gravity = Gravity.START
                 setTextColor(palette.textPrimary)
                 setBackgroundColor(palette.cardBg)
                 setPadding(d(10), d(8), d(10), d(8))
@@ -524,7 +528,10 @@ object BugReportManager {
                         }.onFailure { err ->
                             Toast.makeText(
                                 activity,
-                                activity.getString(R.string.agy_bug_toast_failed, err.message?.take(80) ?: "network error"),
+                                activity.getString(
+                                    R.string.agy_bug_toast_failed,
+                                    err.message?.take(80) ?: activity.getString(R.string.agy_bug_network_error)
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                         }

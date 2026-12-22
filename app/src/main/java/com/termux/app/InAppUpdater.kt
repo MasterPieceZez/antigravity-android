@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.termux.BuildConfig
+import com.termux.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -119,14 +120,14 @@ object InAppUpdater {
         try {
             // Verify checksum metadata exists before downloading a large APK.
             val proxy = AntigravityProxyManager.getJavaNetProxy(context)
-            onProgress(0, "Checking release checksums...")
+            onProgress(0, context.getString(R.string.agy_prog_upd_checksums))
             val checksumsText = fetchTextFollowingRedirects(checksumsUrl, proxy)
             val expectedSha = parseSha256ForAsset(checksumsText, assetName)
                 ?: return@withContext Result.failure(
                     SecurityException("Release SHA256SUMS.txt does not contain $assetName")
                 )
 
-            onProgress(0, "Connecting to GitHub Releases...")
+            onProgress(0, context.getString(R.string.agy_prog_upd_connecting))
             conn = openFollowingRedirects(apkUrl!!, proxy)
             val status = conn.responseCode
             if (status !in 200..299) {
@@ -162,10 +163,10 @@ object InAppUpdater {
                                 val totMb = totalBytes / (1024.0 * 1024.0)
                                 onProgress(
                                     pct,
-                                    String.format(Locale.US, "Downloading... %d%% (%.1f / %.1f MB • %s)", pct, dlMb, totMb, speedStr)
+                                    context.getString(R.string.agy_prog_upd_downloading_pct, pct, dlMb, totMb, speedStr)
                                 )
                             } else {
-                                onProgress(0, String.format(Locale.US, "Downloading... %.1f MB • %s", dlMb, speedStr))
+                                onProgress(0, context.getString(R.string.agy_prog_upd_downloading, dlMb, speedStr))
                             }
                         }
                     }
@@ -173,7 +174,7 @@ object InAppUpdater {
             }
 
             val computedSha = digest.digest().joinToString("") { "%02x".format(it) }
-            onProgress(99, "Verifying SHA-256...")
+            onProgress(99, context.getString(R.string.agy_prog_upd_verifying))
             if (!expectedSha.equals(computedSha, ignoreCase = true)) {
                 partFile.delete()
                 val err = SecurityException("APK SHA-256 checksum mismatch")
@@ -186,7 +187,7 @@ object InAppUpdater {
                 partFile.delete()
                 return@withContext Result.failure(IllegalStateException("Failed to finalize downloaded APK"))
             }
-            onProgress(100, "Verified")
+            onProgress(100, context.getString(R.string.agy_prog_upd_verified))
             Result.success(targetFile)
         } catch (e: CancellationException) {
             runCatching { partFile.delete() }
