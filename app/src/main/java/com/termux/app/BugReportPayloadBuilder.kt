@@ -1,8 +1,6 @@
 package com.termux.app
 
-import android.os.Build
 import android.util.Base64
-import com.termux.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -54,7 +52,9 @@ object BugReportPayloadBuilder {
 
     private val GENERIC_URL_REGEX = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
     private val IPV4_REGEX = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
-    private val COOKIE_HEADER_REGEX = Regex("""(?i)\b(?:cookie|set-cookie|x-api-key)\s*[:=]\s*[^\r\n;]+""")
+    private val COOKIE_HEADER_REGEX = Regex(
+        """(?i)\b(?:cookie|set-cookie|x-api-key)\s*[:=]\s*[^\s;,]+(?:;\s*[^\s;,=]+=[^\s;,]+)*"""
+    )
     private val HOME_PATH_REGEX = Regex("""/data/(?:user/\d+|data)/[A-Za-z0-9._-]+/files""")
     private val USER_EMAIL_HINT_REGEX = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
     private val NOISE_MSG_PATTERNS = listOf(
@@ -83,15 +83,15 @@ object BugReportPayloadBuilder {
         val stackTrace: String = "",
         val logs: List<String> = emptyList(),
         val userNote: String = "",
-        val appVersion: String = BuildConfig.VERSION_NAME,
-        val appCode: Int = BuildConfig.VERSION_CODE,
-        val appVariant: String = if (BuildConfig.AGY_LITE_UPDATE) "lite" else "standalone",
-        val appLocale: String = Locale.getDefault().language.ifBlank { "en" },
-        val sdk: Int = Build.VERSION.SDK_INT,
-        val release: String = Build.VERSION.RELEASE.orEmpty(),
-        val abi: String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
-        val manufacturer: String = Build.MANUFACTURER.orEmpty(),
-        val model: String = Build.MODEL.orEmpty(),
+        val appVersion: String = "unknown",
+        val appCode: Int = 0,
+        val appVariant: String = "standalone",
+        val appLocale: String = "en",
+        val sdk: Int = 0,
+        val release: String = "",
+        val abi: String = "",
+        val manufacturer: String = "",
+        val model: String = "",
         val webViewVersion: String = "",
         val proxyEnabled: Boolean = false,
         val xrayInstalled: Boolean = false,

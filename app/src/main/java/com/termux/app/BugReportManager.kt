@@ -3,6 +3,7 @@ package com.termux.app
 import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
 import android.text.InputType
 import android.widget.CheckBox
 import android.widget.EditText
@@ -11,6 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.webkit.WebViewCompat
+import com.termux.BuildConfig
 import com.termux.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -244,7 +246,15 @@ object BugReportManager {
             stackTrace = stackTrace,
             logs = if (includeLogs) collectRedactedLogs() else emptyList(),
             userNote = userNote,
+            appVersion = BuildConfig.VERSION_NAME,
+            appCode = BuildConfig.VERSION_CODE,
+            appVariant = if (BuildConfig.AGY_LITE_UPDATE) "lite" else "standalone",
             appLocale = locale,
+            sdk = Build.VERSION.SDK_INT,
+            release = Build.VERSION.RELEASE.orEmpty(),
+            abi = runCatching { Build.SUPPORTED_ABIS?.firstOrNull().orEmpty() }.getOrDefault(""),
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            model = Build.MODEL.orEmpty(),
             webViewVersion = webViewVer,
             proxyEnabled = proxyRunning,
             xrayInstalled = xrayInstalled,
