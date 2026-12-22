@@ -363,7 +363,7 @@ object BugReportManager {
             val beta = AntigravityEngine.isBetaUpdateChannelEnabled(context)
             val region = AntigravityEngine.isRegionBypassEnabled(context)
             val lan = AntigravityEngine.isExposeHubLanEnabled(context)
-            out.add("cfg hubMode=$mode proxyScope(h=${scope.hubEnabled},d=${scope.downloadsEnabled},w=${scope.webviewEnabled},t=${scope.terminalEnabled}) regionBypass=$region lan=$lan beta=$beta")
+            out.add("cfg hubMode=$mode proxyScope(h=${scope.hubEnabled},d=${scope.downloadsEnabled},w=${scope.webViewEnabled},t=${scope.terminalEnabled}) regionBypass=$region lan=$lan beta=$beta")
         }
         runCatching {
             val isHybrid = AntigravityEngine.isHybridArm7Abi(Build.SUPPORTED_ABIS)
