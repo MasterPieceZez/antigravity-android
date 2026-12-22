@@ -126,4 +126,32 @@ class BugReportTest {
         val recovered = GZIPInputStream(ByteArrayInputStream(gz)).bufferedReader(Charsets.UTF_8).readText()
         assertEquals(json, recovered)
     }
+
+    @Test
+    fun webViewDiagnostics_tagHelperAndRingBufferWorkWithoutLeakingTokens() {
+        BugReportManager.clearWebViewEventsForTest()
+        assertEquals(240, BugReportPayloadBuilder.MAX_LOG_LINES)
+        assertEquals(
+            "localhost:4400/#tok",
+            BugReportManager.safeResourceTag("http://localhost:4400/#t=super_secret_token_123")
+        )
+        assertEquals(
+            "loopback:4400/main.js",
+            BugReportManager.safeResourceTag("http://127.0.0.1:4400/main.js?v=fe6c0217")
+        )
+        assertEquals(
+            "ext:-1/foo",
+            BugReportManager.safeResourceTag("https://evil.example.com/foo?token=abc")
+        )
+        assertFalse(BugReportManager.safeResourceTag("http://localhost:4400/#t=secret").contains("secret"))
+
+        BugReportManager.recordWebViewEvent("JS_ERR", "Uncaught ReferenceError: boom")
+        BugReportManager.recordDomProbe("t+2s", "\"{\\\"rootLen\\\":0,\\\"errs\\\":1}\"")
+        val events = BugReportManager.snapshotWebViewEvents()
+        assertEquals(2, events.size)
+        assertTrue(events[0].contains("[JS_ERR]"))
+        assertTrue(events[1].contains("rootLen"))
+        assertTrue(BugReportManager.WEBVIEW_DIAG_JS.contains("unhandledrejection"))
+        assertTrue(BugReportManager.DOM_PROBE_JS.contains("main.js"))
+    }
 }

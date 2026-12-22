@@ -672,7 +672,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             return false
         }
         runCatching { persianBidiScriptHandler?.remove() }
-        val script = AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang)
+        val script = BugReportManager.WEBVIEW_DIAG_JS + "\n" + AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang)
         persianBidiScriptHandler = runCatching {
             WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOrigins)
         }.getOrNull()
@@ -1123,7 +1123,14 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true && !hubViewModel.currentState.isSwitchingAccount) {
+                val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.errorCode ?: -1 else -1
+                val desc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.description?.toString().orEmpty() else ""
+                val isMain = request?.isForMainFrame == true
+                BugReportManager.recordWebViewEvent(
+                    "NET_ERR",
+                    "main=$isMain code=$code desc=$desc target=${BugReportManager.safeResourceTag(request?.url?.toString())}"
+                )
+                if (isMain && !hubViewModel.currentState.isSwitchingAccount) {
                     isHeaderControlsMounted = false
                     if (!terminalController.isVisible()) pillController.setVisible(true)
                     reconnectBanner.visibility = View.VISIBLE
@@ -1139,7 +1146,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             ) {
                 super.onReceivedHttpError(view, request, errorResponse)
                 val status = errorResponse?.statusCode ?: return
-                if (request?.isForMainFrame == true && status >= 400 && !hubViewModel.currentState.isSwitchingAccount) {
+                val isMain = request?.isForMainFrame == true
+                BugReportManager.recordWebViewEvent(
+                    "HTTP_ERR",
+                    "main=$isMain status=$status mime=${errorResponse.mimeType.orEmpty()} target=${BugReportManager.safeResourceTag(request?.url?.toString())}"
+                )
+                if (isMain && status >= 400 && !hubViewModel.currentState.isSwitchingAccount) {
                     Logger.logError(
                         LOG_TAG,
                         "WebView main-frame HTTP $status for ${AntigravityLogRedactor.redact(request.url?.toString().orEmpty())}"
@@ -1167,6 +1179,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             }
 
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                BugReportManager.recordWebViewEvent(
+                    "SSL_ERR",
+                    "primary=${error?.primaryError ?: -1} target=${BugReportManager.safeResourceTag(error?.url)}"
+                )
                 val isCustomNonGoogle = AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity) &&
                     !AntigravityEngine.isRemoteControlMode(this@AntigravityMainActivity)
                 WebViewPopupHelper.handleCustomHubSslError(
@@ -1181,7 +1197,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 val didCrash = detail?.didCrash() ?: false
-                Logger.logError(LOG_TAG, "WebView render process gone. Crashed: $didCrash")
+                val prio = detail?.rendererPriorityAtExit() ?: -1
+                BugReportManager.recordWebViewEvent("RENDER_GONE", "didCrash=$didCrash priorityAtExit=$prio")
+                Logger.logError(LOG_TAG, "WebView render process gone. Crashed: $didCrash prio=$prio")
                 isHeaderControlsMounted = false
                 if (!terminalController.isVisible()) pillController.setVisible(true)
                 val crashCount = hubViewModel.recordRenderCrash(System.currentTimeMillis())
@@ -1238,15 +1256,32 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 super.onPageStarted(view, url, favicon)
                 lastMainFrameHttpError = 0
                 currentTrustedHubUrl = if (AntigravityFileHelper.isTrustedHubUri(url)) url else null
+                BugReportManager.recordWebViewEvent("PAGE_START", BugReportManager.safeResourceTag(url))
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefreshLayout.isRefreshing = false
+                BugReportManager.recordWebViewEvent("PAGE_DONE", BugReportManager.safeResourceTag(url))
                 if (AntigravityFileHelper.isTrustedHubUri(url)) {
                     currentTrustedHubUrl = url
                     injectAgentNotificationBridge()
                     injectPersianBidiBridge(url)
+                    view?.evaluateJavascript(BugReportManager.WEBVIEW_DIAG_JS, null)
+                    lifecycleScope.launch {
+                        delay(2000L)
+                        if (!isFinishing && !isDestroyed && AntigravityFileHelper.isTrustedHubUri(webView.url)) {
+                            webView.evaluateJavascript(BugReportManager.DOM_PROBE_JS) { res ->
+                                BugReportManager.recordDomProbe("t+2s", res)
+                            }
+                        }
+                        delay(5000L)
+                        if (!isFinishing && !isDestroyed && AntigravityFileHelper.isTrustedHubUri(webView.url)) {
+                            webView.evaluateJavascript(BugReportManager.DOM_PROBE_JS) { res ->
+                                BugReportManager.recordDomProbe("t+7s", res)
+                            }
+                        }
+                    }
                     if (AntigravityEngine.isCustomHubMode(this@AntigravityMainActivity)) {
                         runCatching { CookieManager.getInstance().flush() }
                     }
@@ -1303,10 +1338,17 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             ): Boolean = WebViewPopupHelper.handleJsPrompt(this@AntigravityMainActivity, message, defaultValue, result)
 
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                    val src = AntigravityLogRedactor.redact(consoleMessage.sourceId().orEmpty())
-                    val msg = AntigravityLogRedactor.redact(consoleMessage.message().orEmpty())
-                    Logger.logError(LOG_TAG, "WebView JS error [$src:${consoleMessage.lineNumber()}]: $msg")
+                val level = consoleMessage?.messageLevel()
+                if (level == ConsoleMessage.MessageLevel.ERROR || level == ConsoleMessage.MessageLevel.WARNING) {
+                    val srcRaw = consoleMessage.sourceId().orEmpty()
+                    val srcTag = BugReportManager.safeResourceTag(srcRaw)
+                    val msg = AntigravityLogRedactor.redact(consoleMessage.message().orEmpty()).take(320)
+                    val kind = if (level == ConsoleMessage.MessageLevel.ERROR) "JS_ERR" else "JS_WARN"
+                    BugReportManager.recordWebViewEvent(kind, "[$srcTag:${consoleMessage.lineNumber()}] $msg")
+                    if (level == ConsoleMessage.MessageLevel.ERROR) {
+                        val src = AntigravityLogRedactor.redact(srcRaw)
+                        Logger.logError(LOG_TAG, "WebView JS error [$src:${consoleMessage.lineNumber()}]: $msg")
+                    }
                 }
                 return super.onConsoleMessage(consoleMessage)
             }

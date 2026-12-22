@@ -1,9 +1,14 @@
 package com.termux.app
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.Process
+import android.os.StatFs
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -29,6 +34,10 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -50,12 +59,77 @@ object BugReportManager {
     private const val PENDING_DIR_NAME = "agy_bug_reports_pending"
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 8_000
+    private const val MAX_EVENT_BUFFER = 80
+
+    // Early document-start hook for Hub WebView origins only; logs uncaught errors & failed script/CSS loads.
+    const val WEBVIEW_DIAG_JS = """(function(){if(window.__agyDiagInstalled)return;window.__agyDiagInstalled=true;window.__agyDiagErrors=0;function emit(t,m,s,l,c){try{window.__agyDiagErrors++;if(window.__agyDiagErrors<=25){console.error('[AGY_DIAG:'+t+'] '+String(m||'').slice(0,320)+(s?' @ '+String(s).split('/').pop().split('?')[0]+':'+(l||0)+':'+(c||0):''));}}catch(_){}}window.addEventListener('error',function(e){if(e&&e.target&&e.target!==window&&(e.target.tagName==='SCRIPT'||e.target.tagName==='LINK')){var u=e.target.src||e.target.href||'';emit('RES',e.target.tagName+' failed '+u.split('/').pop().split('?')[0],'',0,0);return;}emit('ERR',(e&&e.message)||'unknown',e&&e.filename,e&&e.lineno,e&&e.colno);},true);window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;emit('REJ',(r&&(r.message||r.stack||r))||'unhandled','',0,0);});})();"""
+
+    // Read-only DOM + ResourceTiming + JS heap snapshot (never reads chat text or tokens).
+    const val DOM_PROBE_JS = """(function(){try{var r=document.getElementById('root');var es=(performance&&performance.getEntriesByType)?performance.getEntriesByType('resource'):[];var mj=null;for(var i=0;i<es.length;i++){if(es[i].name&&es[i].name.indexOf('/main.js')>=0){mj=es[i];break;}}var mem=(performance&&performance.memory)?{u:Math.round(performance.memory.usedJSHeapSize/1048576),t:Math.round(performance.memory.totalJSHeapSize/1048576),l:Math.round(performance.memory.jsHeapSizeLimit/1048576)}:null;return JSON.stringify({title:(document.title||'').slice(0,40),ready:document.readyState||'',path:location.pathname||'',hashTok:(location.hash||'').indexOf('#t=')>=0,rootLen:r?r.innerHTML.length:-1,rootTxtLen:r?(r.innerText||'').trim().length:-1,scripts:document.scripts?document.scripts.length:-1,bg:getComputedStyle(document.body).backgroundColor||'',scheme:document.documentElement.style.colorScheme||'',errs:window.__agyDiagErrors||0,mj:mj?{st:mj.responseStatus||0,ms:Math.round(mj.duration||0),xfer:mj.transferSize||0,enc:mj.encodedBodySize||0,dec:mj.decodedBodySize||0}:null,mem:mem});}catch(err){return JSON.stringify({probeErr:String(err)});}})();"""
+
+    private val eventBufferLock = Any()
+    private val webViewEvents = ArrayDeque<String>(MAX_EVENT_BUFFER)
+    @Volatile
+    private var lastDomProbeSnapshot: String = ""
 
     private val crashHandlerInstalled = AtomicBoolean(false)
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @Volatile
     private var appContextRef: Context? = null
+
+    private fun utcStamp(): String {
+        val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date())
+    }
+
+    internal fun safeResourceTag(rawUrl: String?): String {
+        if (rawUrl.isNullOrBlank()) return "none"
+        return runCatching {
+            val uri = java.net.URI(rawUrl)
+            val host = uri.host?.lowercase(Locale.US).orEmpty()
+            val hostLabel = when (host) {
+                "127.0.0.1" -> "loopback"
+                "localhost" -> "localhost"
+                "" -> "none"
+                else -> "ext"
+            }
+            val path = uri.path?.take(64).orEmpty().ifEmpty { "/" }
+            val hasTok = (uri.rawFragment ?: "").contains("t=")
+            "$hostLabel:${uri.port}$path${if (hasTok) "#tok" else ""}"
+        }.getOrDefault("invalid")
+    }
+
+    fun recordWebViewEvent(kind: String, detail: String) {
+        val line = "${utcStamp()} [$kind] ${detail.replace('\n', ' ').replace('\r', ' ').take(420)}"
+        synchronized(eventBufferLock) {
+            if (webViewEvents.size >= MAX_EVENT_BUFFER) {
+                webViewEvents.removeFirst()
+            }
+            webViewEvents.addLast(line)
+        }
+    }
+
+    fun recordDomProbe(label: String, jsonResult: String?) {
+        val cleaned = jsonResult?.trim()?.removeSurrounding("\"")
+            ?.replace("\\\"", "\"")
+            ?.replace("\\\\", "\\")
+            .orEmpty()
+        if (cleaned.isEmpty() || cleaned == "null") return
+        lastDomProbeSnapshot = "$label $cleaned".take(600)
+        recordWebViewEvent("DOM", lastDomProbeSnapshot)
+    }
+
+    internal fun snapshotWebViewEvents(): List<String> =
+        synchronized(eventBufferLock) { webViewEvents.toList() }
+
+    internal fun clearWebViewEventsForTest() {
+        synchronized(eventBufferLock) {
+            webViewEvents.clear()
+            lastDomProbeSnapshot = ""
+        }
+    }
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -193,27 +267,209 @@ object BugReportManager {
         if (file != null) runCatching { file.delete() }
     }
 
-    fun collectRedactedLogs(): List<String> {
+    private fun probeLocalHttp(host: String, port: Int, path: String, useGzip: Boolean): String {
+        val t0 = System.currentTimeMillis()
+        var conn: HttpURLConnection? = null
+        val hostLabel = if (host == "127.0.0.1") "loopback" else host
+        return try {
+            conn = (URL("http://$host:$port$path").openConnection(Proxy.NO_PROXY) as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 1500
+                readTimeout = 3500
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", if (useGzip) "gzip" else "identity")
+            }
+            val code = conn.responseCode
+            val enc = conn.contentEncoding.orEmpty().ifBlank { "none" }
+            val contentLen = conn.contentLengthLong
+            var readBytes = 0L
+            runCatching {
+                conn.inputStream.use { inp ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n <= 0) break
+                        readBytes += n
+                    }
+                }
+            }
+            val ms = System.currentTimeMillis() - t0
+            "$hostLabel:$port$path(${if (useGzip) "gz" else "id"}) -> $code bytes=$readBytes cl=$contentLen enc=$enc ${ms}ms"
+        } catch (e: Exception) {
+            val ms = System.currentTimeMillis() - t0
+            "$hostLabel:$port$path(${if (useGzip) "gz" else "id"}) -> ERR ${e.javaClass.simpleName}: ${e.message?.take(80)} ${ms}ms"
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun collectDeviceAndRuntimeDiagnostics(context: Context): List<String> {
+        val out = ArrayList<String>(24)
+        out.add("=== diagnostics ===")
+        runCatching {
+            val abis = Build.SUPPORTED_ABIS?.joinToString(",").orEmpty().ifBlank { "unknown" }
+            val is64 = runCatching { Process.is64Bit() }.getOrDefault(false)
+            val osVer = System.getProperty("os.version").orEmpty()
+            val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                "${Build.SOC_MANUFACTURER}/${Build.SOC_MODEL}"
+            } else {
+                Build.HARDWARE
+            }
+            out.add("abis=$abis is64bit=$is64 hw=${Build.HARDWARE} board=${Build.BOARD} soc=$soc kernel=$osVer")
+        }
+        runCatching {
+            val pkg = WebViewCompat.getCurrentWebViewPackage(context)
+            val vc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pkg?.longVersionCode ?: 0L else 0L
+            out.add("webviewPkg=${pkg?.packageName ?: "unknown"} ver=${pkg?.versionName ?: "unknown"} vc=$vc")
+        }
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am != null) {
+                val mi = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mi)
+                val availMb = mi.availMem / (1024L * 1024L)
+                val totalMb = mi.totalMem / (1024L * 1024L)
+                val threshMb = mi.threshold / (1024L * 1024L)
+                out.add("ram totalMB=$totalMb availMB=$availMb threshMB=$threshMb lowMem=${mi.lowMemory} memClass=${am.memoryClass} large=${am.largeMemoryClass}")
+            }
+        }
+        runCatching {
+            val rt = Runtime.getRuntime()
+            val usedHeap = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+            val maxHeap = rt.maxMemory() / (1024L * 1024L)
+            val sf = StatFs(AntigravityEngine.FILES_DIR)
+            val freeMb = sf.availableBytes / (1024L * 1024L)
+            val totalMb = sf.totalBytes / (1024L * 1024L)
+            out.add("appHeap usedMB=$usedHeap maxMB=$maxHeap disk freeMB=$freeMb totalMB=$totalMb")
+        }
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val net = cm?.activeNetwork
+            val caps = net?.let { cm.getNetworkCapabilities(it) }
+            val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ?: false
+            val wifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ?: false
+            val cell = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ?: false
+            val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ?: false
+            out.add("net wifi=$wifi cell=$cell vpn=$vpn validated=$validated")
+        }
+        runCatching {
+            val customHub = AntigravityEngine.getCustomHubUrl(context)
+            val mode = when {
+                customHub == null -> "local"
+                AntigravityEngine.isRemoteControlUrl(customHub) -> "google-remote"
+                else -> "custom-remote"
+            }
+            val scope = AntigravityProxyManager.getRoutingScope(context)
+            val beta = AntigravityEngine.isBetaUpdateChannelEnabled(context)
+            val region = AntigravityEngine.isRegionBypassEnabled(context)
+            val lan = AntigravityEngine.isExposeHubLanEnabled(context)
+            out.add("cfg hubMode=$mode proxyScope(h=${scope.hubEnabled},d=${scope.downloadsEnabled},w=${scope.webviewEnabled},t=${scope.terminalEnabled}) regionBypass=$region lan=$lan beta=$beta")
+        }
+        runCatching {
+            val isHybrid = AntigravityEngine.isHybridArm7Abi(Build.SUPPORTED_ABIS)
+            val agyBin = File(AntigravityEngine.AGY_BIN)
+            val va39 = File(AntigravityEngine.AGY_VA39_BIN)
+            val glibc = File(AntigravityEngine.GLIBC_LOADER)
+            val marker = File(AntigravityEngine.GLIBC_PATCH_MARKER)
+            val base = "bin bootstrap=${AntigravityEngine.isBootstrapReady()} agyExists=${agyBin.isFile} agyBytes=${agyBin.length()} hybridArm7=$isHybrid"
+            if (isHybrid) {
+                val k64 = runCatching { AntigravityEngine.isAarch64KernelCapable() }.getOrDefault(false)
+                out.add("$base k64=$k64 glibc=${glibc.isFile} glibcPatched=${marker.isFile} va39=${va39.isFile} va39Bytes=${va39.length()}")
+            } else {
+                out.add(base)
+            }
+        }
+        runCatching {
+            val pidStr = runCatching { File(AntigravityEngine.HUB_PID_FILE).readText().trim() }.getOrDefault("")
+            val pid = pidStr.toIntOrNull()
+            if (pid != null && pid > 1) {
+                val statusLines = runCatching {
+                    File("/proc/$pid/status").readLines()
+                        .filter { it.startsWith("State:") || it.startsWith("VmRSS:") || it.startsWith("VmSize:") || it.startsWith("Threads:") }
+                        .joinToString(" ") { it.replace(Regex("\\s+"), " ").trim() }
+                }.getOrDefault("unreadable")
+                out.add("hubProc pid=$pid $statusLines")
+            } else {
+                out.add("hubProc pid=none")
+            }
+        }
+        runCatching {
+            val pb = ProcessBuilder("uname", "-a").redirectErrorStream(true)
+            val p = pb.start()
+            val uname = p.inputStream.bufferedReader().readText().trim().take(240)
+            p.waitFor()
+            if (uname.isNotBlank()) out.add("uname=$uname")
+        }
+        return out
+    }
+
+    private fun collectHubProbeDiagnostics(context: Context): List<String> {
+        val out = ArrayList<String>(8)
+        out.add("=== hub_probe ===")
+        val customHub = runCatching { AntigravityEngine.getCustomHubUrl(context) }.getOrNull()
+        if (customHub != null) {
+            out.add("mode=remote (local probe skipped)")
+            return out
+        }
+        val port = AntigravityEngine.HUB_PORT
+        val open = runCatching { AntigravityEngine.isPortOpen(port, 120) }.getOrDefault(false)
+        out.add("port$port=$open")
+        runCatching {
+            val hubUrl = AntigravityEngine.parseHubUrlFromLog()
+            out.add("parsedHubUrl=${safeResourceTag(hubUrl)}")
+        }
+        if (open) {
+            out.add(probeLocalHttp("127.0.0.1", port, "/", useGzip = false))
+            out.add(probeLocalHttp("localhost", port, "/", useGzip = false))
+            out.add(probeLocalHttp("127.0.0.1", port, "/main.js", useGzip = false))
+            out.add(probeLocalHttp("localhost", port, "/main.js", useGzip = true))
+        }
+        if (lastDomProbeSnapshot.isNotBlank()) {
+            out.add("lastDomProbe=$lastDomProbeSnapshot")
+        }
+        return out
+    }
+
+    fun collectRedactedLogs(context: Context? = appContextRef): List<String> {
         val lines = ArrayList<String>(BugReportPayloadBuilder.MAX_LOG_LINES)
+        if (context != null) {
+            runCatching { lines.addAll(collectDeviceAndRuntimeDiagnostics(context)) }
+            runCatching { lines.addAll(collectHubProbeDiagnostics(context)) }
+        }
+        val wvEvents = snapshotWebViewEvents()
+        if (wvEvents.isNotEmpty()) {
+            lines.add("=== webview_events ===")
+            lines.addAll(wvEvents.takeLast(50))
+        }
         runCatching {
             val agy = AntigravityEngine.readLogTail(32 * 1024).trim()
             if (agy.isNotEmpty()) {
                 lines.add("=== agy.log ===")
-                lines.addAll(agy.lines().takeLast(90))
+                lines.addAll(agy.lines().takeLast(55))
+            }
+        }
+        runCatching {
+            val prevFile = File("${AntigravityEngine.AGY_LOG}.prev")
+            if (prevFile.isFile && prevFile.length() > 0L) {
+                val prev = prevFile.readLines().takeLast(20).filter { it.isNotBlank() }
+                if (prev.isNotEmpty()) {
+                    lines.add("=== agy.log.prev ===")
+                    lines.addAll(prev)
+                }
             }
         }
         runCatching {
             val xray = AntigravityProxyManager.readXrayLogTail(16 * 1024).trim()
             if (xray.isNotEmpty()) {
                 lines.add("=== xray.log ===")
-                lines.addAll(xray.lines().takeLast(45))
+                lines.addAll(xray.lines().takeLast(25))
             }
         }
         runCatching {
             val install = AntigravityEngine.readInstallLogTail(8 * 1024).trim()
             if (install.isNotEmpty()) {
                 lines.add("=== install.log ===")
-                lines.addAll(install.lines().takeLast(25))
+                lines.addAll(install.lines().takeLast(20))
             }
         }
         return lines.takeLast(BugReportPayloadBuilder.MAX_LOG_LINES)
@@ -262,7 +518,7 @@ object BugReportManager {
             errorClass = errorClass,
             message = message,
             stackTrace = stackTrace,
-            logs = if (includeLogs) collectRedactedLogs() else emptyList(),
+            logs = if (includeLogs) collectRedactedLogs(context) else emptyList(),
             userNote = userNote,
             appVersion = BuildConfig.VERSION_NAME,
             appCode = BuildConfig.VERSION_CODE,

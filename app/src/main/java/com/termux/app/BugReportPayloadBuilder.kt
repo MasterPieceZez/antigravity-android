@@ -41,7 +41,7 @@ object BugReportPayloadBuilder {
     const val REPORT_ENDPOINT = "https://bugs.plazix.xyz/v1/report"
     const val ENVELOPE_ALG = "RSA-OAEP-256+A256GCM"
     const val ENVELOPE_AAD = "agy-bug-report-v1"
-    const val MAX_LOG_LINES = 160
+    const val MAX_LOG_LINES = 240
     const val MAX_ENVELOPE_BYTES = 64 * 1024
 
     // RSA-2048 SPKI public key (DER, Base64). Only the server holds the private key.
@@ -188,7 +188,7 @@ object BugReportPayloadBuilder {
         val logArray = JSONArray()
         if (includeLogs) {
             for (line in input.logs.takeLast(MAX_LOG_LINES)) {
-                val redacted = redactDeep(line).take(600)
+                val redacted = redactDeep(line).take(850)
                 if (redacted.isNotBlank()) logArray.put(redacted)
             }
         }
