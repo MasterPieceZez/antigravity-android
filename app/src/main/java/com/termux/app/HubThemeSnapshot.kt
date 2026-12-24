@@ -374,8 +374,15 @@ data class HubThemeSnapshot(
                     }
                     child is SeekBar -> {
                         child.progressTintList = ColorStateList.valueOf(p.primary)
-                        child.thumbTintList = ColorStateList.valueOf(p.primary)
                         child.progressBackgroundTintList = ColorStateList.valueOf(p.cardBorder)
+                        child.thumbTintList = null
+                        val thumbSize = (18f * dp).roundToInt()
+                        child.thumb = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setSize(thumbSize, thumbSize)
+                            setColor(p.primary)
+                            setStroke((2f * dp).roundToInt().coerceAtLeast(1), p.card)
+                        }
                     }
                     child is TextView && child.id in PRIMARY_BUTTON_IDS -> {
                         child.background = p.primaryButtonDrawable(dp)

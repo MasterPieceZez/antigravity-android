@@ -3,13 +3,17 @@ package com.termux.app
 import android.app.AlertDialog
 import android.content.Context
 import android.content.DialogInterface
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -442,6 +446,293 @@ object AntigravityDialogHelper {
             .setView(root)
             .setPositiveButton(R.string.agy_btn_close, null)
         return showThemed(b, context)
+    }
+
+    /**
+     * Bespoke Antigravity FastPick choice modal replacing stock Android AlertDialog radio lists.
+     * Supports RTL, smooth scale/slide window animation, tactile row selection, and active checkmarks.
+     */
+    @JvmStatic
+    fun showChoiceDialog(
+        context: Context,
+        title: CharSequence,
+        items: Array<String>,
+        selectedIndex: Int = -1,
+        onSelected: (Int) -> Unit
+    ): AlertDialog {
+        val agy = AgyPalette.resolve(context)
+        val dp = context.resources.displayMetrics.density
+        val padH = (16 * dp).toInt()
+        val padV = (14 * dp).toInt()
+
+        lateinit var dlg: AlertDialog
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * dp
+                setColor(agy.card)
+                setStroke((1f * dp).roundToInt().coerceAtLeast(1), agy.cardBorder)
+            }
+            setPadding(padH, padV, padH, padV)
+        }
+
+        // Header row: title + crisp close icon
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((2 * dp).toInt(), 0, 0, (10 * dp).toInt())
+        }
+        val titleTv = TextView(context).apply {
+            text = title
+            textSize = 15.5f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(agy.foreground)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_agy_close)
+            imageTintList = ColorStateList.valueOf(agy.secondaryForeground)
+            background = agy.dockTileRippleDrawable(dp)
+            contentDescription = context.getString(R.string.agy_btn_close)
+            val p = (6 * dp).toInt()
+            setPadding(p, p, p, p)
+            layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt())
+            setOnClickListener { dlg.dismiss() }
+        }
+        header.addView(titleTv)
+        header.addView(closeBtn)
+        root.addView(header)
+
+        // Subtle hairline divider
+        root.addView(View(context).apply {
+            setBackgroundColor(agy.border)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (1f * dp).roundToInt().coerceAtLeast(1)
+            ).apply { bottomMargin = (10 * dp).toInt() }
+        })
+
+        // Scrollable FastPick choice rows
+        val listCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        items.forEachIndexed { idx, label ->
+            val isSelected = idx == selectedIndex
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                minimumHeight = (46 * dp).toInt()
+                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+                background = agy.sidebarRowDrawable(dp, active = isSelected)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (idx > 0) topMargin = (6 * dp).toInt()
+                }
+                setOnClickListener {
+                    ControlCenterMotion.performTickHaptic(it)
+                    dlg.dismiss()
+                    onSelected(idx)
+                }
+            }
+            ControlCenterMotion.attachPressScale(row, 0.975f)
+
+            val labelTv = TextView(context).apply {
+                text = label
+                textSize = 13.5f
+                setTypeface(Typeface.DEFAULT, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (isSelected) agy.foreground else agy.secondaryForeground)
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (10 * dp).toInt()
+                }
+            }
+            row.addView(labelTv)
+
+            if (isSelected) {
+                row.addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_agy_check)
+                    imageTintList = ColorStateList.valueOf(agy.foreground)
+                    layoutParams = LinearLayout.LayoutParams((18 * dp).toInt(), (18 * dp).toInt())
+                })
+            }
+            listCol.addView(row)
+        }
+
+        val maxListHeight = (context.resources.displayMetrics.heightPixels * 0.56f).toInt()
+        val scroll = ScrollView(context).apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            addView(listCol)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                if (items.size > 7) maxListHeight else LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(scroll)
+
+        // Full-width Cancel button
+        val cancelBtn = TextView(context).apply {
+            text = context.getString(R.string.agy_btn_cancel)
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(agy.secondaryForeground)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (42 * dp).toInt()
+            background = agy.secondaryButtonDrawable(dp, radiusDp = 11f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * dp).toInt() }
+            setOnClickListener { dlg.dismiss() }
+        }
+        ControlCenterMotion.attachPressScale(cancelBtn, 0.975f)
+        root.addView(cancelBtn)
+
+        dlg = builder(context).setView(root).create()
+        dlg.setOnShowListener {
+            dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
+        }
+        dlg.show()
+        return dlg
+    }
+
+    /**
+     * Bespoke Antigravity text input modal replacing stock Android EditText AlertDialogs.
+     */
+    @JvmStatic
+    fun showInputDialog(
+        context: Context,
+        title: CharSequence,
+        hint: String,
+        initialText: String = "",
+        multiLine: Boolean = false,
+        positiveLabel: CharSequence = context.getString(R.string.agy_btn_save),
+        onConfirm: (String) -> Unit
+    ): AlertDialog {
+        val agy = AgyPalette.resolve(context)
+        val dp = context.resources.displayMetrics.density
+        val padH = (16 * dp).toInt()
+        val padV = (14 * dp).toInt()
+
+        lateinit var dlg: AlertDialog
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * dp
+                setColor(agy.card)
+                setStroke((1f * dp).roundToInt().coerceAtLeast(1), agy.cardBorder)
+            }
+            setPadding(padH, padV, padH, padV)
+        }
+
+        val titleTv = TextView(context).apply {
+            text = title
+            textSize = 15.5f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(agy.foreground)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (12 * dp).toInt() }
+        }
+        root.addView(titleTv)
+
+        val input = EditText(context).apply {
+            this.hint = hint
+            if (initialText.isNotEmpty()) {
+                setText(initialText)
+                setSelection(initialText.length)
+            }
+            if (multiLine) {
+                minLines = 3
+                maxLines = 8
+                gravity = Gravity.TOP or Gravity.START
+            } else {
+                setSingleLine(true)
+            }
+            textSize = 13f
+            setTextColor(agy.foreground)
+            setHintTextColor(agy.mutedForeground)
+            textDirection = View.TEXT_DIRECTION_LTR
+            background = agy.fastPickDrawable(dp, focused = false)
+            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+            setOnFocusChangeListener { _, hasFocus ->
+                background = agy.fastPickDrawable(dp, focused = hasFocus)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(input)
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (14 * dp).toInt() }
+        }
+        val cancelBtn = TextView(context).apply {
+            text = context.getString(R.string.agy_btn_cancel)
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(agy.secondaryForeground)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (42 * dp).toInt()
+            background = agy.secondaryButtonDrawable(dp, radiusDp = 11f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (8 * dp).toInt()
+            }
+            setOnClickListener { dlg.dismiss() }
+        }
+        val saveBtn = TextView(context).apply {
+            text = positiveLabel
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(agy.primaryForeground)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (42 * dp).toInt()
+            background = agy.primaryButtonDrawable(dp, radiusDp = 11f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                ControlCenterMotion.performTickHaptic(it)
+                dlg.dismiss()
+                onConfirm(input.text?.toString().orEmpty())
+            }
+        }
+        ControlCenterMotion.attachPressScale(cancelBtn, 0.97f)
+        ControlCenterMotion.attachPressScale(saveBtn, 0.97f)
+        btnRow.addView(cancelBtn)
+        btnRow.addView(saveBtn)
+        root.addView(btnRow)
+
+        dlg = builder(context).setView(root).create()
+        dlg.setOnShowListener {
+            dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
+        }
+        dlg.show()
+        return dlg
     }
 
     private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {

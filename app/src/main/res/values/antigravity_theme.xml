@@ -31,9 +31,20 @@
         <item name="android:textColorSecondary">@color/agy_text_secondary</item>
     </style>
 
+    <style name="AgyDialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/agy_dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/agy_dialog_exit</item>
+    </style>
+
+    <style name="AgySheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/agy_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/agy_sheet_exit</item>
+    </style>
+
     <style name="Theme.Antigravity.BottomSheet" parent="Theme.MaterialComponents.BottomSheetDialog">
         <item name="bottomSheetStyle">@style/Widget.Antigravity.BottomSheet</item>
         <item name="android:windowIsFloating">false</item>
+        <item name="android:windowAnimationStyle">@style/AgySheetAnimation</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/agy_surface</item>
         <item name="colorPrimary">@color/agy_accent</item>
@@ -47,6 +58,7 @@
     </style>
 
     <style name="Theme.Antigravity.Dialog" parent="Theme.MaterialComponents.DayNight.Dialog.Alert">
+        <item name="android:windowAnimationStyle">@style/AgyDialogAnimation</item>
         <item name="colorPrimary">@color/agy_accent</item>
         <item name="colorSecondary">@color/agy_accent</item>
         <item name="colorSurface">@color/agy_surface</item>

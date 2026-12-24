@@ -65,7 +65,8 @@ object ControlCenterMotion {
         chevron.animate().cancel()
         summaryView?.animate()?.cancel()
 
-        val targetRotation = if (expand) 90f else 0f
+        val isRtl = chevron.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val targetRotation = if (expand) (if (isRtl) -90f else 90f) else 0f
 
         if (!shouldAnimate) {
             body.layoutParams = body.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
@@ -80,7 +81,7 @@ object ControlCenterMotion {
 
         chevron.animate()
             .rotation(targetRotation)
-            .setDuration(220L)
+            .setDuration(280L)
             .setInterpolator(EASE_EXPO_OUT)
             .start()
 
@@ -88,8 +89,8 @@ object ControlCenterMotion {
             if (expand) {
                 summaryView.animate()
                     .alpha(0f)
-                    .translationX(6f)
-                    .setDuration(150L)
+                    .translationX(8f)
+                    .setDuration(160L)
                     .setInterpolator(EASE_CUBIC_OUT)
                     .withEndAction {
                         summaryView.visibility = View.INVISIBLE
@@ -99,11 +100,11 @@ object ControlCenterMotion {
             } else {
                 summaryView.visibility = View.VISIBLE
                 summaryView.alpha = 0f
-                summaryView.translationX = 6f
+                summaryView.translationX = 8f
                 summaryView.animate()
                     .alpha(1f)
                     .translationX(0f)
-                    .setDuration(190L)
+                    .setDuration(220L)
                     .setInterpolator(EASE_EXPO_OUT)
                     .start()
             }
@@ -124,12 +125,15 @@ object ControlCenterMotion {
             val targetHeight = body.measuredHeight.coerceAtLeast(1)
 
             val startHeight = if (body.isVisible && body.height > 0) body.height else 0
+            val slideDy = -8f * body.resources.displayMetrics.density
             body.layoutParams = body.layoutParams.apply { height = startHeight }
             body.alpha = 0f
+            body.translationY = slideDy
             body.visibility = View.VISIBLE
+            body.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
             val heightAnim = ValueAnimator.ofInt(startHeight, targetHeight).apply {
-                duration = 250L
+                duration = 310L
                 interpolator = EASE_EXPO_OUT
                 addUpdateListener { anim ->
                     body.layoutParams = body.layoutParams.apply {
@@ -141,13 +145,16 @@ object ControlCenterMotion {
                     private var cancelled = false
                     override fun onAnimationCancel(animation: Animator) {
                         cancelled = true
+                        body.setLayerType(View.LAYER_TYPE_NONE, null)
                     }
                     override fun onAnimationEnd(animation: Animator) {
+                        body.setLayerType(View.LAYER_TYPE_NONE, null)
                         if (!cancelled) {
                             body.layoutParams = body.layoutParams.apply {
                                 height = ViewGroup.LayoutParams.WRAP_CONTENT
                             }
                             body.alpha = 1f
+                            body.translationY = 0f
                             onComplete?.invoke()
                         }
                     }
@@ -158,9 +165,10 @@ object ControlCenterMotion {
 
             body.animate()
                 .alpha(1f)
-                .setStartDelay(35L)
-                .setDuration(210L)
-                .setInterpolator(EASE_CUBIC_OUT)
+                .translationY(0f)
+                .setStartDelay(25L)
+                .setDuration(260L)
+                .setInterpolator(EASE_EXPO_OUT)
                 .start()
         } else {
             val startHeight = body.height.takeIf { it > 0 } ?: body.measuredHeight
@@ -169,8 +177,9 @@ object ControlCenterMotion {
                 onComplete?.invoke()
                 return
             }
+            body.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             val heightAnim = ValueAnimator.ofInt(startHeight, 0).apply {
-                duration = 210L
+                duration = 250L
                 interpolator = EASE_CUBIC_OUT
                 addUpdateListener { anim ->
                     body.layoutParams = body.layoutParams.apply {
@@ -182,14 +191,17 @@ object ControlCenterMotion {
                     private var cancelled = false
                     override fun onAnimationCancel(animation: Animator) {
                         cancelled = true
+                        body.setLayerType(View.LAYER_TYPE_NONE, null)
                     }
                     override fun onAnimationEnd(animation: Animator) {
+                        body.setLayerType(View.LAYER_TYPE_NONE, null)
                         if (!cancelled) {
                             body.visibility = View.GONE
                             body.layoutParams = body.layoutParams.apply {
                                 height = ViewGroup.LayoutParams.WRAP_CONTENT
                             }
                             body.alpha = 1f
+                            body.translationY = 0f
                             onComplete?.invoke()
                         }
                     }
@@ -200,7 +212,7 @@ object ControlCenterMotion {
 
             body.animate()
                 .alpha(0f)
-                .setDuration(140L)
+                .setDuration(150L)
                 .setInterpolator(EASE_CUBIC_OUT)
                 .start()
         }
@@ -285,23 +297,44 @@ object ControlCenterMotion {
     }
 
     /**
-     * Gentle staggered entrance when the Control Center sheet opens.
+     * Silky staggered entrance when the Control Center sheet opens.
      */
     fun runStaggeredEntrance(views: List<View>) {
         val ctx = views.firstOrNull()?.context ?: return
         if (!animationsEnabled(ctx)) return
-        val dy = 8f * ctx.resources.displayMetrics.density
+        val dy = 20f * ctx.resources.displayMetrics.density
         views.forEachIndexed { idx, v ->
             if (v.visibility != View.VISIBLE) return@forEachIndexed
             v.alpha = 0f
             v.translationY = dy
+            v.scaleX = 0.97f
+            v.scaleY = 0.97f
             v.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setStartDelay((idx * 20L).coerceAtMost(160L))
-                .setDuration(220L)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay((idx * 28L).coerceAtMost(220L))
+                .setDuration(320L)
                 .setInterpolator(EASE_EXPO_OUT)
                 .start()
+        }
+    }
+
+    /**
+     * Smoothly glides a SeekBar thumb to a target progress value.
+     */
+    fun animateSeekBarTo(seekBar: android.widget.SeekBar, targetProgress: Int) {
+        if (!animationsEnabled(seekBar.context)) {
+            seekBar.progress = targetProgress
+            return
+        }
+        val start = seekBar.progress
+        if (start == targetProgress) return
+        ObjectAnimator.ofInt(seekBar, "progress", start, targetProgress).apply {
+            duration = 220L
+            interpolator = EASE_EXPO_OUT
+            start()
         }
     }
 

@@ -372,6 +372,7 @@ class ControlCenterSheetController(
         }
 
         for (sec in sections) {
+            ControlCenterMotion.attachPressScale(sec.card, 0.985f)
             sec.header.setOnClickListener {
                 ControlCenterMotion.performTickHaptic(it)
                 setSectionExpanded(sec, expand = sec !in expandedState, animate = true)
@@ -564,7 +565,8 @@ class ControlCenterSheetController(
             tv.setOnClickListener {
                 ControlCenterMotion.performTickHaptic(it)
                 val clamped = preset.coerceIn(75, 150)
-                seekZoom.progress = ((clamped - 75) / 5).coerceIn(0, 15)
+                val targetProg = ((clamped - 75) / 5).coerceIn(0, 15)
+                ControlCenterMotion.animateSeekBarTo(seekZoom, targetProg)
                 txtZoomValue.text = "${clamped}%"
                 updateDisplaySummary(clamped)
                 prefs.edit().putInt("webview_text_zoom", clamped).apply()
@@ -583,6 +585,7 @@ class ControlCenterSheetController(
         val rowAppLang = view.findViewById<View>(R.id.row_app_language)
         val txtAppLangValue = view.findViewById<TextView>(R.id.txt_app_language_value)
         txtAppLangValue.text = formatLangLabel(AntigravityLocaleHelper.getSelectedLanguage(activity))
+        ControlCenterMotion.attachPressScale(rowAppLang, 0.98f)
         rowAppLang.setOnClickListener {
             val tags = arrayOf(
                 AntigravityLocaleHelper.LOCALE_SYSTEM,
@@ -598,17 +601,17 @@ class ControlCenterSheetController(
             )
             val labels = tags.map { formatLangLabel(it) }.toTypedArray()
             val curIdx = tags.indexOf(AntigravityLocaleHelper.getSelectedLanguage(activity)).coerceAtLeast(0)
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_dialog_app_language_title)
-                .setSingleChoiceItems(labels, curIdx) { d, which ->
-                    val chosen = tags[which]
-                    d.dismiss()
-                    dialog.dismiss()
-                    AntigravityLocaleHelper.setSelectedLanguage(activity, chosen)
-                    callbacks.onAppLanguageChanged(chosen)
-                }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            AntigravityDialogHelper.showChoiceDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_dialog_app_language_title),
+                items = labels,
+                selectedIndex = curIdx
+            ) { which ->
+                val chosen = tags[which]
+                dialog.dismiss()
+                AntigravityLocaleHelper.setSelectedLanguage(activity, chosen)
+                callbacks.onAppLanguageChanged(chosen)
+            }
         }
         switchFloatingPill.setOnCheckedChangeListener { v, checked ->
             ControlCenterMotion.performTickHaptic(v)
@@ -686,21 +689,22 @@ class ControlCenterSheetController(
             callbacks.onApplyRecentsPrivacy(checked)
         }
 
+        ControlCenterMotion.attachPressScale(rowLockTimeout, 0.98f)
         rowLockTimeout.setOnClickListener {
             val options = AntigravityLockStore.RELOCK_TIMEOUT_OPTIONS_SECONDS
             val labels = options.map { formatLockTimeoutLabel(it) }.toTypedArray()
             val curSec = AntigravityLockStore.getRelockTimeoutSeconds(activity)
             val curIdx = options.indexOf(curSec).coerceAtLeast(0)
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_lock_timeout_dialog_title)
-                .setSingleChoiceItems(labels, curIdx) { d, which ->
-                    val chosenSec = options[which]
-                    AntigravityLockStore.setRelockTimeoutSeconds(activity, chosenSec)
-                    txtLockTimeoutValue.text = formatLockTimeoutLabel(chosenSec)
-                    d.dismiss()
-                }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            AntigravityDialogHelper.showChoiceDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_lock_timeout_dialog_title),
+                items = labels,
+                selectedIndex = curIdx
+            ) { which ->
+                val chosenSec = options[which]
+                AntigravityLockStore.setRelockTimeoutSeconds(activity, chosenSec)
+                txtLockTimeoutValue.text = formatLockTimeoutLabel(chosenSec)
+            }
         }
 
         switchLockBioQuick.setOnCheckedChangeListener { v, checked ->
@@ -729,6 +733,7 @@ class ControlCenterSheetController(
             callbacks.onLockNow()
         }
 
+        ControlCenterMotion.attachPressScale(rowLockMode, 0.98f)
         rowLockMode.setOnClickListener {
             val bioHardwareReady = AntigravityLockStore.canUseBiometricPrompt(activity, allowDeviceCredential = true)
             val methods = mutableListOf(
@@ -741,46 +746,46 @@ class ControlCenterSheetController(
             }
             val labels = methods.map { formatLockMethodLabel(it) }.toTypedArray()
             val curIdx = methods.indexOf(AntigravityLockStore.getLockMethod(activity)).coerceAtLeast(0)
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_lock_method_label)
-                .setSingleChoiceItems(labels, curIdx) { d, which ->
-                    val chosen = methods[which]
-                    d.dismiss()
-                    if (chosen == AntigravityLockStore.getLockMethod(activity)) return@setSingleChoiceItems
-                    callbacks.onVerifyCurrentLock {
-                        when (chosen) {
-                            AppLockMethod.NONE -> {
-                                AntigravityLockStore.clearLock(activity)
+            AntigravityDialogHelper.showChoiceDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_lock_method_label),
+                items = labels,
+                selectedIndex = curIdx
+            ) { which ->
+                val chosen = methods[which]
+                if (chosen == AntigravityLockStore.getLockMethod(activity)) return@showChoiceDialog
+                callbacks.onVerifyCurrentLock {
+                    when (chosen) {
+                        AppLockMethod.NONE -> {
+                            AntigravityLockStore.clearLock(activity)
+                            refreshSecuritySection()
+                            showGlassToast(activity.getString(R.string.agy_lock_toast_disabled))
+                        }
+                        AppLockMethod.BIOMETRIC_ONLY -> {
+                            callbacks.onTriggerBiometricVerify(
+                                true,
+                                { err -> Toast.makeText(activity, err, Toast.LENGTH_SHORT).show() }
+                            ) {
+                                AntigravityLockStore.setBiometricOnly(activity)
                                 refreshSecuritySection()
-                                showGlassToast(activity.getString(R.string.agy_lock_toast_disabled))
+                                showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                             }
-                            AppLockMethod.BIOMETRIC_ONLY -> {
-                                callbacks.onTriggerBiometricVerify(
-                                    true,
-                                    { err -> Toast.makeText(activity, err, Toast.LENGTH_SHORT).show() }
-                                ) {
-                                    AntigravityLockStore.setBiometricOnly(activity)
-                                    refreshSecuritySection()
-                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
-                                }
+                        }
+                        AppLockMethod.NUMERIC_PIN -> {
+                            callbacks.onSetupNumericPin {
+                                refreshSecuritySection()
+                                showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                             }
-                            AppLockMethod.NUMERIC_PIN -> {
-                                callbacks.onSetupNumericPin {
-                                    refreshSecuritySection()
-                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
-                                }
-                            }
-                            AppLockMethod.PATTERN -> {
-                                callbacks.onSetupPattern {
-                                    refreshSecuritySection()
-                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
-                                }
+                        }
+                        AppLockMethod.PATTERN -> {
+                            callbacks.onSetupPattern {
+                                refreshSecuritySection()
+                                showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                             }
                         }
                     }
                 }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            }
         }
 
         // Power & Alerts
@@ -830,22 +835,23 @@ class ControlCenterSheetController(
             ControlCenterMotion.performTickHaptic(v)
             AntigravityBackgroundController.setAutoWakeLockEnabled(activity, checked)
         }
+        ControlCenterMotion.attachPressScale(rowIdleSleep, 0.98f)
         rowIdleSleep.setOnClickListener {
             val options = AntigravityBackgroundController.IDLE_SLEEP_OPTIONS_MINUTES
             val labels = options.map { formatIdleSleepLabel(it) }.toTypedArray()
             val curMinutes = AntigravityBackgroundController.getIdleSleepMinutes(activity)
             val curIdx = options.indexOf(curMinutes).coerceAtLeast(0)
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_dialog_idle_sleep_title)
-                .setSingleChoiceItems(labels, curIdx) { d, which ->
-                    val mins = options[which]
-                    AntigravityBackgroundController.setIdleSleepMinutes(activity, mins)
-                    txtIdleSleepValue.text = formatIdleSleepLabel(mins)
-                    updatePowerSummary(mins)
-                    d.dismiss()
-                }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            AntigravityDialogHelper.showChoiceDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_dialog_idle_sleep_title),
+                items = labels,
+                selectedIndex = curIdx
+            ) { which ->
+                val mins = options[which]
+                AntigravityBackgroundController.setIdleSleepMinutes(activity, mins)
+                txtIdleSleepValue.text = formatIdleSleepLabel(mins)
+                updatePowerSummary(mins)
+            }
         }
         switchNotifyDone.setOnCheckedChangeListener { v, checked ->
             ControlCenterMotion.performTickHaptic(v)
@@ -1018,65 +1024,60 @@ class ControlCenterSheetController(
                         activity.getString(R.string.agy_proxy_action_test_all),
                         activity.getString(R.string.agy_proxy_action_prune_dead)
                     )
-                    val ab = AntigravityDialogHelper.builder(activity)
-                        .setTitle(p.name)
-                        .setItems(actions) { d, which ->
-                            d.dismiss()
-                            when (which) {
-                                0 -> {
-                                    val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Proxy URI", p.rawConfig))
-                                    showGlassToast(activity.getString(R.string.agy_proxy_toast_uri_copied))
-                                }
-                                1 -> {
-                                    val input = EditText(activity).apply {
-                                        setText(p.name)
-                                        setSelection(p.name.length)
-                                        isSingleLine = true
-                                    }
-                                    val rb = AntigravityDialogHelper.builder(activity)
-                                        .setTitle(R.string.agy_proxy_action_rename)
-                                        .setView(input)
-                                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                                            val newName = input.text?.toString()?.trim().orEmpty()
-                                            if (AntigravityProxyManager.renameProfile(activity, p.id, newName)) {
-                                                showGlassToast(activity.getString(R.string.agy_proxy_toast_renamed))
-                                                refreshProxyUi()
-                                            }
-                                        }
-                                        .setNegativeButton(R.string.agy_btn_cancel, null)
-                                    AntigravityDialogHelper.showThemed(rb, activity)
-                                }
-                                2 -> {
-                                    showGlassToast(activity.getString(R.string.agy_proxy_btn_ping) + "…")
-                                    activity.lifecycleScope.launch {
-                                        val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
-                                        if (fastest != null) {
-                                            AntigravityProxyManager.setActiveProfileId(activity, fastest.id)
-                                            lastPingMs = fastest.lastLatencyMs
-                                            showGlassToast("${fastest.name}: ${fastest.lastLatencyMs}ms")
-                                        } else {
-                                            showGlassToast(
-                                                activity.getString(R.string.agy_proxy_toast_ping_fail, activity.getString(R.string.agy_proxy_latency_timeout))
-                                            )
-                                        }
+                    AntigravityDialogHelper.showChoiceDialog(
+                        context = activity,
+                        title = p.name,
+                        items = actions
+                    ) { which ->
+                        when (which) {
+                            0 -> {
+                                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Proxy URI", p.rawConfig))
+                                showGlassToast(activity.getString(R.string.agy_proxy_toast_uri_copied))
+                            }
+                            1 -> {
+                                AntigravityDialogHelper.showInputDialog(
+                                    context = activity,
+                                    title = activity.getString(R.string.agy_proxy_action_rename),
+                                    hint = p.name,
+                                    initialText = p.name,
+                                    positiveLabel = activity.getString(android.R.string.ok)
+                                ) { rawName ->
+                                    val newName = rawName.trim()
+                                    if (AntigravityProxyManager.renameProfile(activity, p.id, newName)) {
+                                        showGlassToast(activity.getString(R.string.agy_proxy_toast_renamed))
                                         refreshProxyUi()
                                     }
                                 }
-                                3 -> {
-                                    val removed = AntigravityProxyManager.removeUnreachableProfiles(activity)
-                                    val msg = if (removed > 0) {
-                                        activity.getString(R.string.agy_proxy_toast_pruned, removed)
+                            }
+                            2 -> {
+                                showGlassToast(activity.getString(R.string.agy_proxy_btn_ping) + "…")
+                                activity.lifecycleScope.launch {
+                                    val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
+                                    if (fastest != null) {
+                                        AntigravityProxyManager.setActiveProfileId(activity, fastest.id)
+                                        lastPingMs = fastest.lastLatencyMs
+                                        showGlassToast("${fastest.name}: ${fastest.lastLatencyMs}ms")
                                     } else {
-                                        activity.getString(R.string.agy_proxy_toast_none_unreachable)
+                                        showGlassToast(
+                                            activity.getString(R.string.agy_proxy_toast_ping_fail, activity.getString(R.string.agy_proxy_latency_timeout))
+                                        )
                                     }
-                                    showGlassToast(msg)
                                     refreshProxyUi()
                                 }
                             }
+                            3 -> {
+                                val removed = AntigravityProxyManager.removeUnreachableProfiles(activity)
+                                val msg = if (removed > 0) {
+                                    activity.getString(R.string.agy_proxy_toast_pruned, removed)
+                                } else {
+                                    activity.getString(R.string.agy_proxy_toast_none_unreachable)
+                                }
+                                showGlassToast(msg)
+                                refreshProxyUi()
+                            }
                         }
-                        .setNegativeButton(R.string.agy_btn_cancel, null)
-                    AntigravityDialogHelper.showThemed(ab, activity)
+                    }
                     true
                 }
 
@@ -1271,32 +1272,23 @@ class ControlCenterSheetController(
         }
 
         btnProxyPaste.setOnClickListener {
-            val input = EditText(activity).apply {
-                hint = activity.getString(R.string.agy_proxy_dialog_paste_hint)
-                minLines = 3
-                maxLines = 8
-                textSize = 12.5f
-                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-                textDirection = View.TEXT_DIRECTION_LTR
-            }
             val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString()?.trim().orEmpty()
-            if (clipText.startsWith("vless://", true) ||
+            val prefill = if (clipText.startsWith("vless://", true) ||
                 clipText.startsWith("vmess://", true) ||
                 clipText.startsWith("trojan://", true) ||
                 clipText.startsWith("ss://", true) ||
                 clipText.startsWith("{")
-            ) {
-                input.setText(clipText)
+            ) clipText else ""
+            AntigravityDialogHelper.showInputDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_proxy_dialog_paste_title),
+                hint = activity.getString(R.string.agy_proxy_dialog_paste_hint),
+                initialText = prefill,
+                multiLine = true
+            ) { raw ->
+                addRawConfigAndRefresh(raw)
             }
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_proxy_dialog_paste_title)
-                .setView(input)
-                .setPositiveButton(R.string.agy_btn_save) { _, _ ->
-                    addRawConfigAndRefresh(input.text?.toString().orEmpty())
-                }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
         }
 
         btnProxyScanQr.setOnClickListener {
@@ -1307,40 +1299,30 @@ class ControlCenterSheetController(
 
         btnProxySub.setOnClickListener {
             val savedSubUrl = AntigravityProxyManager.getLastSubscriptionUrl(activity)
-            val input = EditText(activity).apply {
-                hint = activity.getString(R.string.agy_proxy_dialog_sub_hint)
-                if (savedSubUrl.isNotEmpty()) {
-                    setText(savedSubUrl)
-                    setSelection(savedSubUrl.length)
-                }
-                setSingleLine(true)
-                textSize = 13f
-                setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-                textDirection = View.TEXT_DIRECTION_LTR
-            }
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_proxy_dialog_sub_title)
-                .setView(input)
-                .setPositiveButton(R.string.agy_btn_save) { _, _ ->
-                    val url = input.text?.toString()?.trim().orEmpty()
-                    if (url.isNotEmpty()) {
-                        activity.lifecycleScope.launch {
-                            val res = AntigravityProxyManager.importSubscription(activity, url)
-                            res.onSuccess { count ->
-                                showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, count))
-                            }.onFailure { err ->
-                                Toast.makeText(
-                                    activity,
-                                    activity.getString(R.string.agy_proxy_toast_failed, err.message ?: "error"),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            refreshProxyUi()
+            AntigravityDialogHelper.showInputDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_proxy_dialog_sub_title),
+                hint = activity.getString(R.string.agy_proxy_dialog_sub_hint),
+                initialText = savedSubUrl,
+                multiLine = false
+            ) { rawUrl ->
+                val url = rawUrl.trim()
+                if (url.isNotEmpty()) {
+                    activity.lifecycleScope.launch {
+                        val res = AntigravityProxyManager.importSubscription(activity, url)
+                        res.onSuccess { count ->
+                            showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, count))
+                        }.onFailure { err ->
+                            Toast.makeText(
+                                activity,
+                                activity.getString(R.string.agy_proxy_toast_failed, err.message ?: "error"),
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
+                        refreshProxyUi()
                     }
                 }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            }
         }
 
         fun runBatchPingAndSelectFastest() {
@@ -1723,13 +1705,13 @@ class ControlCenterSheetController(
                 activity.getString(R.string.agy_btn_backup_packages),
                 activity.getString(R.string.agy_btn_backup_workspace)
             )
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_dialog_backup_save_as_mode)
-                .setItems(labels) { _, which ->
-                    callbacks.onSaveBackupAs(modes[which], progressBar, statusText)
-                }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            AntigravityDialogHelper.showChoiceDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_dialog_backup_save_as_mode),
+                items = labels
+            ) { which ->
+                callbacks.onSaveBackupAs(modes[which], progressBar, statusText)
+            }
         }
 
         val switchIncludeAccounts = view.findViewById<Switch>(R.id.switch_backup_include_accounts)

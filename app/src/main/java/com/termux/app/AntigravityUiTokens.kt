@@ -370,6 +370,10 @@ data class AgyPalette(
     }
 
     fun applyToSwitch(sw: Switch, subtleText: Boolean = false) {
+        if (sw is AgySwitch) {
+            sw.applyPalette(this, subtleText)
+            return
+        }
         sw.setTextColor(if (subtleText) secondaryForeground else foreground)
         val checkedThumb = if (isDark) Color.parseColor("#F5F5F5") else Color.parseColor("#141414")
         val uncheckedThumb = if (isDark) Color.parseColor("#8A8A8A") else Color.parseColor("#FFFFFF")

@@ -701,7 +701,7 @@
                         android:layout_marginTop="8dp"
                         android:orientation="vertical" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_auto_switch_quota"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -712,7 +712,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_region_bypass"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -839,7 +839,7 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_bidi_rtl"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -850,7 +850,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_floating_pill"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -861,7 +861,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_pull_to_refresh"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -912,9 +912,16 @@
                             android:id="@+id/seekbar_webview_zoom"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
+                            android:layout_marginTop="8dp"
                             android:max="15"
-                            android:progress="5" />
+                            android:minHeight="24dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:progress="5"
+                            android:progressDrawable="@drawable/agy_seekbar_track"
+                            android:splitTrack="false"
+                            android:thumb="@drawable/agy_seekbar_thumb"
+                            android:thumbOffset="8dp" />
 
                         <LinearLayout
                             android:id="@+id/row_zoom_presets"
@@ -1132,7 +1139,7 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_lock_biometric_unlock"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1188,7 +1195,7 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_lock_recents_privacy"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1283,7 +1290,7 @@
                         android:layout_marginBottom="10dp"
                         android:background="@color/agy_border" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_auto_wakelock"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1293,7 +1300,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_cpu_wakelock"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1304,7 +1311,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_keep_screen_on"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1349,7 +1356,7 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_notify_done"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1360,7 +1367,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_notify_foreground"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1497,7 +1504,7 @@
                             android:textSize="11.5sp" />
                     </LinearLayout>
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_proxy_enabled"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1714,7 +1721,7 @@
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="4dp">
 
-                        <Switch
+                        <com.termux.app.AgySwitch
                             android:id="@+id/switch_proxy_scope_hub"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1723,7 +1730,7 @@
                             android:textColor="@color/agy_text_primary"
                             android:textSize="12.5sp" />
 
-                        <Switch
+                        <com.termux.app.AgySwitch
                             android:id="@+id/switch_proxy_scope_downloads"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1732,7 +1739,7 @@
                             android:textColor="@color/agy_text_primary"
                             android:textSize="12.5sp" />
 
-                        <Switch
+                        <com.termux.app.AgySwitch
                             android:id="@+id/switch_proxy_scope_webview"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1741,7 +1748,7 @@
                             android:textColor="@color/agy_text_primary"
                             android:textSize="12.5sp" />
 
-                        <Switch
+                        <com.termux.app.AgySwitch
                             android:id="@+id/switch_proxy_scope_terminal"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1978,7 +1985,7 @@
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_beta_updates"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1989,7 +1996,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12.5sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_bug_reports"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -2184,7 +2191,7 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_backup_include_accounts"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -2195,7 +2202,7 @@
                         android:textColor="@color/agy_text_primary"
                         android:textSize="12sp" />
 
-                    <Switch
+                    <com.termux.app.AgySwitch
                         android:id="@+id/switch_auto_backup_reinstall"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
