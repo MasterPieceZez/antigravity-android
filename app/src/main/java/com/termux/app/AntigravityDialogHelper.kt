@@ -56,14 +56,14 @@ object AntigravityDialogHelper {
             )
         }
         return Palette(
-            surfaceBg = Color.parseColor("#14171D"),
-            cardBg = Color.parseColor("#1B2028"),
-            borderColor = Color.parseColor("#2A2F38"),
+            surfaceBg = Color.parseColor("#0E0E11"),
+            cardBg = Color.parseColor("#131316"),
+            borderColor = Color.parseColor("#232329"),
             borderWidthDp = 1f,
             cornerRadiusDp = 16f,
-            accentColor = Color.parseColor("#3B82F6"),
-            textPrimary = Color.parseColor("#E6EAF0"),
-            textSecondary = Color.parseColor("#94A3B8"),
+            accentColor = Color.parseColor("#2F71E3"),
+            textPrimary = Color.parseColor("#F2F2F5"),
+            textSecondary = Color.parseColor("#A0A0AB"),
             isDark = true
         )
     }
@@ -113,7 +113,7 @@ object AntigravityDialogHelper {
             lv.dividerHeight = strokePx
         }
 
-        val positiveColor = if (destructive) Color.parseColor("#EF4444") else p.accentColor
+        val positiveColor = if (destructive) Color.parseColor("#DE5555") else p.accentColor
         dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.apply {
             setTextColor(positiveColor)
             isAllCaps = false
@@ -428,7 +428,7 @@ object AntigravityDialogHelper {
             ).apply { topMargin = (12 * dp).toInt() }
         }
         val bodyTv = TextView(context).apply {
-            text = context.getString(R.string.agy_changelog_v132_beta_body)
+            text = context.getString(R.string.agy_changelog_v133_beta2_body)
             textSize = 12.5f
             setTextColor(p.textPrimary)
             setLineSpacing(3f * dp, 1f)

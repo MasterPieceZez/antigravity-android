@@ -464,4 +464,21 @@
     <string name="agy_prog_upd_downloading">Downloading… %1$.1f MB • %2$s</string>
     <string name="agy_prog_upd_verifying">Verifying SHA-256…</string>
     <string name="agy_prog_upd_verified">Verified</string>
+
+    <!-- v1.3.3-beta2 Control Center Redesign -->
+    <string name="agy_cc_search_hint">Filter settings &amp; actions…</string>
+    <string name="agy_cc_search_empty">No matching settings found</string>
+    <string name="agy_cc_metric_app_ram">App RAM</string>
+    <string name="agy_cc_metric_hub_ram">Hub RAM</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">Status refreshed</string>
+    <string name="agy_cc_toast_status_copied">Status summary copied</string>
+    <string name="agy_cc_toast_zoom_preset">Text scale set to %1$d%%</string>
+    <string name="agy_cc_cd_search">Filter settings</string>
+    <string name="agy_cc_cd_collapse_all">Collapse all sections</string>
+    <string name="agy_cc_cd_refresh">Refresh status</string>
+    <string name="agy_cc_status_online">Online</string>
+    <string name="agy_cc_status_offline">Offline</string>
+    <string name="agy_cc_status_checking">Checking…</string>
+    <string name="agy_changelog_v133_beta2_body" formatted="false">• Redesigned Control Center using authentic Antigravity UI (Jetski) tokens, inset status shell, live 3-tile metric grid, selection pill quick dock, and sidebar account/proxy rows\n• Smooth expo-out &amp; cubic-out animations: height-animated accordions, rotating chevrons, staggered sheet entrance, live ping halos, skeleton shimmer, and in-sheet glass toasts\n• Quality-of-life upgrades: FastPick live settings filter, 1-tap Collapse All, 1-tap status refresh &amp; tap-to-copy summary, WebView zoom preset chips (85%/100%/115%/125%), color-coded proxy latency pills, and tactile haptics\n• Full automatic Onyx Dark, Classic Dark, and Light theme sync with the Hub + complete 9-language &amp; RTL support\n• Includes all v1.3.3-beta1 WebView/runtime/Hub bug-report diagnostics</string>
 </resources>

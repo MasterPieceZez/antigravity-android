@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">מוריד… %1$.1f MB • %2$s</string>
     <string name="agy_prog_upd_verifying">מאמת SHA-256…</string>
     <string name="agy_prog_upd_verified">אומת</string>
+    <string name="agy_cc_search_hint">סינון הגדרות ופעולות…</string>
+    <string name="agy_cc_search_empty">לא נמצאו הגדרות תואמות</string>
+    <string name="agy_cc_metric_app_ram">זיכרון אפליקציה</string>
+    <string name="agy_cc_metric_hub_ram">זיכרון Hub</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">הסטטוס רוענן</string>
+    <string name="agy_cc_toast_status_copied">סיכום הסטטוס הועתק</string>
+    <string name="agy_cc_toast_zoom_preset">גודל טקסט הוגדר ל-%1$d%%</string>
+    <string name="agy_cc_cd_search">סינון הגדרות</string>
+    <string name="agy_cc_cd_collapse_all">כיווץ כל הסעיפים</string>
+    <string name="agy_cc_cd_refresh">רענון סטטוס</string>
+    <string name="agy_cc_status_online">מחובר</string>
+    <string name="agy_cc_status_offline">מנותק</string>
+    <string name="agy_cc_status_checking">בודק…</string>
+    <string name="agy_changelog_v133_beta2_body">• עיצוב מחדש מלא של מרכז הבקרה עם רכיבי וטוקני Antigravity UI המקוריים, מסגרת סטטוס משוקעת, מדדים חיים ושורת פעולות מהירות\n• אנימציות חלקות לפתיחת סעיפים, חיוויים חיים והתראות זכוכית פנימיות\n• שדרוגי נוחות: חיפוש FastPick חי בהגדרות, כיווץ הכל בלחיצה, רענון והעתקת סטטוס, קיצורי זום מהירים ותגיות פינג צבעוניות לפרוקסי\n• התאמה אוטומטית לערכות Onyx Dark, Classic Dark ו-Light ותמיכה מלאה ב-RTL</string>
 </resources>

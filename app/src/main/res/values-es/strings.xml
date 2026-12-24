@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">Descargando… %1$.1f MB • %2$s</string>
     <string name="agy_prog_upd_verifying">Verificando SHA-256…</string>
     <string name="agy_prog_upd_verified">Verificado</string>
+    <string name="agy_cc_search_hint">Filtrar ajustes y acciones…</string>
+    <string name="agy_cc_search_empty">No se encontraron ajustes coincidentes</string>
+    <string name="agy_cc_metric_app_ram">RAM App</string>
+    <string name="agy_cc_metric_hub_ram">RAM Hub</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">Estado actualizado</string>
+    <string name="agy_cc_toast_status_copied">Resumen de estado copiado</string>
+    <string name="agy_cc_toast_zoom_preset">Escala de texto ajustada al %1$d%%</string>
+    <string name="agy_cc_cd_search">Filtrar ajustes</string>
+    <string name="agy_cc_cd_collapse_all">Contraer todas las secciones</string>
+    <string name="agy_cc_cd_refresh">Actualizar estado</string>
+    <string name="agy_cc_status_online">En línea</string>
+    <string name="agy_cc_status_offline">Desconectado</string>
+    <string name="agy_cc_status_checking">Comprobando…</string>
+    <string name="agy_changelog_v133_beta2_body" formatted="false">• Rediseño completo del Centro de Control con tokens y componentes auténticos de Antigravity UI (carcasa inset, métricas en vivo, barra de acciones rápidas y filas de cuentas/proxy)\n• Animaciones fluidas expo-out en acordeones, indicadores en vivo, efecto shimmer y avisos de vidrio integrados\n• Mejoras de uso: filtro rápido FastPick, contraer todo en un toque, actualizar/copiar estado, ajustes rápidos de zoom (85%–125%) y latencia de proxy con colores\n• Adaptación automática a temas Onyx Dark, Classic Dark y Light</string>
 </resources>

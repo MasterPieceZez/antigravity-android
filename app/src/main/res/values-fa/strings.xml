@@ -582,4 +582,19 @@
     <string name="agy_prog_upd_downloading">در حال دانلود… %1$.1f مگابایت • %2$s</string>
     <string name="agy_prog_upd_verifying">در حال بررسی SHA-256…</string>
     <string name="agy_prog_upd_verified">تأیید شد</string>
+    <string name="agy_cc_search_hint">فیلتر تنظیمات و ابزارها…</string>
+    <string name="agy_cc_search_empty">تنظیم مطابقی پیدا نشد</string>
+    <string name="agy_cc_metric_app_ram">رم برنامه</string>
+    <string name="agy_cc_metric_hub_ram">رم هاب</string>
+    <string name="agy_cc_metric_cli">نسخه CLI</string>
+    <string name="agy_cc_toast_refreshed">وضعیت به‌روزرسانی شد</string>
+    <string name="agy_cc_toast_status_copied">خلاصه وضعیت کپی شد</string>
+    <string name="agy_cc_toast_zoom_preset">مقیاس متن روی %1$d%% تنظیم شد</string>
+    <string name="agy_cc_cd_search">فیلتر تنظیمات</string>
+    <string name="agy_cc_cd_collapse_all">بستن همه بخش‌ها</string>
+    <string name="agy_cc_cd_refresh">تازه‌سازی وضعیت</string>
+    <string name="agy_cc_status_online">آنلاین</string>
+    <string name="agy_cc_status_offline">آفلاین</string>
+    <string name="agy_cc_status_checking">در حال بررسی…</string>
+    <string name="agy_changelog_v133_beta2_body" formatted="false">• بازطراحی کامل کنترل سنتر با کامپوننت‌ها و توکن‌های اصیل Antigravity UI: پنل وضعیت Inset، کارت‌های متریک زنده، نوار عملیات سریع و ردیف‌های اکانت و پروکسی\n• انیمیشن‌های روان باز و بسته شدن بخش‌ها، چرخش آیکون، ورود مرحله‌ای، پالس زنده، شیمر بارگذاری و اعلان شیشه‌ای درون‌صفحه\n• قابلیت‌های کاربردی جدید: فیلتر زنده FastPick برای جستجو در تنظیمات، دکمه بستن همه بخش‌ها، تازه‌سازی و کپی تک‌لمسی وضعیت، کلیدهای سریع مقیاس متن (۸۵ تا ۱۲۵٪) و برچسب رنگی پینگ پروکسی\n• هماهنگی خودکار با تم‌های Onyx Dark، Classic Dark و Light هاب همراه با پشتیبانی کامل از راست‌به‌چپ (RTL)</string>
 </resources>

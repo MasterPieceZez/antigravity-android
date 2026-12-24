@@ -3,13 +3,13 @@ package com.termux.app
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
@@ -35,14 +35,17 @@ data class HubThemeSnapshot(
     val textSecondary: Int,
     val isDark: Boolean
 ) {
+    fun toAgyPalette(): AgyPalette = AgyPalette.fromSnapshot(this)
+
     fun applyToFloatingPill(
         pill: LinearLayout,
         controlsBtn: ImageButton,
         collapseBtn: TextView
     ) {
         val dp = pill.resources.displayMetrics.density
-        val translucentBg = withAlpha(cardBg, 0.90f)
-        val bevelBorder = withAlpha(borderColor, 0.85f)
+        val palette = toAgyPalette()
+        val translucentBg = withAlpha(palette.card, 0.92f)
+        val bevelBorder = palette.cardBorder
         val radiusPx = 999f * dp
         val strokePx = (borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
 
@@ -62,224 +65,65 @@ data class HubThemeSnapshot(
             pill.outlineAmbientShadowColor = shadowTint
             pill.outlineSpotShadowColor = shadowTint
         }
-        controlsBtn.imageTintList = ColorStateList.valueOf(textPrimary)
-        collapseBtn.setTextColor(textSecondary)
-        pill.findViewById<View>(com.termux.R.id.pill_divider)?.setBackgroundColor(withAlpha(borderColor, 0.70f))
+        controlsBtn.imageTintList = ColorStateList.valueOf(palette.foreground)
+        collapseBtn.setTextColor(palette.secondaryForeground)
+        pill.findViewById<View>(R.id.pill_divider)?.setBackgroundColor(palette.border)
     }
 
     fun applyToControlSheet(root: View) {
-        val dp = root.resources.displayMetrics.density
-        val sheetRadius = (cornerRadiusDp.coerceIn(12f, 24f)) * dp
-        val strokePx = (borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
-
-        val sheetBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadii = floatArrayOf(
-                sheetRadius, sheetRadius,
-                sheetRadius, sheetRadius,
-                0f, 0f, 0f, 0f
-            )
-            setColor(withAlpha(surfaceBg, 0.96f))
-            setStroke(strokePx, withAlpha(borderColor, 0.55f))
-        }
-        root.background = sheetBg
-        root.clipToOutline = true
-        root.elevation = shadowDp.coerceIn(8f, 20f) * dp
-
-        val firstChild = (root as? ViewGroup)?.getChildAt(0) ?: root
-        if (firstChild !== root) {
-            firstChild.background = null
-        }
-        if (firstChild is ViewGroup && firstChild.childCount > 0) {
-            val dragHandle = firstChild.getChildAt(0)
-            if (dragHandle !is TextView && dragHandle !is ViewGroup) {
-                dragHandle.background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 999f * dp
-                    setColor(effectiveBorderColor(0.85f))
-                }
-            }
-        }
-        styleControlViewsRecursively(firstChild, dp, strokePx)
+        applyPaletteToControlSheet(root, toAgyPalette())
     }
 
     fun applyToAccountRow(row: LinearLayout, label: TextView, isActive: Boolean) {
         val dp = row.resources.displayMetrics.density
-        val strokePx = (borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
-        row.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerRadiusDp.coerceIn(8f, 14f) * dp
-            setColor(effectiveSecondarySurfaceColor())
-            setStroke(strokePx, effectiveBorderColor(0.75f))
-        }
-        label.setTextColor(if (isActive) accentColor else textPrimary)
+        val p = toAgyPalette()
+        row.background = p.sidebarRowDrawable(dp, active = isActive)
+        label.setTextColor(if (isActive) p.foreground else p.foreground)
     }
 
     fun applyToPrimaryButton(btn: TextView) {
         val dp = btn.resources.displayMetrics.density
-        btn.background = buildPrimaryButtonDrawable(dp)
-        btn.setTextColor(if (isColorDark(accentColor)) Color.WHITE else Color.parseColor("#0F172A"))
-    }
-
-    private fun effectiveBorderColor(alphaFrac: Float): Int {
-        val base = if (!isDark && colorDistance(borderColor, surfaceBg) < 28) {
-            blendColors(surfaceBg, textPrimary, 0.16f)
-        } else {
-            borderColor
-        }
-        return withAlpha(base, alphaFrac)
-    }
-
-    private fun effectiveSecondarySurfaceColor(): Int {
-        return if (!isDark) {
-            if (colorDistance(cardBg, surfaceBg) < 18) {
-                blendColors(surfaceBg, accentColor, 0.06f)
-            } else {
-                blendColors(cardBg, textPrimary, 0.04f)
-            }
-        } else {
-            if (colorDistance(cardBg, surfaceBg) < 12) {
-                blendColors(cardBg, Color.WHITE, 0.06f)
-            } else {
-                withAlpha(cardBg, 0.94f)
-            }
-        }
-    }
-
-    private fun buildSecondaryButtonDrawable(dp: Float, strokePx: Int): Drawable {
-        val radius = cornerRadiusDp.coerceIn(8f, 14f) * dp
-        val shape = GradientDrawable().apply {
-            this.shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(effectiveSecondarySurfaceColor())
-            setStroke(strokePx, effectiveBorderColor(0.85f))
-        }
-        val rippleColor = withAlpha(if (isDark) Color.WHITE else textPrimary, 0.12f)
-        return RippleDrawable(ColorStateList.valueOf(rippleColor), shape, null)
-    }
-
-    private fun buildPrimaryButtonDrawable(dp: Float): Drawable {
-        val radius = cornerRadiusDp.coerceIn(8f, 14f) * dp
-        val shape = GradientDrawable().apply {
-            this.shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(accentColor)
-        }
-        val rippleColor = withAlpha(if (isColorDark(accentColor)) Color.WHITE else Color.BLACK, 0.20f)
-        return RippleDrawable(ColorStateList.valueOf(rippleColor), shape, null)
-    }
-
-    private fun styleControlViewsRecursively(view: View, dp: Float, strokePx: Int) {
-        if (view !is ViewGroup) return
-        for (i in 0 until view.childCount) {
-            val child = view.getChildAt(i)
-            when {
-                child is LinearLayout && child.background != null && child.paddingLeft > 0 -> {
-                    val cardSurface = if (!isDark && colorDistance(cardBg, surfaceBg) < 10) {
-                        blendColors(surfaceBg, Color.BLACK, 0.025f)
-                    } else {
-                        withAlpha(cardBg, 0.92f)
-                    }
-                    child.background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = cornerRadiusDp.coerceIn(10f, 18f) * dp
-                        setColor(cardSurface)
-                        setStroke(strokePx, effectiveBorderColor(0.70f))
-                    }
-                    child.elevation = (shadowDp * 0.4f).coerceIn(2f, 8f) * dp
-                }
-                child is Switch -> {
-                    val isSubtle = child.id == R.id.switch_notify_foreground
-                    child.setTextColor(if (isSubtle) textSecondary else textPrimary)
-                    val checkedThumb = accentColor
-                    val uncheckedThumb = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#FFFFFF")
-                    val checkedTrack = withAlpha(accentColor, 0.45f)
-                    val uncheckedTrack = effectiveBorderColor(0.90f)
-                    val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-                    child.thumbTintList = ColorStateList(states, intArrayOf(checkedThumb, uncheckedThumb))
-                    child.trackTintList = ColorStateList(states, intArrayOf(checkedTrack, uncheckedTrack))
-                }
-                child is SeekBar -> {
-                    child.progressTintList = ColorStateList.valueOf(accentColor)
-                    child.thumbTintList = ColorStateList.valueOf(accentColor)
-                }
-                child is TextView && child.id in PRIMARY_BUTTON_IDS -> {
-                    applyToPrimaryButton(child)
-                }
-                child is TextView && child.id in SECONDARY_BUTTON_IDS -> {
-                    child.background = buildSecondaryButtonDrawable(dp, strokePx)
-                    val btnTextColor = when (child.id) {
-                        R.id.sheet_btn_check_update,
-                        R.id.sheet_btn_remote_hub,
-                        R.id.sheet_btn_backup_save_as,
-                        R.id.sheet_btn_lock_now,
-                        R.id.sheet_btn_donate -> accentColor
-                        R.id.sheet_btn_clear_cache,
-                        R.id.sheet_btn_reinstall_cli,
-                        R.id.sheet_btn_phantom_fix,
-                        R.id.sheet_btn_export_diagnostics -> textSecondary
-                        else -> textPrimary
-                    }
-                    child.setTextColor(btnTextColor)
-                }
-                child is TextView -> {
-                    if (child.id == R.id.txt_app_language_value ||
-                        child.id == R.id.txt_idle_sleep_value ||
-                        child.id == R.id.txt_lock_mode_value ||
-                        child.id == R.id.txt_lock_timeout_value
-                    ) {
-                        child.setTextColor(accentColor)
-                        continue
-                    }
-                    val current = child.currentTextColor
-                    val isSecondary = when {
-                        child.id == R.id.sheet_backup_status ||
-                            child.id == R.id.txt_status_resources ||
-                            child.id == R.id.txt_last_backup_info ||
-                            child.id == R.id.txt_webview_zoom_value ||
-                            child.id == R.id.summary_accounts ||
-                            child.id == R.id.summary_display ||
-                            child.id == R.id.summary_security ||
-                            child.id == R.id.summary_power ||
-                            child.id == R.id.summary_hub_tools ||
-                            child.id == R.id.summary_backup ||
-                            child.id == R.id.chevron_accounts ||
-                            child.id == R.id.chevron_display ||
-                            child.id == R.id.chevron_security ||
-                            child.id == R.id.chevron_power ||
-                            child.id == R.id.chevron_hub_tools ||
-                            child.id == R.id.chevron_backup -> true
-                        current == XML_TEXT_SECONDARY -> true
-                        current == XML_TEXT_PRIMARY -> false
-                        else -> colorDistance(current, textSecondary) < colorDistance(current, textPrimary)
-                    }
-                    child.setTextColor(if (isSecondary) textSecondary else textPrimary)
-                }
-            }
-            styleControlViewsRecursively(child, dp, strokePx)
-        }
+        val p = toAgyPalette()
+        btn.background = p.primaryButtonDrawable(dp)
+        btn.setTextColor(p.primaryForeground)
     }
 
     companion object {
         private const val PREFS_NAME = "antigravity_prefs"
         private const val KEY_THEME_JSON = "hub_theme_snapshot_json"
 
-        // The Control Center layout's built-in text colours
-        // (@color/agy_text_primary / @color/agy_text_secondary). A freshly
-        // inflated view carrying one of these keeps that role.
-        private val XML_TEXT_PRIMARY: Int = Color.parseColor("#E6EAF0")
-        private val XML_TEXT_SECONDARY: Int = Color.parseColor("#94A3B8")
+        private val XML_TEXT_PRIMARY_SET = setOf(
+            Color.parseColor("#E6EAF0"),
+            Color.parseColor("#F2F2F5")
+        )
+        private val XML_TEXT_SECONDARY_SET = setOf(
+            Color.parseColor("#94A3B8"),
+            Color.parseColor("#A0A0AB"),
+            Color.parseColor("#737380")
+        )
 
         private val PRIMARY_BUTTON_IDS = setOf(
             R.id.sheet_btn_add_account,
             R.id.sheet_btn_restore
         )
 
+        private val ACCENTED_BUTTON_IDS = setOf(
+            R.id.sheet_btn_remote_hub,
+            R.id.sheet_btn_check_update,
+            R.id.sheet_btn_backup_save_as,
+            R.id.sheet_btn_lock_now,
+            R.id.sheet_btn_donate
+        )
+
+        private val SUBTLE_BUTTON_IDS = setOf(
+            R.id.sheet_btn_clear_cache,
+            R.id.sheet_btn_reinstall_cli,
+            R.id.sheet_btn_phantom_fix,
+            R.id.sheet_btn_export_diagnostics,
+            R.id.sheet_btn_report_bug
+        )
+
         private val SECONDARY_BUTTON_IDS = setOf(
-            R.id.sheet_btn_reload,
-            R.id.sheet_btn_restart,
-            R.id.sheet_btn_terminal,
-            R.id.sheet_btn_browse_files,
             R.id.sheet_btn_logs,
             R.id.sheet_btn_clear_cache,
             R.id.sheet_btn_check_update,
@@ -295,8 +139,300 @@ data class HubThemeSnapshot(
             R.id.sheet_btn_change_credential,
             R.id.sheet_btn_lock_now,
             R.id.sheet_btn_export_diagnostics,
-            R.id.sheet_btn_donate
+            R.id.sheet_btn_report_bug,
+            R.id.sheet_btn_donate,
+            R.id.btn_proxy_install_core,
+            R.id.btn_proxy_import_core,
+            R.id.btn_proxy_paste,
+            R.id.btn_proxy_scan_qr,
+            R.id.btn_proxy_sub,
+            R.id.btn_proxy_ping
         )
+
+        private val SELECTOR_ROW_IDS = setOf(
+            R.id.row_app_language,
+            R.id.row_lock_mode,
+            R.id.row_lock_timeout,
+            R.id.row_idle_sleep
+        )
+
+        private val SECTION_CARD_IDS = setOf(
+            R.id.card_section_accounts,
+            R.id.card_section_display,
+            R.id.card_section_security,
+            R.id.card_section_power,
+            R.id.card_section_proxy,
+            R.id.card_section_hub_tools,
+            R.id.card_section_backup
+        )
+
+        private val MUTED_PANEL_IDS = setOf(
+            R.id.metric_tile_app,
+            R.id.metric_tile_hub,
+            R.id.metric_tile_cli,
+            R.id.panel_display_zoom,
+            R.id.panel_proxy_status,
+            R.id.panel_proxy_core,
+            R.id.panel_proxy_routing
+        )
+
+        private val QUICK_DOCK_ITEM_IDS = setOf(
+            R.id.sheet_btn_reload,
+            R.id.sheet_btn_restart,
+            R.id.sheet_btn_terminal,
+            R.id.sheet_btn_browse_files
+        )
+
+        private val DIVIDER_IDS = setOf(
+            R.id.sheet_header_divider,
+            R.id.dock_div_1,
+            R.id.dock_div_2,
+            R.id.dock_div_3,
+            R.id.div_accounts,
+            R.id.div_display,
+            R.id.div_security,
+            R.id.div_power,
+            R.id.div_proxy,
+            R.id.div_hub_tools,
+            R.id.div_backup
+        )
+
+        private val SUMMARY_PILL_IDS = setOf(
+            R.id.summary_accounts,
+            R.id.summary_display,
+            R.id.summary_security,
+            R.id.summary_power,
+            R.id.summary_proxy,
+            R.id.summary_hub_tools,
+            R.id.summary_backup
+        )
+
+        private val SECTION_ICON_BADGE_IDS = setOf(
+            R.id.icon_badge_accounts,
+            R.id.icon_badge_display,
+            R.id.icon_badge_security,
+            R.id.icon_badge_power,
+            R.id.icon_badge_proxy,
+            R.id.icon_badge_hub_tools,
+            R.id.icon_badge_backup
+        )
+
+        private val CHEVRON_IDS = setOf(
+            R.id.chevron_accounts,
+            R.id.chevron_display,
+            R.id.chevron_security,
+            R.id.chevron_power,
+            R.id.chevron_proxy,
+            R.id.chevron_hub_tools,
+            R.id.chevron_backup
+        )
+
+        private val ACCENT_VALUE_IDS = setOf(
+            R.id.txt_app_language_value,
+            R.id.txt_idle_sleep_value,
+            R.id.txt_lock_mode_value,
+            R.id.txt_lock_timeout_value
+        )
+
+        private val MUTED_TEXT_IDS = setOf(
+            R.id.sheet_header_version_pill,
+            R.id.txt_status_endpoint,
+            R.id.txt_status_resources,
+            R.id.txt_metric_app_label,
+            R.id.txt_metric_hub_label,
+            R.id.txt_metric_cli_label,
+            R.id.txt_last_backup_info,
+            R.id.sheet_txt_app_version,
+            R.id.txt_proxy_core_status,
+            R.id.txt_proxy_profiles_empty,
+            R.id.sheet_backup_status
+        )
+
+        /**
+         * Applies the complete authentic Antigravity UI (Jetski) design token palette
+         * to the redesigned Control Center sheet (works both with and without a cached Hub snapshot).
+         */
+        fun applyPaletteToControlSheet(root: View, p: AgyPalette) {
+            val dp = root.resources.displayMetrics.density
+            root.background = p.sheetBackgroundDrawable(dp)
+            root.clipToOutline = true
+
+            root.findViewById<View>(R.id.sheet_hero_glow)?.background = p.heroGlowDrawable(dp)
+            root.findViewById<View>(R.id.sheet_drag_handle)?.background = p.dragHandleDrawable(dp)
+
+            root.findViewById<View>(R.id.sheet_brand_badge)?.background = p.iconBadgeDrawable(dp, active = false)
+            root.findViewById<ImageView>(R.id.sheet_brand_icon)?.imageTintList =
+                ColorStateList.valueOf(p.foreground)
+            root.findViewById<TextView>(R.id.sheet_title_text)?.setTextColor(p.foreground)
+            root.findViewById<ImageButton>(R.id.sheet_btn_search_toggle)?.apply {
+                background = p.headerIconButtonDrawable(dp, active = false)
+                imageTintList = ColorStateList.valueOf(p.secondaryForeground)
+            }
+            root.findViewById<ImageButton>(R.id.sheet_btn_collapse_all)?.apply {
+                background = p.headerIconButtonDrawable(dp, active = false)
+                imageTintList = ColorStateList.valueOf(p.secondaryForeground)
+            }
+
+            // FastPick command filter bar
+            root.findViewById<View>(R.id.sheet_fastpick_bar)?.background = p.fastPickDrawable(dp, focused = false)
+            root.findViewById<ImageView>(R.id.sheet_fastpick_icon)?.imageTintList =
+                ColorStateList.valueOf(p.mutedForeground)
+            root.findViewById<EditText>(R.id.sheet_fastpick_input)?.apply {
+                setTextColor(p.foreground)
+                setHintTextColor(p.mutedForeground)
+            }
+            root.findViewById<TextView>(R.id.sheet_fastpick_count)?.apply {
+                background = p.statusPillDrawable(dp, p.primary, neutral = true)
+                setTextColor(p.secondaryForeground)
+            }
+            root.findViewById<ImageButton>(R.id.sheet_fastpick_clear)?.imageTintList =
+                ColorStateList.valueOf(p.mutedForeground)
+            root.findViewById<TextView>(R.id.sheet_fastpick_empty)?.apply {
+                background = p.sectionCardDrawable(dp, expanded = false)
+                setTextColor(p.secondaryForeground)
+            }
+
+            // Component #1: Workspace Status Inset Shell + Pane
+            root.findViewById<View>(R.id.card_status_shell)?.background = p.insetShellDrawable(dp)
+            root.findViewById<View>(R.id.card_status_pane)?.background = p.insetPaneDrawable(dp)
+            root.findViewById<ImageButton>(R.id.btn_status_refresh)?.imageTintList =
+                ColorStateList.valueOf(p.secondaryForeground)
+            root.findViewById<TextView>(R.id.badge_hub_live)?.apply {
+                background = p.statusPillDrawable(dp, p.mutedForeground, neutral = true)
+                setTextColor(p.secondaryForeground)
+            }
+
+            // Component #11: Quick Actions Selection Pill Dock
+            root.findViewById<View>(R.id.dock_quick_actions)?.background = p.selectionPillDockDrawable(dp)
+            for (dockId in QUICK_DOCK_ITEM_IDS) {
+                root.findViewById<View>(dockId)?.background = p.dockTileRippleDrawable(dp)
+            }
+            listOf(
+                R.id.icon_quick_reload,
+                R.id.icon_quick_restart,
+                R.id.icon_quick_terminal,
+                R.id.icon_quick_files
+            ).forEach { id ->
+                root.findViewById<ImageView>(id)?.imageTintList = ColorStateList.valueOf(p.foreground)
+            }
+            listOf(
+                R.id.label_quick_reload,
+                R.id.label_quick_restart,
+                R.id.label_quick_terminal,
+                R.id.label_quick_files
+            ).forEach { id ->
+                root.findViewById<TextView>(id)?.setTextColor(p.secondaryForeground)
+            }
+
+            // Section cards, icon badges, chevrons, summary pills
+            for (cardId in SECTION_CARD_IDS) {
+                root.findViewById<View>(cardId)?.background = p.sectionCardDrawable(dp, expanded = false)
+            }
+            for (badgeId in SECTION_ICON_BADGE_IDS) {
+                val badge = root.findViewById<ViewGroup>(badgeId) ?: continue
+                badge.background = p.iconBadgeDrawable(dp, active = false)
+                val icon = badge.getChildAt(0) as? ImageView
+                icon?.imageTintList = ColorStateList.valueOf(p.secondaryForeground)
+            }
+            for (chevId in CHEVRON_IDS) {
+                root.findViewById<ImageView>(chevId)?.imageTintList = ColorStateList.valueOf(p.mutedForeground)
+            }
+            for (sumId in SUMMARY_PILL_IDS) {
+                root.findViewById<TextView>(sumId)?.apply {
+                    background = p.statusPillDrawable(dp, p.secondaryForeground, neutral = true)
+                    setTextColor(p.secondaryForeground)
+                }
+            }
+            for (panelId in MUTED_PANEL_IDS) {
+                root.findViewById<View>(panelId)?.background = p.mutedTileDrawable(dp)
+            }
+            for (divId in DIVIDER_IDS) {
+                root.findViewById<View>(divId)?.setBackgroundColor(p.border)
+            }
+
+            // Glass Toast Overlay
+            root.findViewById<View>(R.id.sheet_glass_toast)?.background = p.glassToastDrawable(dp)
+            root.findViewById<TextView>(R.id.sheet_toast_text)?.setTextColor(p.foreground)
+
+            // Style recursive interactive controls (switches, seekbars, buttons, rows, text)
+            styleControlViewsRecursively(root, p, dp)
+        }
+
+        private fun styleControlViewsRecursively(view: View, p: AgyPalette, dp: Float) {
+            if (view !is ViewGroup) return
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                when {
+                    child is LinearLayout && child.id in SELECTOR_ROW_IDS -> {
+                        child.background = p.mutedTileDrawable(dp, radiusDp = 11f)
+                    }
+                    child is Switch -> {
+                        p.applyToSwitch(child, subtleText = child.id == R.id.switch_notify_foreground)
+                    }
+                    child is SeekBar -> {
+                        child.progressTintList = ColorStateList.valueOf(p.primary)
+                        child.thumbTintList = ColorStateList.valueOf(p.primary)
+                        child.progressBackgroundTintList = ColorStateList.valueOf(p.border)
+                    }
+                    child is TextView && child.id in PRIMARY_BUTTON_IDS -> {
+                        child.background = p.primaryButtonDrawable(dp)
+                        child.setTextColor(p.primaryForeground)
+                    }
+                    child is TextView && child.id in SECONDARY_BUTTON_IDS -> {
+                        val accented = child.id in ACCENTED_BUTTON_IDS
+                        child.background = p.secondaryButtonDrawable(dp, accented = accented)
+                        child.setTextColor(
+                            when {
+                                accented -> p.primary
+                                child.id in SUBTLE_BUTTON_IDS -> p.secondaryForeground
+                                else -> p.foreground
+                            }
+                        )
+                    }
+                    child is TextView -> {
+                        if (child.id == R.id.sheet_brand_badge ||
+                            child.id == R.id.sheet_title_text ||
+                            child.id == R.id.sheet_toast_text ||
+                            child.id == R.id.sheet_fastpick_count ||
+                            child.id == R.id.sheet_fastpick_empty ||
+                            child.id == R.id.badge_hub_live ||
+                            child.id in SUMMARY_PILL_IDS ||
+                            child.id == R.id.label_quick_reload ||
+                            child.id == R.id.label_quick_restart ||
+                            child.id == R.id.label_quick_terminal ||
+                            child.id == R.id.label_quick_files ||
+                            child.id == R.id.zoom_preset_85 ||
+                            child.id == R.id.zoom_preset_100 ||
+                            child.id == R.id.zoom_preset_115 ||
+                            child.id == R.id.zoom_preset_125
+                        ) {
+                            continue
+                        }
+                        if (child.id in ACCENT_VALUE_IDS) {
+                            child.setTextColor(p.primary)
+                            continue
+                        }
+                        if (child.id == R.id.txt_webview_zoom_value) {
+                            child.background = p.statusPillDrawable(dp, p.primary, neutral = false)
+                            child.setTextColor(p.primary)
+                            continue
+                        }
+                        if (child.id in MUTED_TEXT_IDS) {
+                            child.setTextColor(p.mutedForeground)
+                            continue
+                        }
+                        val current = child.currentTextColor
+                        val isSecondary = when {
+                            current in XML_TEXT_SECONDARY_SET -> true
+                            current in XML_TEXT_PRIMARY_SET -> false
+                            else -> colorDistance(current, p.secondaryForeground) < colorDistance(current, p.foreground)
+                        }
+                        child.setTextColor(if (isSecondary) p.secondaryForeground else p.foreground)
+                    }
+                }
+                styleControlViewsRecursively(child, p, dp)
+            }
+        }
 
         @Volatile
         private var cachedRawJson: String? = null
@@ -328,14 +464,14 @@ data class HubThemeSnapshot(
         }
 
         private fun fromJson(json: JSONObject): HubThemeSnapshot {
-            val surface = parseCssColor(json.optString("surfaceBg")) ?: Color.parseColor("#11141A")
+            val surface = parseCssColor(json.optString("surfaceBg")) ?: Color.parseColor("#070708")
             // Always derive polarity from the actual rendered surface so a stale or
             // mismatched JS isDark flag can never paint dark text on a dark sheet.
             val dark = isColorDark(surface)
-            val defaultCard = if (dark) Color.parseColor("#1A1F29") else Color.parseColor("#F8FAFC")
-            val defaultBorder = if (dark) Color.parseColor("#2E3646") else Color.parseColor("#CBD5E1")
-            val defaultTextPri = if (dark) Color.parseColor("#F2F5FA") else Color.parseColor("#0F172A")
-            val defaultTextSec = if (dark) Color.parseColor("#9AA4B2") else Color.parseColor("#475569")
+            val defaultCard = if (dark) Color.parseColor("#131316") else Color.parseColor("#FFFFFF")
+            val defaultBorder = if (dark) Color.parseColor("#232329") else Color.parseColor("#E4E4E7")
+            val defaultTextPri = if (dark) Color.parseColor("#F2F2F5") else Color.parseColor("#0A0A0C")
+            val defaultTextSec = if (dark) Color.parseColor("#A0A0AB") else Color.parseColor("#52525B")
 
             val rawCard = parseCssColor(json.optString("cardBg"))
             val card = if (rawCard != null && isColorDark(rawCard) == dark) rawCard else defaultCard
@@ -345,7 +481,7 @@ data class HubThemeSnapshot(
             val accent = if (rawAccent != null && isUsableAccent(rawAccent, surface, card)) {
                 rawAccent
             } else {
-                Color.parseColor("#3B82F6")
+                Color.parseColor("#2F71E3")
             }
             val rawTextPri = parseCssColor(json.optString("textPrimary"))
             val textPri = if (
@@ -360,7 +496,7 @@ data class HubThemeSnapshot(
                 contrastRatio(rawTextSec, card) >= 4.5
             ) rawTextSec else defaultTextSec
             val borderW = json.optDouble("borderWidthDp", 1.0).toFloat().coerceIn(0.5f, 3f)
-            val radius = json.optDouble("cornerRadiusDp", 18.0).toFloat().coerceIn(8f, 28f)
+            val radius = json.optDouble("cornerRadiusDp", 16.0).toFloat().coerceIn(8f, 28f)
             val shadow = json.optDouble("shadowDp", 12.0).toFloat().coerceIn(4f, 24f)
             return HubThemeSnapshot(
                 surfaceBg = surface,
@@ -401,15 +537,6 @@ data class HubThemeSnapshot(
             val chroma = maxOf(r, g, b) - minOf(r, g, b)
             if (chroma < 35) return false
             return colorDistance(color, surfaceBg) >= 75 && colorDistance(color, cardBg) >= 60
-        }
-
-        private fun blendColors(base: Int, tint: Int, tintRatio: Float): Int {
-            val t = tintRatio.coerceIn(0f, 1f)
-            val inv = 1f - t
-            val r = (Color.red(base) * inv + Color.red(tint) * t).roundToInt().coerceIn(0, 255)
-            val g = (Color.green(base) * inv + Color.green(tint) * t).roundToInt().coerceIn(0, 255)
-            val b = (Color.blue(base) * inv + Color.blue(tint) * t).roundToInt().coerceIn(0, 255)
-            return Color.rgb(r, g, b)
         }
 
         private fun colorDistance(a: Int, b: Int): Int {

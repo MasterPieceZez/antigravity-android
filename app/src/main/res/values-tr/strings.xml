@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">İndiriliyor… %1$.1f MB • %2$s</string>
     <string name="agy_prog_upd_verifying">SHA-256 doğrulanıyor…</string>
     <string name="agy_prog_upd_verified">Doğrulandı</string>
+    <string name="agy_cc_search_hint">Ayarları ve işlemleri filtrele…</string>
+    <string name="agy_cc_search_empty">Eşleşen ayar bulunamadı</string>
+    <string name="agy_cc_metric_app_ram">Uyg. RAM</string>
+    <string name="agy_cc_metric_hub_ram">Hub RAM</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">Durum yenilendi</string>
+    <string name="agy_cc_toast_status_copied">Durum özeti kopyalandı</string>
+    <string name="agy_cc_toast_zoom_preset">Metin ölçeği %1$d%% olarak ayarlandı</string>
+    <string name="agy_cc_cd_search">Ayarları filtrele</string>
+    <string name="agy_cc_cd_collapse_all">Tüm bölümleri daralt</string>
+    <string name="agy_cc_cd_refresh">Durumu yenile</string>
+    <string name="agy_cc_status_online">Çevrimiçi</string>
+    <string name="agy_cc_status_offline">Çevrimdışı</string>
+    <string name="agy_cc_status_checking">Kontrol…</string>
+    <string name="agy_changelog_v133_beta2_body">• Gerçek Antigravity UI bileşenleri ve tokenlarıyla Kontrol Merkezi baştan tasarlandı (gömülü durum paneli, canlı metrik ızgarası, hızlı işlem çubuğu)\n• Akıcı akordeon animasyonları, canlı durum halkaları, yükleme parıltısı ve sayfa içi cam bildirimler\n• Kullanım iyileştirmeleri: FastPick canlı ayar filtresi, tek dokunuşla tümünü daraltma, durum yenileme/kopyalama, hızlı yakınlaştırma düğmeleri ve renkli proxy gecikme rozetleri\n• Onyx Dark, Classic Dark ve Light temalarıyla tam otomatik uyum</string>
 </resources>

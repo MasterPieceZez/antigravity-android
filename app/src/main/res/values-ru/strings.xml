@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">Загрузка… %1$.1f МБ • %2$s</string>
     <string name="agy_prog_upd_verifying">Проверка SHA-256…</string>
     <string name="agy_prog_upd_verified">Проверено</string>
+    <string name="agy_cc_search_hint">Фильтр настроек и действий…</string>
+    <string name="agy_cc_search_empty">Совпадающие настройки не найдены</string>
+    <string name="agy_cc_metric_app_ram">ОЗУ прил.</string>
+    <string name="agy_cc_metric_hub_ram">ОЗУ Hub</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">Статус обновлён</string>
+    <string name="agy_cc_toast_status_copied">Сводка статуса скопирована</string>
+    <string name="agy_cc_toast_zoom_preset">Масштаб текста: %1$d%%</string>
+    <string name="agy_cc_cd_search">Фильтр настроек</string>
+    <string name="agy_cc_cd_collapse_all">Свернуть все разделы</string>
+    <string name="agy_cc_cd_refresh">Обновить статус</string>
+    <string name="agy_cc_status_online">В сети</string>
+    <string name="agy_cc_status_offline">Офлайн</string>
+    <string name="agy_cc_status_checking">Проверка…</string>
+    <string name="agy_changelog_v133_beta2_body" formatted="false">• Полный редизайн Центра управления на базе оригинальных компонентов и токенов Antigravity UI (врезная панель статуса, сетка живых метрик, панель быстрых действий)\n• Плавные анимации разделов, живые индикаторы, скелетная загрузка и встроенные стеклянные уведомления\n• Улучшения удобства: живой поиск FastPick, свернуть всё в 1 тап, обновление и копирование статуса, пресеты масштаба (85%–125%) и цветные бейджи пинга прокси\n• Автоматическая синхронизация с темами Onyx Dark, Classic Dark и Light</string>
 </resources>

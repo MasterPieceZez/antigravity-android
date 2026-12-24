@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">डाउनलोड हो रहा है… %1$.1f MB • %2$s</string>
     <string name="agy_prog_upd_verifying">SHA-256 सत्यापित हो रहा है…</string>
     <string name="agy_prog_upd_verified">सत्यापित</string>
+    <string name="agy_cc_search_hint">सेटिंग्स और एक्शन खोजें…</string>
+    <string name="agy_cc_search_empty">कोई मिलती सेटिंग नहीं मिली</string>
+    <string name="agy_cc_metric_app_ram">ऐप RAM</string>
+    <string name="agy_cc_metric_hub_ram">हब RAM</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">स्थिति ताज़ा की गई</string>
+    <string name="agy_cc_toast_status_copied">स्थिति सारांश कॉपी किया गया</string>
+    <string name="agy_cc_toast_zoom_preset">टेक्स्ट स्केल %1$d%% पर सेट किया गया</string>
+    <string name="agy_cc_cd_search">सेटिंग्स फ़िल्टर करें</string>
+    <string name="agy_cc_cd_collapse_all">सभी अनुभाग बंद करें</string>
+    <string name="agy_cc_cd_refresh">स्थिति ताज़ा करें</string>
+    <string name="agy_cc_status_online">ऑनलाइन</string>
+    <string name="agy_cc_status_offline">ऑफ़लाइन</string>
+    <string name="agy_cc_status_checking">जाँच हो रही है…</string>
+    <string name="agy_changelog_v133_beta2_body">• असली Antigravity UI कंपोनेंट्स और टोकन के साथ कंट्रोल सेंटर का पूरा नया डिज़ाइन (इनसेट स्टेटस शेल, लाइव मीट्रिक ग्रिड और क्विक एक्शन डॉक)\n• स्मूद अकॉर्डियन एनिमेशन, लाइव पिंग इंडिकेटर, लोडिंग शिमर और इन-शीट ग्लास टोस्ट\n• नई QoL सुविधाएँ: FastPick लाइव सेटिंग्स फ़िल्टर, 1-टैप कोलैप्स ऑल, स्टेटस रिफ्रेश/कॉपी, ज़ूम प्रीसेट चिप्स और रंग-कोडित प्रॉक्सी लेटेंसी बैज\n• Onyx Dark, Classic Dark और Light थीम के साथ स्वतः सिंक</string>
 </resources>

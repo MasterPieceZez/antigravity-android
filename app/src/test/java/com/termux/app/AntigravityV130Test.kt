@@ -471,8 +471,8 @@ class AntigravityV130RobolectricTest {
         context.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         val palette = AntigravityDialogHelper.resolvePalette(context)
         assertTrue(palette.isDark)
-        assertEquals(android.graphics.Color.parseColor("#14171D"), palette.surfaceBg)
-        assertEquals(android.graphics.Color.parseColor("#3B82F6"), palette.accentColor)
+        assertEquals(android.graphics.Color.parseColor("#0E0E11"), palette.surfaceBg)
+        assertEquals(android.graphics.Color.parseColor("#2F71E3"), palette.accentColor)
     }
 
     @Test
@@ -835,5 +835,82 @@ class AntigravityV130RobolectricTest {
         assertTrue("Expected pad width >= 200dp (${200 * dp}), was ${pad.measuredWidth}", pad.measuredWidth >= (200 * dp).toInt())
         assertTrue("Expected root width >= 200dp (${200 * dp}), was ${root.measuredWidth}", root.measuredWidth >= (200 * dp).toInt())
         assertTrue("Expected all 3 keys strictly inside firstRow: k0=${k0.left}, k2=${k2.right}, row=${firstRow.width}", k0.left >= 0 && k1.left > k0.right && k2.right <= firstRow.width)
+    }
+
+    @Test
+    fun controlCenterRedesign_tokensFastPickAndLayoutStructureWorkCleanly() {
+        // 1. Default Onyx Dark palette & Light / Classic Dark derivation from HubThemeSnapshot
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val defaultPalette = AgyPalette.resolve(ctx)
+        assertTrue(defaultPalette.isDark)
+        assertEquals(AgyPalette.ONYX_DARK.primary, defaultPalette.primary)
+
+        val lightSnap = HubThemeSnapshot.saveAndParse(
+            ctx,
+            org.json.JSONObject()
+                .put("surfaceBg", "#FFFFFF")
+                .put("cardBg", "#FFFFFF")
+                .put("borderColor", "#E4E4E7")
+                .put("accentColor", "#2F71E3")
+        )
+        assertNotNull(lightSnap)
+        val lightPalette = AgyPalette.fromSnapshot(lightSnap)
+        assertFalse(lightPalette.isDark)
+        assertEquals(android.graphics.Color.parseColor("#2F71E3"), lightPalette.primary)
+
+        // 2. FastPick live query matcher handles multi-term and keyword matching
+        assertTrue(ControlCenterSheetController.matchesFastPickQuery("", "Display", "zoom rtl", "Scale"))
+        assertTrue(ControlCenterSheetController.matchesFastPickQuery("vless ping", "V2Ray / Proxy", "v2ray xray vless ping", "Test Ping"))
+        assertTrue(ControlCenterSheetController.matchesFastPickQuery("ZOOM 100", "Display & Language", "zoom", "100%"))
+        assertFalse(ControlCenterSheetController.matchesFastPickQuery("biometric", "V2Ray / Proxy", "v2ray xray", "Profiles"))
+
+        // 3. Redesigned Control Center XML contains all new Antigravity UI components
+        val layoutFile = listOf(
+            File("src/main/res/layout/bottom_sheet_antigravity_controls.xml"),
+            File("app/src/main/res/layout/bottom_sheet_antigravity_controls.xml")
+        ).firstOrNull { it.isFile }
+        assertNotNull(layoutFile)
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(layoutFile!!)
+
+        fun findById(root: org.w3c.dom.Node, idName: String): org.w3c.dom.Element? {
+            if (root is org.w3c.dom.Element) {
+                val idAttr = root.getAttribute("android:id")
+                if (idAttr == "@+id/$idName" || idAttr == "@id/$idName") return root
+            }
+            val children = root.childNodes
+            for (i in 0 until children.length) {
+                findById(children.item(i), idName)?.let { return it }
+            }
+            return null
+        }
+
+        val root = doc.documentElement
+        listOf(
+            "sheet_overlay_root",
+            "sheet_hero_glow",
+            "sheet_btn_search_toggle",
+            "sheet_btn_collapse_all",
+            "sheet_fastpick_bar",
+            "sheet_fastpick_input",
+            "card_status_shell",
+            "card_status_pane",
+            "btn_status_refresh",
+            "dot_hub_ping",
+            "grid_status_metrics",
+            "metric_tile_app",
+            "metric_tile_hub",
+            "metric_tile_cli",
+            "dock_quick_actions",
+            "zoom_preset_85",
+            "zoom_preset_100",
+            "zoom_preset_115",
+            "zoom_preset_125",
+            "sheet_glass_toast"
+        ).forEach { id ->
+            assertNotNull("Expected redesigned Control Center id '$id'", findById(root, id))
+        }
     }
 }

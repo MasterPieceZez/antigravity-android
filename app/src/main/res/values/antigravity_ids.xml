@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="agy_tag_height_anim" type="id" />
+    <item name="agy_tag_ping_anim" type="id" />
+    <item name="agy_tag_toast_hide" type="id" />
+</resources>

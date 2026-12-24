@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">正在下载… %1$.1f MB • %2$s</string>
     <string name="agy_prog_upd_verifying">正在验证 SHA-256…</string>
     <string name="agy_prog_upd_verified">已验证</string>
+    <string name="agy_cc_search_hint">筛选设置与操作…</string>
+    <string name="agy_cc_search_empty">未找到匹配的设置</string>
+    <string name="agy_cc_metric_app_ram">应用内存</string>
+    <string name="agy_cc_metric_hub_ram">Hub 内存</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">状态已刷新</string>
+    <string name="agy_cc_toast_status_copied">已复制状态摘要</string>
+    <string name="agy_cc_toast_zoom_preset">文本缩放已设为 %1$d%%</string>
+    <string name="agy_cc_cd_search">筛选设置</string>
+    <string name="agy_cc_cd_collapse_all">折叠全部</string>
+    <string name="agy_cc_cd_refresh">刷新状态</string>
+    <string name="agy_cc_status_online">在线</string>
+    <string name="agy_cc_status_offline">离线</string>
+    <string name="agy_cc_status_checking">检测中…</string>
+    <string name="agy_changelog_v133_beta2_body" formatted="false">• 采用原生 Antigravity UI 设计规范与组件全面重塑控制中心（内嵌状态面板、实时指标网格、快捷操作栏与侧栏式账号/代理条目）\n• 丝滑指数缓动折叠动画、实时脉冲状态点、骨架屏微光与面板内毛玻璃轻提示\n• 实用体验升级：FastPick 实时设置筛选、一键折叠全部、状态刷新与点击复制、WebView 缩放快捷预设（85%–125%）以及彩色代理延迟标签\n• 自动适配 Onyx Dark、Classic Dark 与 Light 主题</string>
 </resources>

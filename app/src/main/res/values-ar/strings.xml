@@ -542,4 +542,19 @@
     <string name="agy_prog_upd_downloading">جارٍ التنزيل… %1$.1f ميجابايت • %2$s</string>
     <string name="agy_prog_upd_verifying">جارٍ التحقق من SHA-256…</string>
     <string name="agy_prog_upd_verified">تم التحقق</string>
+    <string name="agy_cc_search_hint">تصفية الإعدادات والإجراءات…</string>
+    <string name="agy_cc_search_empty">لم يتم العثور على إعدادات مطابقة</string>
+    <string name="agy_cc_metric_app_ram">ذاكرة التطبيق</string>
+    <string name="agy_cc_metric_hub_ram">ذاكرة Hub</string>
+    <string name="agy_cc_metric_cli">CLI</string>
+    <string name="agy_cc_toast_refreshed">تم تحديث الحالة</string>
+    <string name="agy_cc_toast_status_copied">تم نسخ ملخص الحالة</string>
+    <string name="agy_cc_toast_zoom_preset">تم ضبط حجم النص على %1$d%%</string>
+    <string name="agy_cc_cd_search">تصفية الإعدادات</string>
+    <string name="agy_cc_cd_collapse_all">طي جميع الأقسام</string>
+    <string name="agy_cc_cd_refresh">تحديث الحالة</string>
+    <string name="agy_cc_status_online">متصل</string>
+    <string name="agy_cc_status_offline">غير متصل</string>
+    <string name="agy_cc_status_checking">جارٍ الفحص…</string>
+    <string name="agy_changelog_v133_beta2_body">• إعادة تصميم مركز التحكم بالكامل بمكونات وألوان Antigravity UI الأصلية مع لوحة حالة مدمجة ومقاييس مباشرة وشريط إجراءات سريع\n• رسوم متحركة سلسة لفتح الأقسام وحلقات الحالة الحية وتنبيهات زجاجية داخل اللوحة\n• تحسينات عملية: بحث FastPick الفوري في الإعدادات، طي الكل بلمسة واحدة، نسخ وتحديث الحالة، خيارات سريعة لحجم النص، وشارات زمن استجابة البروكسي الملونة\n• توافق تلقائي كامل مع ثيمات Onyx Dark وClassic Dark وLight ودعم RTL</string>
 </resources>
