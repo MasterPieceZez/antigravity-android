@@ -56,14 +56,14 @@ object AntigravityDialogHelper {
             )
         }
         return Palette(
-            surfaceBg = Color.parseColor("#0E0E11"),
-            cardBg = Color.parseColor("#131316"),
-            borderColor = Color.parseColor("#232329"),
+            surfaceBg = Color.parseColor("#111111"),
+            cardBg = Color.parseColor("#161616"),
+            borderColor = Color.parseColor("#272727"),
             borderWidthDp = 1f,
-            cornerRadiusDp = 16f,
-            accentColor = Color.parseColor("#2F71E3"),
-            textPrimary = Color.parseColor("#F2F2F5"),
-            textSecondary = Color.parseColor("#A0A0AB"),
+            cornerRadiusDp = 14f,
+            accentColor = Color.parseColor("#EDEDED"),
+            textPrimary = Color.parseColor("#EFEFEF"),
+            textSecondary = Color.parseColor("#9C9C9C"),
             isDark = true
         )
     }

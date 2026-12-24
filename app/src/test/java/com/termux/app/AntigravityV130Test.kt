@@ -471,8 +471,8 @@ class AntigravityV130RobolectricTest {
         context.getSharedPreferences("antigravity_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         val palette = AntigravityDialogHelper.resolvePalette(context)
         assertTrue(palette.isDark)
-        assertEquals(android.graphics.Color.parseColor("#0E0E11"), palette.surfaceBg)
-        assertEquals(android.graphics.Color.parseColor("#2F71E3"), palette.accentColor)
+        assertEquals(android.graphics.Color.parseColor("#111111"), palette.surfaceBg)
+        assertEquals(android.graphics.Color.parseColor("#EDEDED"), palette.accentColor)
     }
 
     @Test
@@ -857,7 +857,7 @@ class AntigravityV130RobolectricTest {
         assertNotNull(lightSnap)
         val lightPalette = AgyPalette.fromSnapshot(lightSnap)
         assertFalse(lightPalette.isDark)
-        assertEquals(android.graphics.Color.parseColor("#2F71E3"), lightPalette.primary)
+        assertEquals(AgyPalette.LIGHT.primary, lightPalette.primary)
 
         // 2. FastPick live query matcher handles multi-term and keyword matching
         assertTrue(ControlCenterSheetController.matchesFastPickQuery("", "Display", "zoom rtl", "Scale"))

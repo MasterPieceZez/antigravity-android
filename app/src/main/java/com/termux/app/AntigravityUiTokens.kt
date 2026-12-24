@@ -7,12 +7,12 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.widget.Switch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Authentic Antigravity UI (Jetski) design tokens & layered drawable builders
- * supporting Onyx Dark, Classic Dark, Light, and live HubThemeSnapshot adaptation.
+ * Authentic Antigravity UI monochrome neutral design tokens & drawable builders.
+ * Strictly neutral grayscale surfaces (R == G == B, zero blue/purple/neon tint)
+ * matching the real Antigravity mobile Hub UI across Dark and Light modes.
  */
 data class AgyPalette(
     val isDark: Boolean,
@@ -40,130 +40,94 @@ data class AgyPalette(
     val syntaxBg: Int
 ) {
     companion object {
-        // Authentic Onyx Dark tokens (default)
+        // Pure Neutral Carbon Dark (zero blue/purple cast; R == G == B)
         val ONYX_DARK = AgyPalette(
             isDark = true,
-            shell = Color.parseColor("#050506"),
-            background = Color.parseColor("#070708"),
-            sidebar = Color.parseColor("#0E0E11"),
-            muted = Color.parseColor("#121215"),
-            card = Color.parseColor("#131316"),
-            secondary = Color.parseColor("#1E1E22"),
-            border = Color.parseColor("#1D1D21"),
-            cardBorder = Color.parseColor("#232329"),
-            cardEdge = Color.argb(26, 255, 255, 255),
-            glassBg = Color.argb(218, 22, 22, 27),
-            glassBorder = Color.argb(28, 255, 255, 255),
-            glassHighlight = Color.argb(20, 255, 255, 255),
-            foreground = Color.parseColor("#F2F2F5"),
-            secondaryForeground = Color.parseColor("#A0A0AB"),
-            mutedForeground = Color.parseColor("#737380"),
-            primary = Color.parseColor("#2F71E3"),
-            primaryForeground = Color.WHITE,
-            success = Color.parseColor("#7AAE66"),
-            warning = Color.parseColor("#E8975F"),
-            error = Color.parseColor("#DE5555"),
-            link = Color.parseColor("#6A9FCB"),
-            syntaxBg = Color.parseColor("#111114")
+            shell = Color.parseColor("#080808"),
+            background = Color.parseColor("#0D0D0D"),
+            sidebar = Color.parseColor("#111111"),
+            muted = Color.parseColor("#121212"),
+            card = Color.parseColor("#161616"),
+            secondary = Color.parseColor("#212121"),
+            border = Color.parseColor("#212121"),
+            cardBorder = Color.parseColor("#272727"),
+            cardEdge = Color.parseColor("#2B2B2B"),
+            glassBg = Color.argb(242, 26, 26, 26),
+            glassBorder = Color.parseColor("#343434"),
+            glassHighlight = Color.argb(18, 255, 255, 255),
+            foreground = Color.parseColor("#EFEFEF"),
+            secondaryForeground = Color.parseColor("#9C9C9C"),
+            mutedForeground = Color.parseColor("#6E6E6E"),
+            primary = Color.parseColor("#EDEDED"),
+            primaryForeground = Color.parseColor("#0D0D0D"),
+            success = Color.parseColor("#73A962"),
+            warning = Color.parseColor("#CC925A"),
+            error = Color.parseColor("#C95C5C"),
+            link = Color.parseColor("#D4D4D4"),
+            syntaxBg = Color.parseColor("#111111")
         )
 
-        // Authentic Classic Dark (#101010) tokens
+        // Pure Neutral Classic Dark (#101010)
         val CLASSIC_DARK = AgyPalette(
             isDark = true,
-            shell = Color.parseColor("#0A0A0A"),
+            shell = Color.parseColor("#0B0B0B"),
             background = Color.parseColor("#101010"),
-            sidebar = Color.parseColor("#151515"),
+            sidebar = Color.parseColor("#141414"),
             muted = Color.parseColor("#151515"),
-            card = Color.parseColor("#191919"),
-            secondary = Color.parseColor("#272727"),
-            border = Color.parseColor("#1F1F1F"),
-            cardBorder = Color.parseColor("#252525"),
-            cardEdge = Color.argb(23, 255, 255, 255),
-            glassBg = Color.argb(224, 25, 25, 25),
-            glassBorder = Color.argb(22, 255, 255, 255),
+            card = Color.parseColor("#1A1A1A"),
+            secondary = Color.parseColor("#252525"),
+            border = Color.parseColor("#242424"),
+            cardBorder = Color.parseColor("#2B2B2B"),
+            cardEdge = Color.parseColor("#303030"),
+            glassBg = Color.argb(244, 30, 30, 30),
+            glassBorder = Color.parseColor("#383838"),
             glassHighlight = Color.argb(16, 255, 255, 255),
-            foreground = Color.parseColor("#E6E6EA"),
-            secondaryForeground = Color.parseColor("#9D9D9D"),
-            mutedForeground = Color.parseColor("#75757C"),
-            primary = Color.parseColor("#2F71E3"),
-            primaryForeground = Color.WHITE,
-            success = Color.parseColor("#7AAE66"),
-            warning = Color.parseColor("#E8975F"),
-            error = Color.parseColor("#DE5555"),
-            link = Color.parseColor("#6A9FCB"),
+            foreground = Color.parseColor("#EBEBEB"),
+            secondaryForeground = Color.parseColor("#9A9A9A"),
+            mutedForeground = Color.parseColor("#6E6E6E"),
+            primary = Color.parseColor("#ECECEC"),
+            primaryForeground = Color.parseColor("#101010"),
+            success = Color.parseColor("#73A962"),
+            warning = Color.parseColor("#CC925A"),
+            error = Color.parseColor("#C95C5C"),
+            link = Color.parseColor("#D0D0D0"),
             syntaxBg = Color.parseColor("#141414")
         )
 
-        // Authentic Antigravity Light tokens
+        // Pure Neutral Light Paper
         val LIGHT = AgyPalette(
             isDark = false,
-            shell = Color.parseColor("#EEEEF2"),
+            shell = Color.parseColor("#F0F0F0"),
             background = Color.parseColor("#FFFFFF"),
-            sidebar = Color.parseColor("#F5F5F7"),
-            muted = Color.parseColor("#F7F7F9"),
-            card = Color.parseColor("#FFFFFF"),
-            secondary = Color.parseColor("#F1F2F5"),
-            border = Color.parseColor("#E4E4E7"),
-            cardBorder = Color.parseColor("#E4E4E7"),
-            cardEdge = Color.argb(24, 0, 0, 0),
-            glassBg = Color.argb(232, 255, 255, 255),
-            glassBorder = Color.argb(24, 10, 10, 12),
+            sidebar = Color.parseColor("#F7F7F7"),
+            muted = Color.parseColor("#F4F4F4"),
+            card = Color.parseColor("#FAFAFA"),
+            secondary = Color.parseColor("#EBEBEB"),
+            border = Color.parseColor("#E5E5E5"),
+            cardBorder = Color.parseColor("#E0E0E0"),
+            cardEdge = Color.parseColor("#DCDCDC"),
+            glassBg = Color.argb(244, 252, 252, 252),
+            glassBorder = Color.parseColor("#D8D8D8"),
             glassHighlight = Color.argb(230, 255, 255, 255),
-            foreground = Color.parseColor("#0A0A0C"),
-            secondaryForeground = Color.parseColor("#52525B"),
-            mutedForeground = Color.parseColor("#71717A"),
-            primary = Color.parseColor("#2F71E3"),
+            foreground = Color.parseColor("#111111"),
+            secondaryForeground = Color.parseColor("#5C5C5C"),
+            mutedForeground = Color.parseColor("#888888"),
+            primary = Color.parseColor("#171717"),
             primaryForeground = Color.WHITE,
-            success = Color.parseColor("#4D8B3B"),
-            warning = Color.parseColor("#C66B2B"),
-            error = Color.parseColor("#C93D3D"),
-            link = Color.parseColor("#2F71E3"),
-            syntaxBg = Color.parseColor("#F6F6F8")
+            success = Color.parseColor("#4B873A"),
+            warning = Color.parseColor("#B5692B"),
+            error = Color.parseColor("#BA3D3D"),
+            link = Color.parseColor("#262626"),
+            syntaxBg = Color.parseColor("#F5F5F5")
         )
 
         fun resolve(context: Context): AgyPalette = fromSnapshot(HubThemeSnapshot.load(context))
 
         fun fromSnapshot(snap: HubThemeSnapshot?): AgyPalette {
             if (snap == null) return ONYX_DARK
-            val base = if (!snap.isDark) {
-                LIGHT
-            } else {
-                // Distinguish Onyx (#070708) vs Classic Dark (#101010+) cleanly by surface brightness
-                val avg = (Color.red(snap.surfaceBg) + Color.green(snap.surfaceBg) + Color.blue(snap.surfaceBg)) / 3
-                if (avg >= 14) CLASSIC_DARK else ONYX_DARK
-            }
-
-            // Preserve the live Hub accent color when usable, and subtly harmonize surface tint
-            val accent = snap.accentColor
-            val primaryFg = if (isDarkColor(accent)) Color.WHITE else Color.parseColor("#0A0A0C")
-
-            val bg = if (snap.isDark) {
-                blend(base.background, snap.surfaceBg, 0.35f)
-            } else {
-                blend(base.background, snap.surfaceBg, 0.40f)
-            }
-            val shell = if (snap.isDark) darken(bg, 0.30f) else blend(base.shell, snap.surfaceBg, 0.25f)
-            val card = if (snap.isDark) {
-                if (colorDist(snap.cardBg, bg) >= 14) blend(base.card, snap.cardBg, 0.45f) else base.card
-            } else {
-                base.card
-            }
-            val muted = if (snap.isDark) blend(bg, card, 0.65f) else base.muted
-            val secondary = if (snap.isDark) lighten(card, 0.055f) else base.secondary
-            val border = if (snap.isDark) blend(base.border, snap.borderColor, 0.30f) else base.border
-            val cardBorder = if (snap.isDark) blend(base.cardBorder, snap.borderColor, 0.35f) else base.cardBorder
-
-            return base.copy(
-                shell = shell,
-                background = bg,
-                muted = muted,
-                card = card,
-                secondary = secondary,
-                border = border,
-                cardBorder = cardBorder,
-                primary = accent,
-                primaryForeground = primaryFg
-            )
+            if (!snap.isDark) return LIGHT
+            val avg = (Color.red(snap.surfaceBg) + Color.green(snap.surfaceBg) + Color.blue(snap.surfaceBg)) / 3
+            return if (avg >= 18) CLASSIC_DARK else ONYX_DARK
         }
 
         fun withAlpha(color: Int, frac: Float): Int {
@@ -180,21 +144,10 @@ data class AgyPalette(
                 (Color.blue(base) * inv + Color.blue(target) * t).roundToInt().coerceIn(0, 255)
             )
         }
-
-        private fun darken(color: Int, frac: Float): Int = blend(color, Color.BLACK, frac)
-        private fun lighten(color: Int, frac: Float): Int = blend(color, Color.WHITE, frac)
-
-        private fun isDarkColor(color: Int): Boolean {
-            val lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
-            return lum < 0.54
-        }
-
-        private fun colorDist(a: Int, b: Int): Int =
-            abs(Color.red(a) - Color.red(b)) + abs(Color.green(a) - Color.green(b)) + abs(Color.blue(a) - Color.blue(b))
     }
 
     fun sheetBackgroundDrawable(dp: Float): Drawable {
-        val topRadius = 24f * dp
+        val topRadius = 22f * dp
         val radii = floatArrayOf(topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f)
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         return GradientDrawable().apply {
@@ -205,61 +158,57 @@ data class AgyPalette(
         }
     }
 
-    fun heroGlowDrawable(dp: Float): Drawable {
-        val topRadius = 24f * dp
-        return GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                withAlpha(primary, if (isDark) 0.11f else 0.07f),
-                Color.TRANSPARENT
-            )
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadii = floatArrayOf(topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f)
-        }
-    }
-
     /** Component #1: .agy-inset-shell */
     fun insetShellDrawable(dp: Float): Drawable {
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16f * dp
+            cornerRadius = 15f * dp
             setColor(shell)
             setStroke(strokePx, border)
         }
     }
 
-    /** Component #1: .agy-inset-pane with crisp hairline inner rim */
+    /** Component #1: .agy-inset-pane */
     fun insetPaneDrawable(dp: Float): Drawable {
-        val strokePx = (0.75f * dp).roundToInt().coerceAtLeast(1)
+        val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12f * dp
+            cornerRadius = 11f * dp
             setColor(card)
-            setStroke(strokePx, cardEdge)
+            setStroke(strokePx, border)
         }
     }
 
-    /** Component #4/#5: Elevated Antigravity card with crisp single hairline rim */
+    /** Clean neutral card (no colored glow or double outlines) */
     fun sectionCardDrawable(dp: Float, expanded: Boolean = false): Drawable {
-        val radius = 16f * dp
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         val borderClr = if (expanded) {
-            blend(cardBorder, primary, if (isDark) 0.34f else 0.36f)
+            if (isDark) Color.parseColor("#353535") else Color.parseColor("#C8C8C8")
         } else {
-            cardBorder
+            border
         }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
+            cornerRadius = 14f * dp
             setColor(card)
             setStroke(strokePx, borderClr)
         }
     }
 
-    /** Component #12: Recessed metric / sub-panel tile (--muted) */
-    fun mutedTileDrawable(dp: Float, radiusDp: Float = 11f): Drawable {
+    /** Flat recessed metric / sub-panel tile (surface contrast, zero border soup) */
+    fun flatMutedTileDrawable(dp: Float, radiusDp: Float = 10f): Drawable {
+        val shape = GradientDrawable().apply {
+            this.shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * dp
+            setColor(muted)
+        }
+        val ripple = withAlpha(foreground, if (isDark) 0.07f else 0.05f)
+        return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
+    }
+
+    /** Interactive selector row tile */
+    fun mutedTileDrawable(dp: Float, radiusDp: Float = 10f): Drawable {
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         val shape = GradientDrawable().apply {
             this.shape = GradientDrawable.RECTANGLE
@@ -267,7 +216,7 @@ data class AgyPalette(
             setColor(muted)
             setStroke(strokePx, border)
         }
-        val ripple = withAlpha(foreground, if (isDark) 0.08f else 0.06f)
+        val ripple = withAlpha(foreground, if (isDark) 0.07f else 0.05f)
         return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
     }
 
@@ -276,31 +225,34 @@ data class AgyPalette(
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16f * dp
+            cornerRadius = 14f * dp
             setColor(card)
-            setStroke(strokePx, cardBorder)
+            setStroke(strokePx, border)
         }
     }
 
-    /** Interactive item inside Selection Pill Dock */
     fun dockTileRippleDrawable(dp: Float): Drawable {
         val mask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12f * dp
+            cornerRadius = 10f * dp
             setColor(Color.WHITE)
         }
-        val ripple = withAlpha(foreground, if (isDark) 0.09f else 0.07f)
+        val ripple = withAlpha(foreground, if (isDark) 0.08f else 0.06f)
         return RippleDrawable(ColorStateList.valueOf(ripple), null, mask)
     }
 
-    /** Component #8: .agy-fastpick command filter bar */
+    /** Component #8: .agy-fastpick command filter bar (calm neutral focus rim) */
     fun fastPickDrawable(dp: Float, focused: Boolean = false): Drawable {
-        val strokePx = ((if (focused) 1.25f else 1f) * dp).roundToInt().coerceAtLeast(1)
-        val strokeClr = if (focused) withAlpha(primary, 0.72f) else cardBorder
+        val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
+        val strokeClr = if (focused) {
+            if (isDark) Color.parseColor("#4A4A4A") else Color.parseColor("#9A9A9A")
+        } else {
+            cardBorder
+        }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14f * dp
-            setColor(card)
+            cornerRadius = 12f * dp
+            setColor(muted)
             setStroke(strokePx, strokeClr)
         }
     }
@@ -308,76 +260,69 @@ data class AgyPalette(
     /** Component #10: .agy-sidebar-row */
     fun sidebarRowDrawable(dp: Float, active: Boolean): Drawable {
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
-        val fill = if (active) {
-            blend(card, primary, if (isDark) 0.14f else 0.10f)
-        } else {
-            muted
-        }
+        val fill = if (active) secondary else muted
         val stroke = if (active) {
-            blend(cardBorder, primary, if (isDark) 0.36f else 0.34f)
+            if (isDark) Color.parseColor("#3B3B3B") else Color.parseColor("#C5C5C5")
         } else {
             border
         }
         val shape = GradientDrawable().apply {
             this.shape = GradientDrawable.RECTANGLE
-            cornerRadius = 11f * dp
+            cornerRadius = 10f * dp
             setColor(fill)
             setStroke(strokePx, stroke)
         }
-        val ripple = withAlpha(if (active) primary else foreground, 0.10f)
+        val ripple = withAlpha(foreground, 0.08f)
         return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
     }
 
-    /** Component #11: Semantic status pill badge */
+    /** Compact semantic status pill (soft tint, zero neon stroke) */
     fun statusPillDrawable(dp: Float, tintColor: Int, neutral: Boolean = false): Drawable {
-        val strokePx = (0.75f * dp).roundToInt().coerceAtLeast(1)
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 999f * dp
             if (neutral) {
                 setColor(secondary)
-                setStroke(strokePx, border)
             } else {
-                setColor(withAlpha(tintColor, if (isDark) 0.16f else 0.12f))
-                setStroke(strokePx, withAlpha(tintColor, if (isDark) 0.28f else 0.24f))
+                setColor(withAlpha(tintColor, if (isDark) 0.14f else 0.11f))
             }
         }
     }
 
-    /** Icon container badge inside section headers */
-    fun iconBadgeDrawable(dp: Float, active: Boolean = false): Drawable {
-        val strokePx = (0.75f * dp).roundToInt().coerceAtLeast(1)
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
+    /** Zoom / segmented pill chip (solid monochrome when selected, flat muted when unselected) */
+    fun chipDrawable(dp: Float, selected: Boolean): Drawable {
+        val shape = GradientDrawable().apply {
+            this.shape = GradientDrawable.RECTANGLE
             cornerRadius = 9f * dp
-            setColor(if (active) withAlpha(primary, if (isDark) 0.16f else 0.12f) else muted)
-            setStroke(strokePx, if (active) withAlpha(primary, 0.32f) else border)
+            setColor(if (selected) primary else secondary)
         }
+        val ripple = withAlpha(if (selected) primaryForeground else foreground, 0.14f)
+        return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
     }
 
-    /** Header icon button (Search / Collapse All / Refresh) */
+    /** Header icon button (Search / Collapse All) */
     fun headerIconButtonDrawable(dp: Float, active: Boolean = false): Drawable {
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         val shape = GradientDrawable().apply {
             this.shape = GradientDrawable.RECTANGLE
             cornerRadius = 10f * dp
-            setColor(if (active) withAlpha(primary, 0.18f) else card)
-            setStroke(strokePx, if (active) withAlpha(primary, 0.45f) else cardBorder)
+            setColor(if (active) primary else card)
+            if (!active) setStroke(strokePx, border)
         }
-        val ripple = withAlpha(foreground, 0.10f)
+        val ripple = withAlpha(if (active) primaryForeground else foreground, 0.12f)
         return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
     }
 
-    /** Secondary surface button (--secondary + --card-border) */
-    fun secondaryButtonDrawable(dp: Float, radiusDp: Float = 11f, accented: Boolean = false): Drawable {
+    /** Secondary surface button (--secondary, crisp neutral) */
+    fun secondaryButtonDrawable(dp: Float, radiusDp: Float = 10f, emphasized: Boolean = false): Drawable {
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
-        val fill = if (accented) {
-            blend(secondary, primary, if (isDark) 0.12f else 0.08f)
+        val fill = if (emphasized) {
+            if (isDark) Color.parseColor("#262626") else Color.parseColor("#E4E4E4")
         } else {
             secondary
         }
-        val stroke = if (accented) {
-            blend(cardBorder, primary, if (isDark) 0.35f else 0.30f)
+        val stroke = if (emphasized) {
+            if (isDark) Color.parseColor("#383838") else Color.parseColor("#CCCCCC")
         } else {
             cardBorder
         }
@@ -387,18 +332,18 @@ data class AgyPalette(
             setColor(fill)
             setStroke(strokePx, stroke)
         }
-        val ripple = withAlpha(if (accented) primary else foreground, 0.12f)
+        val ripple = withAlpha(foreground, 0.10f)
         return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
     }
 
-    /** Primary CTA button (--primary) */
-    fun primaryButtonDrawable(dp: Float, radiusDp: Float = 11f): Drawable {
+    /** Primary monochrome CTA button (crisp white on dark / obsidian on light) */
+    fun primaryButtonDrawable(dp: Float, radiusDp: Float = 10f): Drawable {
         val shape = GradientDrawable().apply {
             this.shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusDp * dp
             setColor(primary)
         }
-        val ripple = withAlpha(primaryForeground, 0.22f)
+        val ripple = withAlpha(primaryForeground, 0.16f)
         return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
     }
 
@@ -413,25 +358,23 @@ data class AgyPalette(
         }
     }
 
-    /** Dot drawable (status / unread ping halo) */
     fun ovalDrawable(color: Int): Drawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(color)
     }
 
-    /** Pill drag handle */
     fun dragHandleDrawable(dp: Float): Drawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = 999f * dp
-        setColor(withAlpha(foreground, if (isDark) 0.18f else 0.16f))
+        setColor(if (isDark) Color.parseColor("#343434") else Color.parseColor("#CCCCCC"))
     }
 
     fun applyToSwitch(sw: Switch, subtleText: Boolean = false) {
         sw.setTextColor(if (subtleText) secondaryForeground else foreground)
-        val checkedThumb = primary
-        val uncheckedThumb = if (isDark) Color.parseColor("#C7C7D1") else Color.WHITE
-        val checkedTrack = withAlpha(primary, if (isDark) 0.45f else 0.38f)
-        val uncheckedTrack = if (isDark) Color.parseColor("#34343E") else Color.parseColor("#D4D4DC")
+        val checkedThumb = if (isDark) Color.parseColor("#F5F5F5") else Color.parseColor("#141414")
+        val uncheckedThumb = if (isDark) Color.parseColor("#8A8A8A") else Color.parseColor("#FFFFFF")
+        val checkedTrack = if (isDark) Color.parseColor("#5A5A5A") else Color.parseColor("#9E9E9E")
+        val uncheckedTrack = if (isDark) Color.parseColor("#2A2A2A") else Color.parseColor("#D4D4D4")
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         sw.thumbTintList = ColorStateList(states, intArrayOf(checkedThumb, uncheckedThumb))
         sw.trackTintList = ColorStateList(states, intArrayOf(checkedTrack, uncheckedTrack))

@@ -2,21 +2,21 @@
 <resources>
     <string name="antigravity_app_name">Antigravity</string>
 
-    <color name="agy_bg">#070708</color>
-    <color name="agy_shell">#050506</color>
-    <color name="agy_surface">#0E0E11</color>
-    <color name="agy_surface_elevated">#131316</color>
-    <color name="agy_muted">#121215</color>
-    <color name="agy_secondary">#1E1E22</color>
-    <color name="agy_border">#1D1D21</color>
-    <color name="agy_card_border">#232329</color>
-    <color name="agy_text_primary">#F2F2F5</color>
-    <color name="agy_text_secondary">#A0A0AB</color>
-    <color name="agy_text_muted">#737380</color>
-    <color name="agy_accent">#2F71E3</color>
-    <color name="agy_ok">#7AAE66</color>
-    <color name="agy_warn">#E8975F</color>
-    <color name="agy_danger">#DE5555</color>
+    <color name="agy_bg">#0D0D0D</color>
+    <color name="agy_shell">#080808</color>
+    <color name="agy_surface">#111111</color>
+    <color name="agy_surface_elevated">#161616</color>
+    <color name="agy_muted">#121212</color>
+    <color name="agy_secondary">#212121</color>
+    <color name="agy_border">#212121</color>
+    <color name="agy_card_border">#272727</color>
+    <color name="agy_text_primary">#EFEFEF</color>
+    <color name="agy_text_secondary">#9C9C9C</color>
+    <color name="agy_text_muted">#6E6E6E</color>
+    <color name="agy_accent">#EDEDED</color>
+    <color name="agy_ok">#73A962</color>
+    <color name="agy_warn">#CC925A</color>
+    <color name="agy_danger">#C95C5C</color>
 
     <style name="Theme.Antigravity.Dark" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/agy_bg</item>

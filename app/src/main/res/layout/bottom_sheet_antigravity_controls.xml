@@ -7,12 +7,11 @@
     android:clipChildren="true"
     android:clipToPadding="false">
 
-    <!-- Subtle top radial/vertical hero wash (.agy-hero-glow) -->
     <View
         android:id="@+id/sheet_hero_glow"
         android:layout_width="match_parent"
-        android:layout_height="112dp"
-        android:layout_gravity="top" />
+        android:layout_height="0dp"
+        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -48,13 +47,13 @@
 
                 <FrameLayout
                     android:id="@+id/sheet_brand_badge"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp">
+                    android:layout_width="24dp"
+                    android:layout_height="24dp">
 
                     <ImageView
                         android:id="@+id/sheet_brand_icon"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:layout_gravity="center"
                         android:importantForAccessibility="no"
                         android:src="@drawable/ic_antigravity_monochrome" />
@@ -661,13 +660,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_accounts"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_accounts"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_accounts" />
@@ -812,13 +811,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_display"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_display"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_display" />
@@ -1069,13 +1068,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_security"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_security"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_shield" />
@@ -1288,13 +1287,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_power"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_power"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_power" />
@@ -1477,13 +1476,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_proxy"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_proxy"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_proxy" />
@@ -1871,13 +1870,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_hub_tools"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_hub_tools"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_hub" />
@@ -2129,13 +2128,13 @@
 
                     <FrameLayout
                         android:id="@+id/icon_badge_backup"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp">
+                        android:layout_width="22dp"
+                        android:layout_height="22dp">
 
                         <ImageView
                             android:id="@+id/icon_backup"
-                            android:layout_width="16dp"
-                            android:layout_height="16dp"
+                            android:layout_width="17dp"
+                            android:layout_height="17dp"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_agy_backup" />

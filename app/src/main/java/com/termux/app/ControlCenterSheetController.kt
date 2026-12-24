@@ -218,9 +218,13 @@ class ControlCenterSheetController(
             if (semanticColor != null) {
                 pill.background = palette.statusPillDrawable(dp, semanticColor, neutral = false)
                 pill.setTextColor(semanticColor)
+                val ph = (8 * dp).toInt()
+                val pv = (2.5f * dp).toInt()
+                pill.setPadding(ph, pv, ph, pv)
             } else {
-                pill.background = palette.statusPillDrawable(dp, palette.secondaryForeground, neutral = true)
-                pill.setTextColor(palette.secondaryForeground)
+                pill.background = null
+                pill.setTextColor(palette.mutedForeground)
+                pill.setPadding(0, 0, 0, 0)
             }
         }
 
@@ -342,9 +346,9 @@ class ControlCenterSheetController(
             if (expand) expandedState.add(target) else expandedState.remove(target)
 
             target.card.background = palette.sectionCardDrawable(dp, expanded = expand)
-            target.iconBadge.background = palette.iconBadgeDrawable(dp, active = expand)
+            target.iconBadge.background = null
             target.iconView.imageTintList = ColorStateList.valueOf(
-                if (expand) palette.primary else palette.secondaryForeground
+                if (expand) palette.foreground else palette.secondaryForeground
             )
 
             ControlCenterMotion.animateAccordion(
@@ -462,7 +466,7 @@ class ControlCenterSheetController(
             fastPickOpen = !fastPickOpen
             btnSearchToggle.background = palette.headerIconButtonDrawable(dp, active = fastPickOpen)
             btnSearchToggle.imageTintList = ColorStateList.valueOf(
-                if (fastPickOpen) palette.primary else palette.secondaryForeground
+                if (fastPickOpen) palette.primaryForeground else palette.secondaryForeground
             )
             val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             if (fastPickOpen) {
@@ -543,12 +547,8 @@ class ControlCenterSheetController(
         fun updateZoomPresetStyles(activeZoom: Int) {
             for ((preset, tv) in zoomPresetViews) {
                 val active = preset == activeZoom
-                tv.background = if (active) {
-                    palette.statusPillDrawable(dp, palette.primary, neutral = false)
-                } else {
-                    palette.secondaryButtonDrawable(dp, radiusDp = 999f, accented = false)
-                }
-                tv.setTextColor(if (active) palette.primary else palette.secondaryForeground)
+                tv.background = palette.chipDrawable(dp, selected = active)
+                tv.setTextColor(if (active) palette.primaryForeground else palette.secondaryForeground)
                 tv.setTypeface(Typeface.MONOSPACE, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
         }
@@ -672,7 +672,7 @@ class ControlCenterSheetController(
             val method = AntigravityLockStore.getLockMethod(activity)
             val label = formatLockMethodLabel(method)
             summarySecurity.text = label
-            styleSummaryPill(summarySecurity, if (method != AppLockMethod.NONE) palette.primary else null)
+            styleSummaryPill(summarySecurity, if (method != AppLockMethod.NONE) palette.success else null)
             txtLockModeValue.text = label
 
             val canBio = AntigravityLockStore.canUseBiometricPrompt(activity, allowDeviceCredential = false)
@@ -974,7 +974,7 @@ class ControlCenterSheetController(
                     }
                     enabled -> {
                         summaryProxy.text = activity.getString(R.string.agy_proxy_summary_on)
-                        styleSummaryPill(summaryProxy, palette.primary)
+                        styleSummaryPill(summaryProxy, palette.success)
                     }
                     else -> {
                         summaryProxy.text = activity.getString(R.string.agy_proxy_summary_off)
@@ -1529,7 +1529,7 @@ class ControlCenterSheetController(
                     hostLabel
                 )
                 summaryHubTools.text = activity.getString(R.string.agy_summary_remote)
-                styleSummaryPill(summaryHubTools, palette.primary)
+                styleSummaryPill(summaryHubTools, null)
             } else {
                 hubOnline = health.hubReady
                 txtEndpoint.text = "localhost:${AntigravityEngine.HUB_PORT}"
@@ -1836,7 +1836,7 @@ class ControlCenterSheetController(
         }
         txtLastBackup.text = lastBackupLabel
         summaryBackup.text = lastBackupLabel.substringAfter(": ").ifBlank { lastBackupLabel }
-        styleSummaryPill(summaryBackup, if (lastBackupMs > 0L) palette.success else null)
+        styleSummaryPill(summaryBackup, null)
 
         val btnRestore = view.findViewById<View>(R.id.sheet_btn_restore)
         ControlCenterMotion.attachPressScale(btnRestore, 0.975f)
@@ -1919,7 +1919,7 @@ class ControlCenterSheetController(
         }
         txtActiveAccount.setTextColor(palette.foreground)
         summaryAccounts.text = activeEmail ?: activity.getString(R.string.agy_summary_none)
-        styleSummaryPill(summaryAccounts, if (activeEmail != null) palette.primary else null)
+        styleSummaryPill(summaryAccounts, null)
 
         if (accounts.isEmpty()) {
             val emptyTv = TextView(activity).apply {

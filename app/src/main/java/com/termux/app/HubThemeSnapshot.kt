@@ -94,12 +94,15 @@ data class HubThemeSnapshot(
 
         private val XML_TEXT_PRIMARY_SET = setOf(
             Color.parseColor("#E6EAF0"),
-            Color.parseColor("#F2F2F5")
+            Color.parseColor("#F2F2F5"),
+            Color.parseColor("#EFEFEF")
         )
         private val XML_TEXT_SECONDARY_SET = setOf(
             Color.parseColor("#94A3B8"),
             Color.parseColor("#A0A0AB"),
-            Color.parseColor("#737380")
+            Color.parseColor("#737380"),
+            Color.parseColor("#9C9C9C"),
+            Color.parseColor("#6E6E6E")
         )
 
         private val PRIMARY_BUTTON_IDS = setOf(
@@ -257,10 +260,14 @@ data class HubThemeSnapshot(
             root.background = p.sheetBackgroundDrawable(dp)
             root.clipToOutline = true
 
-            root.findViewById<View>(R.id.sheet_hero_glow)?.background = p.heroGlowDrawable(dp)
+            // No blue/purple gradient hero wash — keep pure neutral top surface
+            root.findViewById<View>(R.id.sheet_hero_glow)?.apply {
+                background = null
+                visibility = View.GONE
+            }
             root.findViewById<View>(R.id.sheet_drag_handle)?.background = p.dragHandleDrawable(dp)
 
-            root.findViewById<View>(R.id.sheet_brand_badge)?.background = p.iconBadgeDrawable(dp, active = false)
+            root.findViewById<View>(R.id.sheet_brand_badge)?.background = null
             root.findViewById<ImageView>(R.id.sheet_brand_icon)?.imageTintList =
                 ColorStateList.valueOf(p.foreground)
             root.findViewById<TextView>(R.id.sheet_title_text)?.setTextColor(p.foreground)
@@ -282,7 +289,7 @@ data class HubThemeSnapshot(
                 setHintTextColor(p.mutedForeground)
             }
             root.findViewById<TextView>(R.id.sheet_fastpick_count)?.apply {
-                background = p.statusPillDrawable(dp, p.primary, neutral = true)
+                background = p.statusPillDrawable(dp, p.secondaryForeground, neutral = true)
                 setTextColor(p.secondaryForeground)
             }
             root.findViewById<ImageButton>(R.id.sheet_fastpick_clear)?.imageTintList =
@@ -324,13 +331,13 @@ data class HubThemeSnapshot(
                 root.findViewById<TextView>(id)?.setTextColor(p.secondaryForeground)
             }
 
-            // Section cards, icon badges, chevrons, summary pills
+            // Section cards: clean icons without boxy frames, quiet text summaries
             for (cardId in SECTION_CARD_IDS) {
                 root.findViewById<View>(cardId)?.background = p.sectionCardDrawable(dp, expanded = false)
             }
             for (badgeId in SECTION_ICON_BADGE_IDS) {
                 val badge = root.findViewById<ViewGroup>(badgeId) ?: continue
-                badge.background = p.iconBadgeDrawable(dp, active = false)
+                badge.background = null
                 val icon = badge.getChildAt(0) as? ImageView
                 icon?.imageTintList = ColorStateList.valueOf(p.secondaryForeground)
             }
@@ -339,12 +346,12 @@ data class HubThemeSnapshot(
             }
             for (sumId in SUMMARY_PILL_IDS) {
                 root.findViewById<TextView>(sumId)?.apply {
-                    background = p.statusPillDrawable(dp, p.secondaryForeground, neutral = true)
-                    setTextColor(p.secondaryForeground)
+                    background = null
+                    setTextColor(p.mutedForeground)
                 }
             }
             for (panelId in MUTED_PANEL_IDS) {
-                root.findViewById<View>(panelId)?.background = p.mutedTileDrawable(dp)
+                root.findViewById<View>(panelId)?.background = p.flatMutedTileDrawable(dp)
             }
             for (divId in DIVIDER_IDS) {
                 root.findViewById<View>(divId)?.setBackgroundColor(p.border)
@@ -364,7 +371,7 @@ data class HubThemeSnapshot(
                 val child = view.getChildAt(i)
                 when {
                     child is LinearLayout && child.id in SELECTOR_ROW_IDS -> {
-                        child.background = p.mutedTileDrawable(dp, radiusDp = 11f)
+                        child.background = p.mutedTileDrawable(dp, radiusDp = 10f)
                     }
                     child is Switch -> {
                         p.applyToSwitch(child, subtleText = child.id == R.id.switch_notify_foreground)
@@ -372,26 +379,25 @@ data class HubThemeSnapshot(
                     child is SeekBar -> {
                         child.progressTintList = ColorStateList.valueOf(p.primary)
                         child.thumbTintList = ColorStateList.valueOf(p.primary)
-                        child.progressBackgroundTintList = ColorStateList.valueOf(p.border)
+                        child.progressBackgroundTintList = ColorStateList.valueOf(p.cardBorder)
                     }
                     child is TextView && child.id in PRIMARY_BUTTON_IDS -> {
                         child.background = p.primaryButtonDrawable(dp)
                         child.setTextColor(p.primaryForeground)
                     }
                     child is TextView && child.id in SECONDARY_BUTTON_IDS -> {
-                        val accented = child.id in ACCENTED_BUTTON_IDS
-                        child.background = p.secondaryButtonDrawable(dp, accented = accented)
+                        val emphasized = child.id in ACCENTED_BUTTON_IDS
+                        child.background = p.secondaryButtonDrawable(dp, emphasized = emphasized)
                         child.setTextColor(
                             when {
-                                accented -> p.primary
+                                emphasized -> p.foreground
                                 child.id in SUBTLE_BUTTON_IDS -> p.secondaryForeground
                                 else -> p.foreground
                             }
                         )
                     }
                     child is TextView -> {
-                        if (child.id == R.id.sheet_brand_badge ||
-                            child.id == R.id.sheet_title_text ||
+                        if (child.id == R.id.sheet_title_text ||
                             child.id == R.id.sheet_toast_text ||
                             child.id == R.id.sheet_fastpick_count ||
                             child.id == R.id.sheet_fastpick_empty ||
@@ -409,12 +415,12 @@ data class HubThemeSnapshot(
                             continue
                         }
                         if (child.id in ACCENT_VALUE_IDS) {
-                            child.setTextColor(p.primary)
+                            child.setTextColor(p.foreground)
                             continue
                         }
                         if (child.id == R.id.txt_webview_zoom_value) {
-                            child.background = p.statusPillDrawable(dp, p.primary, neutral = false)
-                            child.setTextColor(p.primary)
+                            child.background = null
+                            child.setTextColor(p.foreground)
                             continue
                         }
                         if (child.id in MUTED_TEXT_IDS) {
