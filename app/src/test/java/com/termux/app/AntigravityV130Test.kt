@@ -898,7 +898,6 @@ class AntigravityV130RobolectricTest {
             "card_status_shell",
             "card_status_pane",
             "btn_status_refresh",
-            "dot_hub_ping",
             "grid_status_metrics",
             "metric_tile_app",
             "metric_tile_hub",
@@ -911,6 +910,9 @@ class AntigravityV130RobolectricTest {
             "sheet_glass_toast"
         ).forEach { id ->
             assertNotNull("Expected redesigned Control Center id '$id'", findById(root, id))
+        }
+        listOf("badge_hub_live", "dot_engine", "dot_hub", "dot_hub_ping", "dot_proxy", "sheet_toast_dot").forEach { removedId ->
+            assertNull("Expected status dot/badge '$removedId' to be removed", findById(root, removedId))
         }
     }
 }

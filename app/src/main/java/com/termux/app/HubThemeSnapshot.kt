@@ -304,10 +304,6 @@ data class HubThemeSnapshot(
             root.findViewById<View>(R.id.card_status_pane)?.background = p.insetPaneDrawable(dp)
             root.findViewById<ImageButton>(R.id.btn_status_refresh)?.imageTintList =
                 ColorStateList.valueOf(p.secondaryForeground)
-            root.findViewById<TextView>(R.id.badge_hub_live)?.apply {
-                background = p.statusPillDrawable(dp, p.mutedForeground, neutral = true)
-                setTextColor(p.secondaryForeground)
-            }
 
             // Component #11: Quick Actions Selection Pill Dock
             root.findViewById<View>(R.id.dock_quick_actions)?.background = p.selectionPillDockDrawable(dp)
@@ -401,7 +397,6 @@ data class HubThemeSnapshot(
                             child.id == R.id.sheet_toast_text ||
                             child.id == R.id.sheet_fastpick_count ||
                             child.id == R.id.sheet_fastpick_empty ||
-                            child.id == R.id.badge_hub_live ||
                             child.id in SUMMARY_PILL_IDS ||
                             child.id == R.id.label_quick_reload ||
                             child.id == R.id.label_quick_restart ||

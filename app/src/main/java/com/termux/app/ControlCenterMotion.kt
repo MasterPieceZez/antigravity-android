@@ -409,15 +409,12 @@ object ControlCenterMotion {
     fun showInSheetToast(
         toastContainer: View,
         toastText: TextView,
-        toastDot: View,
         message: String,
-        dotColor: Int,
         durationMs: Long = 2100L
     ) {
         val dp = toastContainer.resources.displayMetrics.density
         toastContainer.removeCallbacks(toastContainer.getTag(R.id.agy_tag_toast_hide) as? Runnable)
         toastText.text = message
-        toastDot.background = AgyPalette.ONYX_DARK.ovalDrawable(dotColor)
 
         toastContainer.animate().cancel()
         toastContainer.visibility = View.VISIBLE

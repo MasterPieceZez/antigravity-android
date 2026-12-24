@@ -156,11 +156,10 @@ class ControlCenterSheetController(
 
         // In-sheet .surface-glass Toast helper
         val glassToast = view.findViewById<View>(R.id.sheet_glass_toast)
-        val glassToastDot = view.findViewById<View>(R.id.sheet_toast_dot)
         val glassToastText = view.findViewById<TextView>(R.id.sheet_toast_text)
-        fun showGlassToast(msg: String, dotColor: Int = palette.success) {
+        fun showGlassToast(msg: String) {
             if (activity.isFinishing || activity.isDestroyed) return
-            ControlCenterMotion.showInSheetToast(glassToast, glassToastText, glassToastDot, msg, dotColor)
+            ControlCenterMotion.showInSheetToast(glassToast, glassToastText, msg)
         }
 
         // Top Header Bar
@@ -179,12 +178,8 @@ class ControlCenterSheetController(
         val cardStatusShell = view.findViewById<View>(R.id.card_status_shell)
         val cardStatusPane = view.findViewById<View>(R.id.card_status_pane)
         val txtEndpoint = view.findViewById<TextView>(R.id.txt_status_endpoint)
-        val badgeHubLive = view.findViewById<TextView>(R.id.badge_hub_live)
         val btnStatusRefresh = view.findViewById<ImageButton>(R.id.btn_status_refresh)
-        val dotEngine = view.findViewById<View>(R.id.dot_engine)
         val txtEngine = view.findViewById<TextView>(R.id.txt_status_engine)
-        val dotHub = view.findViewById<View>(R.id.dot_hub)
-        val dotHubPing = view.findViewById<View>(R.id.dot_hub_ping)
         val txtHub = view.findViewById<TextView>(R.id.txt_status_hub)
         val txtMetricApp = view.findViewById<TextView>(R.id.txt_metric_app_val)
         val txtMetricHub = view.findViewById<TextView>(R.id.txt_metric_hub_val)
@@ -200,10 +195,6 @@ class ControlCenterSheetController(
         var skeletonAnims: List<Animator> = ControlCenterMotion.startSkeletonPulse(metricTiles)
         var firstMetricsLoaded = false
         var latestStatusCopySummary = "Antigravity v${BuildConfig.VERSION_NAME}"
-
-        dotEngine.background = palette.ovalDrawable(palette.mutedForeground)
-        dotHub.background = palette.ovalDrawable(palette.mutedForeground)
-        dotHubPing.background = palette.ovalDrawable(palette.success)
 
         // Section Summaries
         val summaryAccounts = view.findViewById<TextView>(R.id.summary_accounts)
@@ -578,7 +569,7 @@ class ControlCenterSheetController(
                 updateDisplaySummary(clamped)
                 prefs.edit().putInt("webview_text_zoom", clamped).apply()
                 callbacks.onApplyWebViewTextZoom(clamped)
-                showGlassToast(activity.getString(R.string.agy_cc_toast_zoom_preset, clamped), palette.primary)
+                showGlassToast(activity.getString(R.string.agy_cc_toast_zoom_preset, clamped))
             }
         }
 
@@ -722,11 +713,11 @@ class ControlCenterSheetController(
                 when (AntigravityLockStore.getLockMethod(activity)) {
                     AppLockMethod.NUMERIC_PIN -> callbacks.onSetupNumericPin {
                         refreshSecuritySection()
-                        showGlassToast(activity.getString(R.string.agy_lock_toast_updated), palette.success)
+                        showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                     }
                     AppLockMethod.PATTERN -> callbacks.onSetupPattern {
                         refreshSecuritySection()
-                        showGlassToast(activity.getString(R.string.agy_lock_toast_updated), palette.success)
+                        showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                     }
                     else -> Unit
                 }
@@ -761,7 +752,7 @@ class ControlCenterSheetController(
                             AppLockMethod.NONE -> {
                                 AntigravityLockStore.clearLock(activity)
                                 refreshSecuritySection()
-                                showGlassToast(activity.getString(R.string.agy_lock_toast_disabled), palette.mutedForeground)
+                                showGlassToast(activity.getString(R.string.agy_lock_toast_disabled))
                             }
                             AppLockMethod.BIOMETRIC_ONLY -> {
                                 callbacks.onTriggerBiometricVerify(
@@ -770,19 +761,19 @@ class ControlCenterSheetController(
                                 ) {
                                     AntigravityLockStore.setBiometricOnly(activity)
                                     refreshSecuritySection()
-                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated), palette.success)
+                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                                 }
                             }
                             AppLockMethod.NUMERIC_PIN -> {
                                 callbacks.onSetupNumericPin {
                                     refreshSecuritySection()
-                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated), palette.success)
+                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                                 }
                             }
                             AppLockMethod.PATTERN -> {
                                 callbacks.onSetupPattern {
                                     refreshSecuritySection()
-                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated), palette.success)
+                                    showGlassToast(activity.getString(R.string.agy_lock_toast_updated))
                                 }
                             }
                         }
@@ -902,8 +893,6 @@ class ControlCenterSheetController(
         }
 
         // V2Ray / Proxy (In-App)
-        val dotProxy = view.findViewById<View>(R.id.dot_proxy)
-        val dotProxyPing = view.findViewById<View>(R.id.dot_proxy_ping)
         val txtProxyStatus = view.findViewById<TextView>(R.id.txt_proxy_status)
         val switchProxyEnabled = view.findViewById<Switch>(R.id.switch_proxy_enabled)
         val txtProxyCoreStatus = view.findViewById<TextView>(R.id.txt_proxy_core_status)
@@ -921,11 +910,8 @@ class ControlCenterSheetController(
         val switchScopeWebView = view.findViewById<Switch>(R.id.switch_proxy_scope_webview)
         val switchScopeTerminal = view.findViewById<Switch>(R.id.switch_proxy_scope_terminal)
 
-        dotProxyPing.background = palette.ovalDrawable(palette.success)
-
         var suppressProxyToggle = false
         var lastPingMs: Long? = null
-        val dynamicPingHalos = mutableListOf<View>()
 
         fun refreshProxyUi() {
             if (activity.isFinishing || activity.isDestroyed) return
@@ -945,13 +931,6 @@ class ControlCenterSheetController(
                 if (coreInstalled) R.string.agy_proxy_btn_update_core else R.string.agy_proxy_btn_install_core
             )
 
-            dotProxy.background = palette.ovalDrawable(if (running) palette.success else palette.mutedForeground)
-            if (running) {
-                ControlCenterMotion.startPingHalo(dotProxyPing)
-            } else {
-                ControlCenterMotion.stopPingHalo(dotProxyPing)
-            }
-
             if (running && active != null) {
                 val ping = lastPingMs ?: active.lastLatencyMs.takeIf { it > 0 }
                 txtProxyStatus.text = if (ping != null) {
@@ -960,9 +939,9 @@ class ControlCenterSheetController(
                     activity.getString(R.string.agy_proxy_status_running, active.protocol.uppercase(), AntigravityProxyManager.HTTP_PORT)
                 }
                 summaryProxy.text = if (ping != null) {
-                    "● ${active.protocol.uppercase()} · ${ping}ms"
+                    "${active.protocol.uppercase()} · ${ping}ms"
                 } else {
-                    "● ${active.protocol.uppercase()}"
+                    active.protocol.uppercase()
                 }
                 styleSummaryPill(summaryProxy, palette.success)
             } else {
@@ -970,7 +949,7 @@ class ControlCenterSheetController(
                 when {
                     !coreInstalled -> {
                         summaryProxy.text = activity.getString(R.string.agy_proxy_summary_no_core)
-                        styleSummaryPill(summaryProxy, palette.warning)
+                        styleSummaryPill(summaryProxy, null)
                     }
                     enabled -> {
                         summaryProxy.text = activity.getString(R.string.agy_proxy_summary_on)
@@ -993,14 +972,10 @@ class ControlCenterSheetController(
             switchScopeWebView.isChecked = scope.webViewEnabled
             switchScopeTerminal.isChecked = scope.terminalEnabled
 
-            dynamicPingHalos.forEach { ControlCenterMotion.stopPingHalo(it) }
-            dynamicPingHalos.clear()
-
             txtProxyProfilesEmpty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
             listProxyProfiles.removeAllViews()
             for (p in profiles) {
                 val isActive = p.id == active?.id
-                val isLiveNode = isActive && running
                 val row = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1018,7 +993,7 @@ class ControlCenterSheetController(
                             activity.lifecycleScope.launch {
                                 val res = AntigravityProxyManager.start(activity, p)
                                 if (res.isSuccess) {
-                                    showGlassToast(activity.getString(R.string.agy_proxy_toast_started), palette.success)
+                                    showGlassToast(activity.getString(R.string.agy_proxy_toast_started))
                                     if (AntigravityProxyManager.getRoutingScope(activity).hubEnabled) {
                                         callbacks.onProxyHubRoutingChanged()
                                     }
@@ -1051,7 +1026,7 @@ class ControlCenterSheetController(
                                 0 -> {
                                     val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Proxy URI", p.rawConfig))
-                                    showGlassToast(activity.getString(R.string.agy_proxy_toast_uri_copied), palette.success)
+                                    showGlassToast(activity.getString(R.string.agy_proxy_toast_uri_copied))
                                 }
                                 1 -> {
                                     val input = EditText(activity).apply {
@@ -1065,7 +1040,7 @@ class ControlCenterSheetController(
                                         .setPositiveButton(android.R.string.ok) { _, _ ->
                                             val newName = input.text?.toString()?.trim().orEmpty()
                                             if (AntigravityProxyManager.renameProfile(activity, p.id, newName)) {
-                                                showGlassToast(activity.getString(R.string.agy_proxy_toast_renamed), palette.success)
+                                                showGlassToast(activity.getString(R.string.agy_proxy_toast_renamed))
                                                 refreshProxyUi()
                                             }
                                         }
@@ -1073,17 +1048,16 @@ class ControlCenterSheetController(
                                     AntigravityDialogHelper.showThemed(rb, activity)
                                 }
                                 2 -> {
-                                    showGlassToast(activity.getString(R.string.agy_proxy_btn_ping) + "…", palette.primary)
+                                    showGlassToast(activity.getString(R.string.agy_proxy_btn_ping) + "…")
                                     activity.lifecycleScope.launch {
                                         val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
                                         if (fastest != null) {
                                             AntigravityProxyManager.setActiveProfileId(activity, fastest.id)
                                             lastPingMs = fastest.lastLatencyMs
-                                            showGlassToast("${fastest.name}: ${fastest.lastLatencyMs}ms", palette.success)
+                                            showGlassToast("${fastest.name}: ${fastest.lastLatencyMs}ms")
                                         } else {
                                             showGlassToast(
-                                                activity.getString(R.string.agy_proxy_toast_ping_fail, activity.getString(R.string.agy_proxy_latency_timeout)),
-                                                palette.error
+                                                activity.getString(R.string.agy_proxy_toast_ping_fail, activity.getString(R.string.agy_proxy_latency_timeout))
                                             )
                                         }
                                         refreshProxyUi()
@@ -1096,7 +1070,7 @@ class ControlCenterSheetController(
                                     } else {
                                         activity.getString(R.string.agy_proxy_toast_none_unreachable)
                                     }
-                                    showGlassToast(msg, if (removed > 0) palette.success else palette.mutedForeground)
+                                    showGlassToast(msg)
                                     refreshProxyUi()
                                 }
                             }
@@ -1105,33 +1079,6 @@ class ControlCenterSheetController(
                     AntigravityDialogHelper.showThemed(ab, activity)
                     true
                 }
-
-                // .agy-sidebar-row status dot (+ live ping halo if connected)
-                val dotFrame = FrameLayout(activity).apply {
-                    clipChildren = false
-                    layoutParams = LinearLayout.LayoutParams((14 * dp).toInt(), (14 * dp).toInt()).apply {
-                        marginEnd = (8 * dp).toInt()
-                    }
-                }
-                val dotColor = when {
-                    isLiveNode -> palette.success
-                    isActive -> palette.primary
-                    else -> palette.mutedForeground
-                }
-                if (isLiveNode) {
-                    val halo = View(activity).apply {
-                        background = palette.ovalDrawable(palette.success)
-                        layoutParams = FrameLayout.LayoutParams((7 * dp).toInt(), (7 * dp).toInt(), Gravity.CENTER)
-                    }
-                    dotFrame.addView(halo)
-                    ControlCenterMotion.startPingHalo(halo)
-                    dynamicPingHalos.add(halo)
-                }
-                dotFrame.addView(View(activity).apply {
-                    background = palette.ovalDrawable(dotColor)
-                    layoutParams = FrameLayout.LayoutParams((7 * dp).toInt(), (7 * dp).toInt(), Gravity.CENTER)
-                })
-                row.addView(dotFrame)
 
                 // Title + Protocol subtitle
                 val textCol = LinearLayout(activity).apply {
@@ -1207,7 +1154,7 @@ class ControlCenterSheetController(
                             AntigravityProxyManager.stop(activity)
                             AntigravityProxyManager.setEnabled(activity, false)
                         }
-                        showGlassToast(activity.getString(R.string.agy_proxy_toast_deleted), palette.mutedForeground)
+                        showGlassToast(activity.getString(R.string.agy_proxy_toast_deleted))
                         refreshProxyUi()
                     }
                 }
@@ -1219,7 +1166,7 @@ class ControlCenterSheetController(
         fun addRawConfigAndRefresh(raw: String) {
             val res = AntigravityProxyManager.addProfileFromRaw(activity, raw)
             res.onSuccess { p ->
-                showGlassToast(activity.getString(R.string.agy_proxy_toast_added, p.name), palette.success)
+                showGlassToast(activity.getString(R.string.agy_proxy_toast_added, p.name))
                 refreshProxyUi()
             }.onFailure { err ->
                 Toast.makeText(
@@ -1235,7 +1182,7 @@ class ControlCenterSheetController(
             ControlCenterMotion.performTickHaptic(v)
             if (checked) {
                 if (!AntigravityProxyManager.isCoreInstalled()) {
-                    showGlassToast(activity.getString(R.string.agy_proxy_toast_need_core), palette.warning)
+                    showGlassToast(activity.getString(R.string.agy_proxy_toast_need_core))
                     suppressProxyToggle = true
                     switchProxyEnabled.isChecked = false
                     suppressProxyToggle = false
@@ -1243,7 +1190,7 @@ class ControlCenterSheetController(
                 }
                 val active = AntigravityProxyManager.getActiveProfile(activity)
                 if (active == null) {
-                    showGlassToast(activity.getString(R.string.agy_proxy_toast_need_profile), palette.warning)
+                    showGlassToast(activity.getString(R.string.agy_proxy_toast_need_profile))
                     suppressProxyToggle = true
                     switchProxyEnabled.isChecked = false
                     suppressProxyToggle = false
@@ -1253,7 +1200,7 @@ class ControlCenterSheetController(
                 activity.lifecycleScope.launch {
                     val res = AntigravityProxyManager.start(activity, active)
                     if (res.isSuccess) {
-                        showGlassToast(activity.getString(R.string.agy_proxy_toast_started), palette.success)
+                        showGlassToast(activity.getString(R.string.agy_proxy_toast_started))
                         if (AntigravityProxyManager.getRoutingScope(activity).hubEnabled) {
                             callbacks.onProxyHubRoutingChanged()
                         }
@@ -1272,7 +1219,7 @@ class ControlCenterSheetController(
                 AntigravityProxyManager.setEnabled(activity, false)
                 AntigravityProxyManager.stop(activity)
                 lastPingMs = null
-                showGlassToast(activity.getString(R.string.agy_proxy_toast_stopped), palette.mutedForeground)
+                showGlassToast(activity.getString(R.string.agy_proxy_toast_stopped))
                 if (hadHub) {
                     callbacks.onProxyHubRoutingChanged()
                 }
@@ -1296,7 +1243,7 @@ class ControlCenterSheetController(
                 btnProxyInstallCore.isEnabled = true
                 progressProxyCore.visibility = View.GONE
                 res.onSuccess { ver ->
-                    showGlassToast(activity.getString(R.string.agy_proxy_toast_core_ok, ver), palette.success)
+                    showGlassToast(activity.getString(R.string.agy_proxy_toast_core_ok, ver))
                 }.onFailure { err ->
                     Toast.makeText(
                         activity,
@@ -1311,7 +1258,7 @@ class ControlCenterSheetController(
         btnProxyImportCore.setOnClickListener {
             callbacks.onImportProxyCoreFile { res ->
                 res.onSuccess { ver ->
-                    showGlassToast(activity.getString(R.string.agy_proxy_toast_core_ok, ver), palette.success)
+                    showGlassToast(activity.getString(R.string.agy_proxy_toast_core_ok, ver))
                 }.onFailure { err ->
                     Toast.makeText(
                         activity,
@@ -1380,7 +1327,7 @@ class ControlCenterSheetController(
                         activity.lifecycleScope.launch {
                             val res = AntigravityProxyManager.importSubscription(activity, url)
                             res.onSuccess { count ->
-                                showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, count), palette.success)
+                                showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, count))
                             }.onFailure { err ->
                                 Toast.makeText(
                                     activity,
@@ -1415,14 +1362,12 @@ class ControlCenterSheetController(
                         }
                     }
                     showGlassToast(
-                        "${fastest.name}: ${activity.getString(R.string.agy_proxy_toast_ping_ok, fastest.lastLatencyMs)}",
-                        palette.success
+                        "${fastest.name}: ${activity.getString(R.string.agy_proxy_toast_ping_ok, fastest.lastLatencyMs)}"
                     )
                 } else {
                     lastPingMs = null
                     showGlassToast(
-                        activity.getString(R.string.agy_proxy_toast_ping_fail, "no reachable nodes"),
-                        palette.error
+                        activity.getString(R.string.agy_proxy_toast_ping_fail, "no reachable nodes")
                     )
                 }
                 refreshProxyUi()
@@ -1443,12 +1388,11 @@ class ControlCenterSheetController(
                     AntigravityProxyManager.getActiveProfile(activity)?.let {
                         AntigravityProxyManager.updateProfileLatency(activity, it.id, ms)
                     }
-                    showGlassToast(activity.getString(R.string.agy_proxy_toast_ping_ok, ms), palette.success)
+                    showGlassToast(activity.getString(R.string.agy_proxy_toast_ping_ok, ms))
                 }.onFailure { err ->
                     lastPingMs = null
                     showGlassToast(
-                        activity.getString(R.string.agy_proxy_toast_ping_fail, err.message ?: "timeout"),
-                        palette.error
+                        activity.getString(R.string.agy_proxy_toast_ping_fail, err.message ?: "timeout")
                     )
                 }
                 refreshProxyUi()
@@ -1510,19 +1454,14 @@ class ControlCenterSheetController(
             val remoteReachable = if (customHubUrl != null) AntigravityEngine.probeHubUrl(customHubUrl) else false
             if (activity.isFinishing || activity.isDestroyed || sheetDismissed) return
 
-            dotEngine.background = palette.ovalDrawable(
-                if (health.engineReady) palette.success else palette.warning
-            )
             txtEngine.text = if (health.engineReady) {
                 activity.getString(R.string.agy_status_engine_active, abiLabel)
             } else {
                 activity.getString(R.string.agy_status_engine_init)
             }
 
-            val hubOnline: Boolean
             if (customHubUrl != null) {
                 val hostLabel = AntigravityEngine.extractOrigin(customHubUrl) ?: customHubUrl
-                hubOnline = remoteReachable
                 txtEndpoint.text = hostLabel.removePrefix("https://").removePrefix("http://")
                 txtHub.text = activity.getString(
                     if (remoteReachable) R.string.agy_status_hub_remote_online else R.string.agy_status_hub_remote_offline,
@@ -1531,26 +1470,12 @@ class ControlCenterSheetController(
                 summaryHubTools.text = activity.getString(R.string.agy_summary_remote)
                 styleSummaryPill(summaryHubTools, null)
             } else {
-                hubOnline = health.hubReady
                 txtEndpoint.text = "localhost:${AntigravityEngine.HUB_PORT}"
                 txtHub.text = activity.getString(
                     if (health.hubReady) R.string.agy_status_hub_online else R.string.agy_status_hub_offline
                 )
                 summaryHubTools.text = activity.getString(R.string.agy_summary_local)
                 styleSummaryPill(summaryHubTools, null)
-            }
-
-            dotHub.background = palette.ovalDrawable(if (hubOnline) palette.success else palette.error)
-            if (hubOnline) {
-                ControlCenterMotion.startPingHalo(dotHubPing)
-                badgeHubLive.text = "● ${activity.getString(R.string.agy_cc_status_online)}"
-                badgeHubLive.background = palette.statusPillDrawable(dp, palette.success, neutral = false)
-                badgeHubLive.setTextColor(palette.success)
-            } else {
-                ControlCenterMotion.stopPingHalo(dotHubPing)
-                badgeHubLive.text = "✕ ${activity.getString(R.string.agy_cc_status_offline)}"
-                badgeHubLive.background = palette.statusPillDrawable(dp, palette.error, neutral = false)
-                badgeHubLive.setTextColor(palette.error)
             }
 
             if (loadAccounts) {
@@ -1612,7 +1537,7 @@ class ControlCenterSheetController(
                 refreshLiveHubStatus(loadAccounts = true)
                 refreshResourceMetrics()
                 refreshProxyUi()
-                showGlassToast(activity.getString(R.string.agy_cc_toast_refreshed), palette.primary)
+                showGlassToast(activity.getString(R.string.agy_cc_toast_refreshed))
             }
         }
 
@@ -1621,7 +1546,7 @@ class ControlCenterSheetController(
         cardStatusPane.setOnClickListener {
             ControlCenterMotion.performTickHaptic(it)
             callbacks.onCopyText("Antigravity Status", latestStatusCopySummary)
-            showGlassToast(activity.getString(R.string.agy_cc_toast_status_copied), palette.success)
+            showGlassToast(activity.getString(R.string.agy_cc_toast_status_copied))
         }
 
         val resourceJob = activity.lifecycleScope.launch {
@@ -1641,10 +1566,6 @@ class ControlCenterSheetController(
             cancelFlowJob.cancel()
             resourceJob.cancel()
             skeletonAnims.forEach { it.cancel() }
-            ControlCenterMotion.stopPingHalo(dotHubPing)
-            ControlCenterMotion.stopPingHalo(dotProxyPing)
-            dynamicPingHalos.forEach { ControlCenterMotion.stopPingHalo(it) }
-            dynamicPingHalos.clear()
             callbacks.onSheetDismissed(dialog)
         }
 
@@ -1711,7 +1632,7 @@ class ControlCenterSheetController(
         }
 
         view.findViewById<View>(R.id.sheet_btn_check_update).setOnClickListener {
-            showGlassToast(activity.getString(R.string.agy_toast_checking_updates), palette.primary)
+            showGlassToast(activity.getString(R.string.agy_toast_checking_updates))
             activity.lifecycleScope.launch {
                 val res = AntigravityEngine.checkLatestRelease(activity)
                 if (activity.isFinishing || activity.isDestroyed) return@launch
@@ -1736,7 +1657,7 @@ class ControlCenterSheetController(
                             }
                         )
                     } else {
-                        showGlassToast(activity.getString(R.string.agy_toast_up_to_date, current), palette.success)
+                        showGlassToast(activity.getString(R.string.agy_toast_up_to_date, current))
                     }
                 }.onFailure { err ->
                     Toast.makeText(
@@ -1755,7 +1676,7 @@ class ControlCenterSheetController(
                 .setMessage(activity.getString(R.string.agy_dialog_phantom_msg, cmd))
                 .setPositiveButton(R.string.agy_dialog_phantom_btn) { _, _ ->
                     callbacks.onCopyText("Phantom Process Fix", cmd)
-                    showGlassToast(activity.getString(R.string.agy_toast_phantom_copied), palette.success)
+                    showGlassToast(activity.getString(R.string.agy_toast_phantom_copied))
                 }
                 .setNegativeButton(R.string.agy_btn_close, null)
             AntigravityDialogHelper.showThemed(b, activity)
@@ -1851,7 +1772,7 @@ class ControlCenterSheetController(
                 context = activity,
                 onCopyAddress = { addr ->
                     callbacks.onCopyText("Gram (TON) Donation Wallet", addr)
-                    showGlassToast(activity.getString(R.string.agy_donate_toast_copied), palette.success)
+                    showGlassToast(activity.getString(R.string.agy_donate_toast_copied))
                 },
                 onOpenWallet = { uri ->
                     callbacks.onOpenDonateWallet(uri)
@@ -1907,7 +1828,7 @@ class ControlCenterSheetController(
         dialog: BottomSheetDialog,
         activeDiskEmail: String? = null,
         styleSummaryPill: (TextView, Int?) -> Unit,
-        showGlassToast: (String, Int) -> Unit
+        showGlassToast: (String) -> Unit
     ) {
         val dp = activity.resources.displayMetrics.density
         container.removeAllViews()
@@ -1947,19 +1868,6 @@ class ControlCenterSheetController(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = (6 * dp).toInt() }
             }
-
-            // Status dot matching .agy-sidebar-row
-            val dotColor = when {
-                acct.isActive -> palette.primary
-                inCooldown -> palette.warning
-                else -> palette.mutedForeground
-            }
-            row.addView(View(activity).apply {
-                background = palette.ovalDrawable(dotColor)
-                layoutParams = LinearLayout.LayoutParams((7 * dp).toInt(), (7 * dp).toInt()).apply {
-                    marginEnd = (9 * dp).toInt()
-                }
-            })
 
             // Email + Status subtitle
             val col = LinearLayout(activity).apply {
@@ -2060,8 +1968,7 @@ class ControlCenterSheetController(
                                             showGlassToast
                                         )
                                         showGlassToast(
-                                            activity.getString(R.string.agy_toast_account_removed, acct.email),
-                                            palette.mutedForeground
+                                            activity.getString(R.string.agy_toast_account_removed, acct.email)
                                         )
                                     }
                                 }
