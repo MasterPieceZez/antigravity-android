@@ -366,18 +366,8 @@ object BugReportManager {
             out.add("cfg hubMode=$mode proxyScope(h=${scope.hubEnabled},d=${scope.downloadsEnabled},w=${scope.webViewEnabled},t=${scope.terminalEnabled}) regionBypass=$region lan=$lan beta=$beta")
         }
         runCatching {
-            val isHybrid = AntigravityEngine.isHybridArm7Abi(Build.SUPPORTED_ABIS)
             val agyBin = File(AntigravityEngine.AGY_BIN)
-            val va39 = File(AntigravityEngine.AGY_VA39_BIN)
-            val glibc = File(AntigravityEngine.GLIBC_LOADER)
-            val marker = File(AntigravityEngine.GLIBC_PATCH_MARKER)
-            val base = "bin bootstrap=${AntigravityEngine.isBootstrapReady()} agyExists=${agyBin.isFile} agyBytes=${agyBin.length()} hybridArm7=$isHybrid"
-            if (isHybrid) {
-                val k64 = runCatching { AntigravityEngine.isAarch64KernelCapable() }.getOrDefault(false)
-                out.add("$base k64=$k64 glibc=${glibc.isFile} glibcPatched=${marker.isFile} va39=${va39.isFile} va39Bytes=${va39.length()}")
-            } else {
-                out.add(base)
-            }
+            out.add("bin bootstrap=${AntigravityEngine.isBootstrapReady()} agyExists=${agyBin.isFile} agyBytes=${agyBin.length()}")
         }
         runCatching {
             val pidStr = runCatching { File(AntigravityEngine.HUB_PID_FILE).readText().trim() }.getOrDefault("")

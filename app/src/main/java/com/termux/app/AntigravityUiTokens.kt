@@ -6,6 +6,9 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.Switch
 import kotlin.math.roundToInt
 
@@ -241,8 +244,21 @@ data class AgyPalette(
         return RippleDrawable(ColorStateList.valueOf(ripple), null, mask)
     }
 
-    /** Component #8: .agy-fastpick command filter bar (calm neutral focus rim) */
-    fun fastPickDrawable(dp: Float, focused: Boolean = false): Drawable {
+    /** Component #8: .agy-fastpick command filter bar (elevated clean drop shadow without bright stroke for search bar) */
+    fun fastPickDrawable(dp: Float, focused: Boolean = false, elevated: Boolean = false): Drawable {
+        if (elevated) {
+            return GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * dp
+                setColor(
+                    when {
+                        isDark && focused -> Color.parseColor("#222222")
+                        isDark -> Color.parseColor("#1A1A1A")
+                        else -> Color.WHITE
+                    }
+                )
+            }
+        }
         val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
         val strokeClr = if (focused) {
             if (isDark) Color.parseColor("#4A4A4A") else Color.parseColor("#9A9A9A")
@@ -254,6 +270,21 @@ data class AgyPalette(
             cornerRadius = 12f * dp
             setColor(muted)
             setStroke(strokePx, strokeClr)
+        }
+    }
+
+    fun applyFastPickElevation(view: View, dp: Float, focused: Boolean = false) {
+        val elevDp = if (focused) 8f else 5f
+        view.elevation = elevDp * dp
+        view.outlineProvider = ViewOutlineProvider.BACKGROUND
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val shadowColor = if (isDark) {
+                Color.argb(if (focused) 220 else 185, 0, 0, 0)
+            } else {
+                Color.argb(if (focused) 72 else 46, 0, 0, 0)
+            }
+            view.outlineAmbientShadowColor = shadowColor
+            view.outlineSpotShadowColor = shadowColor
         }
     }
 

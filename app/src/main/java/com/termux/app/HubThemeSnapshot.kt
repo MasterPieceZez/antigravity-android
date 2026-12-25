@@ -281,7 +281,10 @@ data class HubThemeSnapshot(
             }
 
             // FastPick command filter bar
-            root.findViewById<View>(R.id.sheet_fastpick_bar)?.background = p.fastPickDrawable(dp, focused = false)
+            root.findViewById<View>(R.id.sheet_fastpick_bar)?.apply {
+                background = p.fastPickDrawable(dp, focused = false, elevated = true)
+                p.applyFastPickElevation(this, dp, focused = false)
+            }
             root.findViewById<ImageView>(R.id.sheet_fastpick_icon)?.imageTintList =
                 ColorStateList.valueOf(p.mutedForeground)
             root.findViewById<EditText>(R.id.sheet_fastpick_input)?.apply {

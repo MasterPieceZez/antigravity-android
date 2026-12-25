@@ -77,25 +77,6 @@ object AntigravityEngine {
     val HOME_DIR: String get() = "$FILES_DIR/home"
     val BRIDGE_DIR: String get() = "$HOME_DIR/.agy_bridge"
     val AGY_BIN: String get() = "$HOME_DIR/.local/bin/agy"
-    val AGY_VA39_BIN: String get() = "$PREFIX_DIR/bin/agy.va39"
-    val GLIBC_DIR: String get() = "$PREFIX_DIR/glibc"
-    val GLIBC_LOADER: String get() = "$GLIBC_DIR/lib/ld-linux-aarch64.so.1"
-    val GLIBC_PATCH_MARKER: String get() = "$GLIBC_DIR/.agy_patched_v244"
-    internal const val TERMUX_GLIBC_DEB_URL =
-        "https://packages-cf.termux.dev/apt/termux-glibc/pool/stable/g/glibc/glibc_2.44_aarch64.deb"
-    internal const val TERMUX_GLIBC_DEB_SHA256 =
-        "5392d254e84c436e96783bcb6ffffe429d6b24c7ad00490f23f06f66c4769fb6"
-    internal const val WALLENTX_AGY_RELEASE_URL =
-        "https://github.com/wallentx/antigravity-cli-termux/releases/latest/download/antigravity-termux-standalone.tar.gz"
-    // 132-byte static AArch64 ELF that executes exit(42) to verify real 64-bit kernel support.
-    internal const val AARCH64_EXIT42_PROBE_HEX =
-        "7f454c460201010000000000000000000200b700010000007800400000000000" +
-        "4000000000000000000000000000000000000000400038000100000000000000" +
-        "0100000005000000000000000000000000004000000000000000400000000000" +
-        "840000000000000084000000000000000000010000000000400580d2a80b80d2010000d4"
-    private const val MIN_HYBRID_INSTALL_FREE_BYTES = 600L * 1024L * 1024L
-    private val BYTES_COM_TERMUX = "com.termux".toByteArray(Charsets.US_ASCII)
-    private val BYTES_COM_AGY_OS = "com.agy.os".toByteArray(Charsets.US_ASCII)
     private const val PREFS_ENGINE = "antigravity_prefs"
     private const val KEY_REGION_BYPASS = "region_eligibility_bypass"
     private const val KEY_CUSTOM_HUB_URL = "custom_hub_url"
@@ -387,76 +368,9 @@ object AntigravityEngine {
     @JvmStatic
     fun isHubPortListening(): Boolean = isPortOpen(HUB_PORT).also { cachedHubListening = it }
 
-    internal fun isHybridArm7Abi(supportedAbis: Array<String>): Boolean {
-        val primary = supportedAbis.firstOrNull()?.lowercase(java.util.Locale.US) ?: return false
-        return primary == "armeabi-v7a" || primary == "armv7l" || primary == "armv8l"
-    }
-
-    internal fun decodeAarch64ProbeBytes(): ByteArray {
-        val hex = AARCH64_EXIT42_PROBE_HEX
-        val out = ByteArray(hex.length / 2)
-        for (i in out.indices) {
-            out[i] = hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-        return out
-    }
-
-    internal fun isAarch64KernelCapable(): Boolean {
-        val tmpDir = File("$PREFIX_DIR/tmp").apply { mkdirs() }
-        val pid = runCatching { Os.getpid() }.getOrDefault(0)
-        val probe = File(tmpDir, "agy_a64_probe_$pid")
-        return try {
-            probe.writeBytes(decodeAarch64ProbeBytes())
-            probe.setExecutable(true, false)
-            runCatching { Os.chmod(probe.absolutePath, 0b111101101) }
-            val pb = ProcessBuilder(probe.absolutePath)
-            pb.environment().remove("LD_PRELOAD")
-            pb.environment().remove("LD_LIBRARY_PATH")
-            pb.redirectErrorStream(true)
-            val proc = pb.start()
-            runCatching { proc.inputStream.readBytes() }
-            proc.waitFor() == 42
-        } catch (_: Exception) {
-            false
-        } finally {
-            runCatching { probe.delete() }
-        }
-    }
-
-    internal fun buildHybridAgyLauncherScript(): String = """
-        #!/data/data/com.agy.os/files/usr/bin/sh
-        # Native AArch64 launcher for Antigravity CLI (64-bit kernel / 32-bit ROM)
-        PREFIX="${'$'}{PREFIX:-/data/data/com.agy.os/files/usr}"
-        if [ "${'$'}{_AGY_CLEAN:-0}" != "1" ]; then
-          unset LD_PRELOAD LD_LIBRARY_PATH
-          export _AGY_CLEAN=1
-          exec "${'$'}PREFIX/bin/sh" "${'$'}0" "${'$'}@"
-        fi
-        unset _AGY_CLEAN LD_PRELOAD LD_LIBRARY_PATH
-        export GODEBUG=netdns=cgo
-        if [ -f "${'$'}PREFIX/etc/tls/cert.pem" ]; then
-          export SSL_CERT_FILE="${'$'}PREFIX/etc/tls/cert.pem"
-        fi
-        exec "${'$'}PREFIX/glibc/lib/ld-linux-aarch64.so.1" \
-          --library-path "${'$'}PREFIX/glibc/lib" \
-          "${'$'}PREFIX/bin/agy.va39" "${'$'}@"
-    """.trimIndent() + "\n"
-
-    internal fun patchGlibcPaths(glibcRoot: File): Int {
-        if (!glibcRoot.isDirectory) return 0
-        var count = 0
-        glibcRoot.walkTopDown().forEach { f ->
-            if (!f.isFile || isSymbolicLink(f)) return@forEach
-            if (replaceSameLengthInFile(f, BYTES_COM_TERMUX, BYTES_COM_AGY_OS)) {
-                count++
-            }
-        }
-        return count
-    }
-
     fun isDeviceAbiSupportedByAgy(): Boolean {
-        val primary = Build.SUPPORTED_ABIS.firstOrNull()?.lowercase(java.util.Locale.US) ?: return true
-        return primary == "arm64-v8a" || primary == "x86_64" || isHybridArm7Abi(Build.SUPPORTED_ABIS)
+        val primary = Build.SUPPORTED_ABIS.firstOrNull() ?: return true
+        return primary == "arm64-v8a" || primary == "x86_64"
     }
 
     fun buildTermuxEnv(): Map<String, String> {
@@ -1432,148 +1346,16 @@ object AntigravityEngine {
                     IllegalStateException("No internet connection. Please connect to Wi-Fi or mobile data and try again.")
                 )
             }
-            val hybridArm7 = isHybridArm7Abi(Build.SUPPORTED_ABIS)
-            if (hybridArm7 && !isAarch64KernelCapable()) {
-                val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "armeabi-v7a"
-                return@withContext Result.failure(
-                    IllegalStateException(
-                        "Unsupported device ($abi with a 32-bit kernel). This experimental arm7 build requires a 64-bit AArch64 kernel running a 32-bit ROM (e.g. Galaxy A13 / Helio G80)."
-                    )
-                )
-            }
-            val minFreeBytes = if (hybridArm7) MIN_HYBRID_INSTALL_FREE_BYTES else MIN_INSTALL_FREE_BYTES
             val availBytes = runCatching { StatFs(FILES_DIR).availableBytes }.getOrDefault(Long.MAX_VALUE)
-            if (availBytes < minFreeBytes) {
+            if (availBytes < MIN_INSTALL_FREE_BYTES) {
                 val availMb = availBytes / (1024.0 * 1024.0)
-                val reqMb = minFreeBytes / (1024L * 1024L)
                 return@withContext Result.failure(
-                    IllegalStateException(String.format(java.util.Locale.US, "Not enough free internal storage (%.0f MB free, need >= %d MB)", availMb, reqMb))
+                    IllegalStateException(String.format(java.util.Locale.US, "Not enough free internal storage (%.0f MB free, need >= 150 MB)", availMb))
                 )
             }
             provisionBridgeAssets(context)
-            val script = if (hybridArm7) {
-                val needGlibc = !File(GLIBC_LOADER).isFile || !File(GLIBC_PATCH_MARKER).isFile
-                if (needGlibc) {
-                    onStatus(8, "Installing 64-bit glibc runtime (arm7 hybrid)...")
-                    val glibcScript = """
-                        set -e
-                        export DEBIAN_FRONTEND=noninteractive
-                        export APT_LISTCHANGES_FRONTEND=none
-                        WORK="${'$'}TMPDIR/agy_glibc_setup"
-                        rm -rf "${'$'}WORK"
-                        mkdir -p "${'$'}WORK/ext" "${'$'}PREFIX/glibc"
-                        trap 'rm -rf "${'$'}WORK"' EXIT
-                        if ! command -v curl >/dev/null 2>&1 || ! command -v dpkg-deb >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1 || [ ! -s "${'$'}PREFIX/etc/tls/cert.pem" ] || [ ! -r "${'$'}PREFIX/etc/resolv.conf" ]; then
-                            dpkg --configure -a >/dev/null 2>&1 || true
-                            apt-get update -y
-                            apt-get install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" curl dpkg coreutils xz-utils tar ca-certificates resolv-conf
-                        fi
-                        curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 180 --retry 3 -o "${'$'}WORK/glibc.deb" "$TERMUX_GLIBC_DEB_URL"
-                        echo "$TERMUX_GLIBC_DEB_SHA256  ${'$'}WORK/glibc.deb" | sha256sum -c -
-                        dpkg-deb -x "${'$'}WORK/glibc.deb" "${'$'}WORK/ext"
-                        rm -rf "${'$'}PREFIX/glibc"
-                        mv "${'$'}WORK/ext/data/data/com.termux/files/usr/glibc" "${'$'}PREFIX/glibc"
-                        rm -rf "${'$'}PREFIX/glibc/include" "${'$'}PREFIX/glibc/share/i18n" "${'$'}PREFIX/glibc/share/locale"
-                        mkdir -p "${'$'}PREFIX/glibc/etc"
-                        ln -sf "${'$'}PREFIX/etc/resolv.conf" "${'$'}PREFIX/glibc/etc/resolv.conf"
-                        printf "hosts: files dns\n" > "${'$'}PREFIX/glibc/etc/nsswitch.conf"
-                        printf "order hosts,bind\n" > "${'$'}PREFIX/glibc/etc/host.conf"
-                        printf "127.0.0.1 localhost\n::1 localhost ip6-localhost\n" > "${'$'}PREFIX/glibc/etc/hosts"
-                        chmod 0755 "${'$'}PREFIX/glibc/lib/ld-linux-aarch64.so.1"
-                    """.trimIndent()
-                    val gpb = ProcessBuilder(BASH_BIN, "-c", glibcScript).apply {
-                        directory(File(HOME_DIR))
-                        environment().putAll(buildTermuxEnv())
-                        AntigravityProxyManager.applyDownloadsEnvOverrides(context, environment())
-                        redirectErrorStream(true)
-                    }
-                    val gProc = gpb.start()
-                    activeInstallProcess.set(gProc)
-                    gProc.outputStream.close()
-                    val gTail = gProc.inputStream.bufferedReader().readLines().takeLast(6).joinToString(" | ").take(240)
-                    val gCode = gProc.waitFor()
-                    if (gCode != 0 || !File(GLIBC_LOADER).isFile) {
-                        return@withContext Result.failure(
-                            IllegalStateException("Failed to install 64-bit glibc runtime (exit $gCode): $gTail")
-                        )
-                    }
-                    onStatus(14, "Configuring glibc paths for com.agy.os...")
-                    patchGlibcPaths(File(GLIBC_DIR))
-                    runCatching { File(GLIBC_PATCH_MARKER).writeText("2.44\n") }
-                }
-                onStatus(15, "Downloading Antigravity CLI (VA39 arm7 hybrid)...")
-                val launcher = buildHybridAgyLauncherScript()
-                """
-                set -e
-                INSTALL_LOG="${'$'}HOME/.agy_bridge/install.log"
-                WORK="${'$'}TMPDIR/agy_arm7_upd"
-                CURL_WRAP_DIR="${'$'}TMPDIR/agy_curl_wrap"
-                mkdir -p "${'$'}HOME/.agy_bridge" "${'$'}HOME/.local/bin" "${'$'}PREFIX/bin" "${'$'}WORK"
-                trap 'rm -rf "${'$'}WORK" "${'$'}CURL_WRAP_DIR"' EXIT
-                REAL_CURL=$(command -v curl || true)
-                if [ -n "${'$'}REAL_CURL" ]; then
-                    mkdir -p "${'$'}CURL_WRAP_DIR"
-                    cat > "${'$'}CURL_WRAP_DIR/curl" <<'CEOF'
-#!$PREFIX_DIR/bin/bash
-HAS_OUT=0
-ARGS=()
-for a in "${'$'}@"; do
-    case "${'$'}a" in
-        -o|-O|--output|--output=*) HAS_OUT=1 ;;
-    esac
-done
-if [ "${'$'}HAS_OUT" -eq 1 ]; then
-    for a in "${'$'}@"; do
-        case "${'$'}a" in
-            -s|--silent|-#|--progress-bar) ;;
-            -fsSL|-fSLs|-sSL|-sL) ARGS+=("-fL") ;;
-            *) ARGS+=("${'$'}a") ;;
-        esac
-    done
-    exec "$PREFIX_DIR/bin/curl" --progress-meter "${'$'}{ARGS[@]}"
-else
-    exec "$PREFIX_DIR/bin/curl" "${'$'}@"
-fi
-CEOF
-                    chmod 0755 "${'$'}CURL_WRAP_DIR/curl"
-                    export PATH="${'$'}CURL_WRAP_DIR:${'$'}PATH"
-                fi
-                curl -fL --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 --retry 3 -o "${'$'}WORK/pkg.tar.gz" "$WALLENTX_AGY_RELEASE_URL"
-                tar -xzf "${'$'}WORK/pkg.tar.gz" -C "${'$'}WORK" agy.va39
-                chmod 0755 "${'$'}WORK/agy.va39"
-                if [ -f "${'$'}PREFIX/bin/agy.va39" ]; then
-                    cp -f "${'$'}PREFIX/bin/agy.va39" "${'$'}PREFIX/bin/agy.va39.bak"
-                fi
-                mv -f "${'$'}WORK/agy.va39" "${'$'}PREFIX/bin/agy.va39"
-                cat > "${'$'}HOME/.local/bin/agy" <<'LEOF'
-$launcher
-LEOF
-                chmod 0755 "${'$'}HOME/.local/bin/agy"
-                ln -sf "${'$'}HOME/.local/bin/agy" "${'$'}PREFIX/bin/agy"
-                set +e
-                VER=$("${'$'}HOME/.local/bin/agy" --version 2>&1)
-                VRC=$?
-                set -e
-                if [ "${'$'}VRC" -ne 0 ]; then
-                    if [ -f "${'$'}PREFIX/bin/agy.va39.bak" ]; then
-                        mv -f "${'$'}PREFIX/bin/agy.va39.bak" "${'$'}PREFIX/bin/agy.va39"
-                    fi
-                    if [ "${'$'}VRC" -eq 132 ]; then
-                        echo "This CPU lacks ARMv8.1 LSE atomics required by Antigravity CLI (SIGILL)." >&2
-                    else
-                        echo "Hybrid agy --version verification failed (exit ${'$'}VRC): ${'$'}VER" >&2
-                    fi
-                    exit "${'$'}VRC"
-                fi
-                rm -f "${'$'}PREFIX/bin/agy.va39.bak"
-                if command -v sha256sum >/dev/null 2>&1; then
-                    BIN_HASH=$(sha256sum "${'$'}PREFIX/bin/agy.va39" | awk '{print $1}')
-                    printf '[%s] agy.va39 sha256=%s ver=%s\n' "$(date -Iseconds 2>/dev/null || date)" "${'$'}BIN_HASH" "${'$'}VER" >> "${'$'}INSTALL_LOG"
-                fi
-                """.trimIndent()
-            } else {
-                onStatus(10, "Downloading Antigravity CLI installer...")
-                """
+            onStatus(10, "Downloading Antigravity CLI installer...")
+            val script = """
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
                 export APT_LISTCHANGES_FRONTEND=none
@@ -1633,8 +1415,7 @@ EOF
                     BIN_HASH=$(sha256sum "${'$'}HOME/.local/bin/agy" | awk '{print $1}')
                     printf '[%s] agy sha256=%s\n' "$(date -Iseconds 2>/dev/null || date)" "${'$'}BIN_HASH" >> "${'$'}INSTALL_LOG"
                 fi
-                """.trimIndent()
-            }
+            """.trimIndent()
             val setsidBin = File("$PREFIX_DIR/bin/setsid")
             val wrappedScript = "echo \"__AGY_INSTALL_PID__=$$\"\n$script"
             val pb = if (setsidBin.isFile) {
@@ -1903,11 +1684,10 @@ EOF
 
     private fun findRegionPatchTargets(): List<File> {
         val targets = LinkedHashMap<String, File>()
-        for (candidate in listOf(File(AGY_BIN), File(AGY_VA39_BIN))) {
-            if (candidate.isFile && candidate.length() > 4096L && !isSymbolicLink(candidate)) {
-                val canon = runCatching { candidate.canonicalPath }.getOrDefault(candidate.absolutePath)
-                targets.putIfAbsent(canon, candidate)
-            }
+        val agy = File(AGY_BIN)
+        if (agy.isFile && agy.length() > 4096L && !isSymbolicLink(agy)) {
+            val canon = runCatching { agy.canonicalPath }.getOrDefault(agy.absolutePath)
+            targets[canon] = agy
         }
         for (base in listOf("$HOME_DIR/.local", "$HOME_DIR/.antigravity")) {
             val dir = File(base)

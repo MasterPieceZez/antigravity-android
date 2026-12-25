@@ -441,7 +441,8 @@ class ControlCenterSheetController(
         }
 
         fastPickInput.setOnFocusChangeListener { _, hasFocus ->
-            fastPickBar.background = palette.fastPickDrawable(dp, focused = hasFocus)
+            fastPickBar.background = palette.fastPickDrawable(dp, focused = hasFocus, elevated = true)
+            palette.applyFastPickElevation(fastPickBar, dp, focused = hasFocus)
         }
         fastPickInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit

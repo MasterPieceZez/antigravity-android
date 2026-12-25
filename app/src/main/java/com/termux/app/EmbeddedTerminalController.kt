@@ -282,7 +282,7 @@ class EmbeddedTerminalController(
                 text = String.format(java.util.Locale.US, "%d: %s", index + 1, shortTitle)
                 textSize = 11.5f
                 typeface = Typeface.MONOSPACE
-                setTextColor(if (isSelected) 0xFFFFFFFF.toInt() else Color.parseColor("#E6EAF0"))
+                setTextColor(if (isSelected) 0xFF0D0D0D.toInt() else 0xFFEFEFEF.toInt())
                 setOnClickListener {
                     attachSession(session)
                     refreshTabs()
@@ -292,7 +292,7 @@ class EmbeddedTerminalController(
                 text = " ×"
                 textSize = 13f
                 contentDescription = activity.getString(R.string.agy_terminal_close_tab_cd)
-                setTextColor(if (isSelected) 0xFFE6EAF0.toInt() else Color.parseColor("#9AA4B2"))
+                setTextColor(if (isSelected) 0xFF4A4A4A.toInt() else 0xFF9C9C9C.toInt())
                 setPadding((4 * dp).toInt(), 0, (2 * dp).toInt(), 0)
                 setOnClickListener {
                     closeTab(session)
@@ -369,7 +369,7 @@ class EmbeddedTerminalController(
                 text = label
                 textSize = 12f
                 typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor("#E6EAF0"))
+                setTextColor(0xFFEFEFEF.toInt())
                 gravity = Gravity.CENTER
                 setBackgroundResource(R.drawable.agy_btn_secondary)
                 val lp = LinearLayout.LayoutParams(
@@ -421,7 +421,13 @@ class EmbeddedTerminalController(
     }
 
     private fun updateModifierStyles() {
-        ctrlKeyBtn?.setBackgroundResource(if (ctrlArmed) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
-        altKeyBtn?.setBackgroundResource(if (altArmed) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
+        ctrlKeyBtn?.apply {
+            setBackgroundResource(if (ctrlArmed) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
+            setTextColor(if (ctrlArmed) 0xFF0D0D0D.toInt() else 0xFFEFEFEF.toInt())
+        }
+        altKeyBtn?.apply {
+            setBackgroundResource(if (altArmed) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
+            setTextColor(if (altArmed) 0xFF0D0D0D.toInt() else 0xFFEFEFEF.toInt())
+        }
     }
 }

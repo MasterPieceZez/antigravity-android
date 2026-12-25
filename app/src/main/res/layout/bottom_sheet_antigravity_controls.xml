@@ -16,6 +16,8 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical">
 
         <!-- Sticky Top Toolbar Header (always visible while scrolling) -->
@@ -23,6 +25,8 @@
             android:id="@+id/sheet_sticky_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
             android:paddingTop="10dp"
@@ -118,56 +122,61 @@
             <LinearLayout
                 android:id="@+id/sheet_fastpick_bar"
                 android:layout_width="match_parent"
-                android:layout_height="42dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/agy_card_bg"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="4dp"
+                android:background="@color/agy_surface_elevated"
+                android:elevation="5dp"
                 android:gravity="center_vertical"
+                android:minHeight="50dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:visibility="gone">
 
                 <ImageView
                     android:id="@+id/sheet_fastpick_icon"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_agy_search" />
 
                 <EditText
                     android:id="@+id/sheet_fastpick_input"
                     android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="8dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:background="@android:color/transparent"
+                    android:gravity="center_vertical"
                     android:hint="@string/agy_cc_search_hint"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
+                    android:minHeight="50dp"
                     android:textColor="@color/agy_text_primary"
                     android:textColorHint="@color/agy_text_muted"
-                    android:textSize="12.5sp" />
+                    android:textSize="14sp" />
 
                 <TextView
                     android:id="@+id/sheet_fastpick_count"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="8dp"
                     android:fontFamily="monospace"
-                    android:paddingHorizontal="7dp"
-                    android:paddingVertical="2dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:textColor="@color/agy_text_secondary"
-                    android:textSize="10.5sp"
+                    android:textSize="11.5sp"
                     android:visibility="gone" />
 
                 <ImageButton
                     android:id="@+id/sheet_fastpick_clear"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
                     android:layout_marginStart="4dp"
                     android:background="@android:color/transparent"
                     android:contentDescription="@string/agy_btn_close"
-                    android:padding="6dp"
+                    android:padding="7dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_agy_close"
                     android:visibility="gone" />
@@ -1441,7 +1450,9 @@
                         android:fontFamily="sans-serif-medium"
                         android:maxLines="1"
                         android:text="@string/agy_section_proxy"
+                        android:textAlignment="viewStart"
                         android:textColor="@color/agy_text_primary"
+                        android:textDirection="locale"
                         android:textSize="13.5sp" />
 
                     <TextView

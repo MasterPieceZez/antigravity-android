@@ -79,7 +79,7 @@ jobs:
           path: app/src/main/jniLibs
           key: native-tools-zstd1.5.7-${{ hashFiles('tools/agy_patch.c', '.github/workflows/build-release.yml') }}
 
-      - name: Cross-compile libzstd_cli.so and libagy_patch.so (all ABIs)
+      - name: Cross-compile libzstd_cli.so and libagy_patch.so (64-bit ABIs)
         if: steps.cache-native.outputs.cache-hit != 'true'
         run: |
           NDK_BIN="$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -104,7 +104,6 @@ jobs:
 
           build_zstd "arm64-v8a" "$NDK_BIN/aarch64-linux-android24-clang"
           build_zstd "x86_64" "$NDK_BIN/x86_64-linux-android24-clang"
-          build_zstd "armeabi-v7a" "$NDK_BIN/armv7a-linux-androideabi24-clang"
 
           build_patcher() {
             local abi="$1"
@@ -118,7 +117,6 @@ jobs:
 
           build_patcher "arm64-v8a" "$NDK_BIN/aarch64-linux-android24-clang"
           build_patcher "x86_64" "$NDK_BIN/x86_64-linux-android24-clang"
-          build_patcher "armeabi-v7a" "$NDK_BIN/armv7a-linux-androideabi24-clang"
 
       - name: Cache Termux bootstraps
         if: matrix.lite == 'false'
@@ -133,7 +131,7 @@ jobs:
       - name: Refresh patched bootstrap timestamps on cache hit
         if: matrix.lite == 'false' && steps.cache-bootstrap.outputs.cache-hit == 'true'
         run: |
-          for f in app/src/main/cpp/bootstrap-aarch64.zip app/src/main/cpp/bootstrap-x86_64.zip app/src/main/cpp/bootstrap-arm.zip; do
+          for f in app/src/main/cpp/bootstrap-aarch64.zip app/src/main/cpp/bootstrap-x86_64.zip; do
             if [ -f "$f" ]; then
               touch "$f"
             fi
@@ -245,10 +243,9 @@ jobs:
           cat >> release_notes.md <<'EOF'
           ## Antigravity for Android (__TAG__)
 
-          Standalone Android build for Google Antigravity (`arm64-v8a`, `x86_64`, `universal`, and experimental `armeabi-v7a` for 64-bit kernel / 32-bit ROM devices).
+          Standalone 64-bit Android build for Google Antigravity (`arm64-v8a`, `x86_64`, and `universal`).
 
           - **Fresh install:** `AntigravityStandalone-__TAG__-arm64-v8a.apk` (recommended for most devices), `x86_64`, or `universal`.
-          - **Experimental 32-bit ROM / 64-bit kernel devices:** `AntigravityStandalone-__TAG__-armeabi-v7a.apk` (requires a 64-bit AArch64 kernel + ARMv8.1+ LSE atomics; will not run on true 32-bit CPUs or 32-bit kernels).
           - **In-place update (already installed):** `AntigravityUpdate-__TAG__-universal-lite.apk` (keeps your existing environment intact).
           EOF
           if [ -f "$GITHUB_WORKSPACE/.github/release-notes/${TAG}.md" ]; then

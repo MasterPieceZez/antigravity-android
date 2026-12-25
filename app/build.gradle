@@ -48,8 +48,8 @@ android {
         applicationId "com.agy.os"
         minSdkVersion project.properties.minSdkVersion.toInteger()
         targetSdkVersion project.properties.targetSdkVersion.toInteger()
-        versionCode 145
-        versionName "1.3.3-beta2"
+        versionCode 146
+        versionName "1.3.3-beta3"
 
         buildConfigField "String", "TERMUX_PACKAGE_VARIANT", "\"" + project.ext.packageVariant + "\""
         buildConfigField "boolean", "AGY_LITE_UPDATE", project.ext.liteUpdate.toString()
@@ -66,7 +66,7 @@ android {
                 cFlags(*flags)
             }
             ndk {
-                abiFilters "arm64-v8a", "x86_64", "armeabi-v7a"
+                abiFilters "arm64-v8a", "x86_64"
             }
         }
     }
@@ -75,7 +75,7 @@ android {
         abi {
             enable !project.ext.liteUpdate
             reset()
-            include "arm64-v8a", "x86_64", "armeabi-v7a"
+            include "arm64-v8a", "x86_64"
             universalApk true
         }
     }
@@ -297,7 +297,6 @@ task downloadBootstraps() {
             def version = "2026.02.12-r1" + "%2B" + "apt.android-7"
             downloadBootstrap("aarch64", "ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3", version)
             downloadBootstrap("x86_64", "b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a", version)
-            downloadBootstrap("arm", "a38f4d3b2f735f83be2bf54eff463e86dc32a3e2f9f861c1557c4378d249c018", version)
         }
     }
 }
@@ -313,8 +312,7 @@ task buildAgyPatchNative() {
         def stripBin = new File(binDir, org.gradle.internal.os.OperatingSystem.current().isWindows() ? "llvm-strip.exe" : "llvm-strip")
         def abis = [
             "arm64-v8a": "aarch64-linux-android24-clang",
-            "x86_64": "x86_64-linux-android24-clang",
-            "armeabi-v7a": "armv7a-linux-androideabi24-clang"
+            "x86_64": "x86_64-linux-android24-clang"
         ]
         abis.each { abi, clangName ->
             def prebuilt = file("src/main/jniLibs/${abi}/libagy_patch.so")
@@ -353,8 +351,7 @@ task buildZstdNative() {
         def stripBin = new File(binDir, org.gradle.internal.os.OperatingSystem.current().isWindows() ? "llvm-strip.exe" : "llvm-strip")
         def abis = [
             "arm64-v8a": "aarch64-linux-android24-clang",
-            "x86_64": "x86_64-linux-android24-clang",
-            "armeabi-v7a": "armv7a-linux-androideabi24-clang"
+            "x86_64": "x86_64-linux-android24-clang"
         ]
         boolean allPrebuilt = abis.keySet().every { abi -> file("src/main/jniLibs/${abi}/libzstd_cli.so").exists() }
         if (allPrebuilt) return
