@@ -2599,42 +2599,41 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             getString(R.string.agy_quick_action_reload_hub),
             getString(R.string.agy_quick_action_open_terminal)
         )
-        val b = AntigravityDialogHelper.builder(this)
-            .setTitle(R.string.agy_quick_actions_title)
-            .setItems(items) { d, which ->
-                d.dismiss()
-                when (which) {
-                    0 -> toggleProxyQuickAction()
-                    1 -> {
-                        if (accounts.size >= 2) {
-                            val activeId = accounts.firstOrNull { it.isActive }?.id
-                            val labels = accounts.map { acc ->
-                                val mark = if (acc.id == activeId) "● " else "○ "
-                                mark + acc.email.ifBlank { acc.id }
-                            }.toTypedArray()
-                            val pick = AntigravityDialogHelper.builder(this)
-                                .setTitle(R.string.agy_quick_action_switch_account)
-                                .setItems(labels) { d2, idx ->
-                                    d2.dismiss()
-                                    val target = accounts[idx]
-                                    if (target.id != activeId) switchAccountNow(target)
-                                }
-                                .setNegativeButton(R.string.agy_btn_cancel, null)
-                            AntigravityDialogHelper.showThemed(pick, this)
-                        } else {
-                            startAddAccountFlow()
+        AntigravityDialogHelper.showChoiceDialog(
+            context = this,
+            title = getString(R.string.agy_quick_actions_title),
+            items = items
+        ) { which ->
+            when (which) {
+                0 -> toggleProxyQuickAction()
+                1 -> {
+                    if (accounts.size >= 2) {
+                        val activeId = accounts.firstOrNull { it.isActive }?.id
+                        val activeIdx = accounts.indexOfFirst { it.id == activeId }.coerceAtLeast(-1)
+                        val labels = accounts.map { acc ->
+                            acc.email.ifBlank { acc.id }
+                        }.toTypedArray()
+                        AntigravityDialogHelper.showChoiceDialog(
+                            context = this,
+                            title = getString(R.string.agy_quick_action_switch_account),
+                            items = labels,
+                            selectedIndex = activeIdx
+                        ) { idx ->
+                            val target = accounts[idx]
+                            if (target.id != activeId) switchAccountNow(target)
                         }
-                    }
-                    2 -> {
-                        if (webView.visibility == View.VISIBLE) webView.reload()
-                    }
-                    3 -> {
-                        if (::terminalController.isInitialized) showTerminalView()
+                    } else {
+                        startAddAccountFlow()
                     }
                 }
+                2 -> {
+                    if (webView.visibility == View.VISIBLE) webView.reload()
+                }
+                3 -> {
+                    if (::terminalController.isInitialized) showTerminalView()
+                }
             }
-            .setNegativeButton(R.string.agy_btn_cancel, null)
-        AntigravityDialogHelper.showThemed(b, this)
+        }
     }
 
     private fun requestAllFilesPermission() {
@@ -3618,23 +3617,23 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             if (isFinishing || isDestroyed || sheetToDismiss?.isShowing == false) return@launch
             labels.add(getString(R.string.agy_restore_browse_picker))
 
-            val restoreBuilder = AntigravityDialogHelper.builder(this@AntigravityMainActivity)
-                .setTitle(R.string.agy_dialog_restore_title)
-                .setItems(labels.toTypedArray()) { _, which ->
-                    if (which < found.size) {
-                        confirmRestore {
-                            executeRestoreFile(found[which], progressBar, statusView, sheetToDismiss)
-                        }
-                    } else {
-                        pendingRestoreSheetProgress = progressBar
-                        pendingRestoreSheetStatus = statusView
-                        pendingRestoreDialog = sheetToDismiss
-                        if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
-                        backupFilePickerLauncher.launch(arrayOf("*/*"))
+            AntigravityDialogHelper.showChoiceDialog(
+                context = this@AntigravityMainActivity,
+                title = getString(R.string.agy_dialog_restore_title),
+                items = labels.toTypedArray()
+            ) { which ->
+                if (which < found.size) {
+                    confirmRestore {
+                        executeRestoreFile(found[which], progressBar, statusView, sheetToDismiss)
                     }
+                } else {
+                    pendingRestoreSheetProgress = progressBar
+                    pendingRestoreSheetStatus = statusView
+                    pendingRestoreDialog = sheetToDismiss
+                    if (::lockController.isInitialized) lockController.suppressAutoLockForExternalFlow()
+                    backupFilePickerLauncher.launch(arrayOf("*/*"))
                 }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(restoreBuilder, this@AntigravityMainActivity)
+            }
         }
     }
 

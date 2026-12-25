@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.text.TextUtils
 import android.view.Gravity
@@ -23,11 +24,14 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.termux.BuildConfig
 import com.termux.R
+import io.noties.markwon.AbstractMarkwonPlugin
+import io.noties.markwon.Markwon
+import io.noties.markwon.core.MarkwonTheme
 import kotlin.math.roundToInt
 
 /**
- * Provides consistently themed AlertDialogs (including the GitHub Release Update popup)
- * aligned to the active [HubThemeSnapshot] or Antigravity's dark theme palette.
+ * Provides consistently themed monochrome Antigravity card modals (Update, Changelog,
+ * Donate, Language/Choice, Input, and themed AlertDialogs) matching [AgyPalette].
  */
 object AntigravityDialogHelper {
 
@@ -45,30 +49,17 @@ object AntigravityDialogHelper {
 
     @JvmStatic
     fun resolvePalette(context: Context): Palette {
-        val snap = HubThemeSnapshot.load(context)
-        if (snap != null) {
-            return Palette(
-                surfaceBg = snap.surfaceBg,
-                cardBg = snap.cardBg,
-                borderColor = snap.borderColor,
-                borderWidthDp = snap.borderWidthDp,
-                cornerRadiusDp = snap.cornerRadiusDp,
-                accentColor = snap.accentColor,
-                textPrimary = snap.textPrimary,
-                textSecondary = snap.textSecondary,
-                isDark = snap.isDark
-            )
-        }
+        val agy = AgyPalette.resolve(context)
         return Palette(
-            surfaceBg = Color.parseColor("#111111"),
-            cardBg = Color.parseColor("#161616"),
-            borderColor = Color.parseColor("#272727"),
+            surfaceBg = agy.sidebar,
+            cardBg = agy.card,
+            borderColor = agy.cardBorder,
             borderWidthDp = 1f,
-            cornerRadiusDp = 14f,
-            accentColor = Color.parseColor("#EDEDED"),
-            textPrimary = Color.parseColor("#EFEFEF"),
-            textSecondary = Color.parseColor("#9C9C9C"),
-            isDark = true
+            cornerRadiusDp = 18f,
+            accentColor = agy.primary,
+            textPrimary = agy.foreground,
+            textSecondary = agy.secondaryForeground,
+            isDark = agy.isDark
         )
     }
 
@@ -79,6 +70,7 @@ object AntigravityDialogHelper {
     @JvmStatic
     fun showThemed(builder: AlertDialog.Builder, context: Context, destructive: Boolean = false): AlertDialog {
         val dlg = builder.create()
+        dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
         dlg.setOnShowListener { applyTheme(dlg, context, destructive = destructive) }
         dlg.show()
         return dlg
@@ -87,50 +79,57 @@ object AntigravityDialogHelper {
     @JvmStatic
     @JvmOverloads
     fun applyTheme(dialog: AlertDialog, context: Context, destructive: Boolean = false) {
-        val p = resolvePalette(context)
+        val agy = AgyPalette.resolve(context)
         val dp = context.resources.displayMetrics.density
-        val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
-        val radiusPx = p.cornerRadiusDp.coerceIn(12f, 22f) * dp
+        val strokePx = (1f * dp).roundToInt().coerceAtLeast(1)
 
         dialog.window?.setBackgroundDrawable(
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = radiusPx
-                setColor(p.surfaceBg)
-                setStroke(strokePx, p.borderColor)
+                cornerRadius = 18f * dp
+                setColor(agy.card)
+                setStroke(strokePx, agy.cardBorder)
             }
         )
+        dialog.window?.setWindowAnimations(R.style.AgyDialogAnimation)
 
         val titleId = context.resources.getIdentifier("alertTitle", "id", "android")
         if (titleId != 0) {
-            dialog.findViewById<TextView>(titleId)?.setTextColor(p.textPrimary)
+            dialog.findViewById<TextView>(titleId)?.apply {
+                setTextColor(agy.foreground)
+                textDirection = View.TEXT_DIRECTION_LOCALE
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            }
         }
-        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(p.textSecondary)
+        dialog.findViewById<TextView>(android.R.id.message)?.apply {
+            setTextColor(agy.secondaryForeground)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        }
 
         val listView = dialog.findViewById<ListView>(android.R.id.list)
         listView?.let { lv ->
             lv.divider = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(p.borderColor)
+                setColor(agy.border)
                 setSize(-1, strokePx)
             }
             lv.dividerHeight = strokePx
         }
 
-        val positiveColor = if (destructive) Color.parseColor("#DE5555") else p.accentColor
+        val positiveColor = if (destructive) agy.error else agy.foreground
         dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.apply {
             setTextColor(positiveColor)
             isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
         }
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE)?.apply {
-            setTextColor(p.textSecondary)
+            setTextColor(agy.secondaryForeground)
             isAllCaps = false
         }
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL)?.apply {
-            setTextColor(p.accentColor)
+            setTextColor(agy.foreground)
             isAllCaps = false
         }
-        // Ensure RTL button bar places the primary/positive action at the natural end edge.
         dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.parent?.let { parent ->
             if (parent is View) {
                 val isRtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
@@ -142,6 +141,195 @@ object AntigravityDialogHelper {
         }
     }
 
+    /**
+     * Strips GitHub alert tags and SHA-256 checksum dumps from release markdown for cleaner in-app display.
+     */
+    internal fun sanitizeReleaseNotesMarkdown(body: String?): String {
+        val raw = body.orEmpty()
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+        val withoutChecksums = raw.substringBefore("\n### SHA-256 Checksums")
+            .substringBefore("\n## SHA-256 Checksums")
+        val cleaned = withoutChecksums
+            .lines()
+            .filterNot { line ->
+                val t = line.trim()
+                t.equals("> [!WARNING]", ignoreCase = true) ||
+                    t.equals("> [!NOTE]", ignoreCase = true) ||
+                    t.equals("> [!IMPORTANT]", ignoreCase = true) ||
+                    t.equals("> [!TIP]", ignoreCase = true) ||
+                    t.equals("> [!CAUTION]", ignoreCase = true)
+            }
+            .joinToString("\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+        return AntigravityEngine.formatReleaseNotes(cleaned, maxChars = 4000)
+    }
+
+    private fun extractUpdatePrompt(context: Context, isLite: Boolean, currentTag: String, latestTag: String): String {
+        val full = context.getString(
+            if (isLite) R.string.agy_dialog_update_msg_lite else R.string.agy_dialog_update_msg_full,
+            currentTag,
+            latestTag
+        )
+        return full.substringAfter("\n\n", full).trim()
+    }
+
+    private fun buildMarkwon(context: Context, agy: AgyPalette, dp: Float): Markwon {
+        return Markwon.builder(context)
+            .usePlugin(object : AbstractMarkwonPlugin() {
+                override fun configureTheme(builder: MarkwonTheme.Builder) {
+                    builder
+                        .headingBreakHeight(0)
+                        .headingTextSizeMultipliers(floatArrayOf(1.18f, 1.12f, 1.06f, 1.02f, 1.0f, 0.96f))
+                        .bulletWidth((5 * dp).roundToInt())
+                        .listItemColor(agy.secondaryForeground)
+                        .blockQuoteWidth((3 * dp).roundToInt())
+                        .blockQuoteColor(agy.cardEdge)
+                        .codeTextColor(agy.foreground)
+                        .codeBackgroundColor(agy.secondary)
+                        .codeBlockBackgroundColor(agy.secondary)
+                        .linkColor(agy.link)
+                        .thematicBreakColor(agy.border)
+                        .thematicBreakHeight((1 * dp).roundToInt().coerceAtLeast(1))
+                }
+            })
+            .build()
+    }
+
+    private fun createCardRoot(context: Context, agy: AgyPalette, dp: Float): LinearLayout {
+        val padH = (16 * dp).toInt()
+        val padV = (14 * dp).toInt()
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = context.resources.configuration.layoutDirection
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 18f * dp
+                setColor(agy.card)
+                setStroke((1f * dp).roundToInt().coerceAtLeast(1), agy.cardBorder)
+            }
+            setPadding(padH, padV, padH, padV)
+        }
+    }
+
+    private fun createCardHeader(
+        context: Context,
+        agy: AgyPalette,
+        dp: Float,
+        title: CharSequence,
+        onClose: () -> Unit
+    ): LinearLayout {
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((2 * dp).toInt(), 0, 0, (10 * dp).toInt())
+            addView(TextView(context).apply {
+                text = title
+                textSize = 15.5f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(agy.foreground)
+                textDirection = View.TEXT_DIRECTION_LOCALE
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
+            })
+            addView(ImageButton(context).apply {
+                setImageResource(R.drawable.ic_agy_close)
+                imageTintList = ColorStateList.valueOf(agy.secondaryForeground)
+                background = agy.dockTileRippleDrawable(dp)
+                contentDescription = context.getString(R.string.agy_btn_close)
+                val p = (6 * dp).toInt()
+                setPadding(p, p, p, p)
+                layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt())
+                setOnClickListener { onClose() }
+            })
+        }
+    }
+
+    private fun createDivider(context: Context, agy: AgyPalette, dp: Float, bottomMarginDp: Float = 10f): View {
+        return View(context).apply {
+            setBackgroundColor(agy.border)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (1f * dp).roundToInt().coerceAtLeast(1)
+            ).apply { bottomMargin = (bottomMarginDp * dp).toInt() }
+        }
+    }
+
+    private fun createMaxHeightScroll(context: Context, maxHeightPx: Int, child: View): ScrollView {
+        return object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val capped = View.MeasureSpec.makeMeasureSpec(maxHeightPx, View.MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, capped)
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+            addView(child)
+        }
+    }
+
+    private fun createModalButton(
+        context: Context,
+        agy: AgyPalette,
+        dp: Float,
+        label: CharSequence,
+        primary: Boolean,
+        onClick: (View) -> Unit
+    ): TextView {
+        return TextView(context).apply {
+            text = label
+            textSize = 13f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(if (primary) agy.primaryForeground else agy.secondaryForeground)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (42 * dp).toInt()
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+            background = if (primary) {
+                agy.primaryButtonDrawable(dp, radiusDp = 11f)
+            } else {
+                agy.secondaryButtonDrawable(dp, radiusDp = 11f)
+            }
+            setOnClickListener {
+                if (primary) ControlCenterMotion.performTickHaptic(it)
+                onClick(it)
+            }
+            ControlCenterMotion.attachPressScale(this, 0.975f)
+        }
+    }
+
+    private fun presentCardDialog(context: Context, root: View, cancelable: Boolean = true): AlertDialog {
+        val dlg = builder(context)
+            .setView(root)
+            .setCancelable(cancelable)
+            .create()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
+        dlg.setOnShowListener {
+            dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
+        }
+        dlg.show()
+        return dlg
+    }
+
+    private fun choiceRowDrawable(agy: AgyPalette, dp: Float, selected: Boolean): android.graphics.drawable.Drawable {
+        val fill = if (selected) agy.secondary else Color.TRANSPARENT
+        val shape = GradientDrawable().apply {
+            this.shape = GradientDrawable.RECTANGLE
+            cornerRadius = 11f * dp
+            setColor(fill)
+        }
+        val ripple = AgyPalette.withAlpha(agy.foreground, if (agy.isDark) 0.08f else 0.06f)
+        return RippleDrawable(ColorStateList.valueOf(ripple), shape, null)
+    }
+
     @JvmStatic
     fun showReleaseUpdateDialog(
         context: Context,
@@ -151,99 +339,137 @@ object AntigravityDialogHelper {
         onDownload: () -> Unit,
         onLater: (() -> Unit)? = null
     ): AlertDialog {
-        val p = resolvePalette(context)
+        val agy = AgyPalette.resolve(context)
         val dp = context.resources.displayMetrics.density
-        val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
-        val padH = (20 * dp).toInt()
-        val padV = (14 * dp).toInt()
+        lateinit var dlg: AlertDialog
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, (10 * dp).toInt(), padH, (6 * dp).toInt())
-        }
-
-        val versionPill = TextView(context).apply {
-            text = context.getString(R.string.agy_update_version_row, currentTag, info.tagName)
-            textSize = 12.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(p.accentColor)
-            setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f * dp
-                setColor(p.cardBg)
-                setStroke(strokePx, p.borderColor)
-            }
-        }
-        root.addView(versionPill)
-
-        val summaryTv = TextView(context).apply {
-            text = context.getString(
-                if (info.isLiteApk) R.string.agy_dialog_update_msg_lite else R.string.agy_dialog_update_msg_full,
-                currentTag,
-                info.tagName
-            )
-            textSize = 13f
-            setTextColor(p.textSecondary)
-            setLineSpacing(2f * dp, 1f)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (12 * dp).toInt() }
-        }
-        root.addView(summaryTv)
-
-        val notes = AntigravityEngine.formatReleaseNotes(info.releaseBody)
-        if (notes.isNotBlank()) {
-            val notesHeader = TextView(context).apply {
-                text = context.getString(R.string.agy_dialog_release_notes_header)
-                textSize = 12f
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(p.textPrimary)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = (12 * dp).toInt() }
-            }
-            root.addView(notesHeader)
-
-            val notesScroll = ScrollView(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 10f * dp
-                    setColor(p.cardBg)
-                    setStroke(strokePx, p.borderColor)
-                }
-                setPadding((12 * dp).toInt(), padV / 2, (12 * dp).toInt(), padV / 2)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    (190 * dp).toInt()
-                ).apply { topMargin = (6 * dp).toInt() }
-            }
-            val notesBody = TextView(context).apply {
-                text = notes
-                textSize = 12f
-                setTextColor(p.textPrimary)
-                setLineSpacing(2f * dp, 1f)
-                setTextIsSelectable(true)
-            }
-            notesScroll.addView(notesBody)
-            root.addView(notesScroll)
-        }
-
+        val root = createCardRoot(context, agy, dp)
         val title = if (isHotfix) {
             context.getString(R.string.agy_dialog_hotfix_title, info.tagName)
         } else {
             context.getString(R.string.agy_dialog_update_title, info.tagName)
         }
+        root.addView(createCardHeader(context, agy, dp, title) {
+            dlg.dismiss()
+            onLater?.invoke()
+        })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 12f))
 
-        val b = builder(context)
-            .setTitle(title)
-            .setView(root)
-            .setPositiveButton(R.string.agy_dialog_update_btn) { _, _ -> onDownload() }
-            .setNegativeButton(R.string.agy_btn_later) { _, _ -> onLater?.invoke() }
+        // Single clean LTR monospace version pill
+        val versionPill = TextView(context).apply {
+            text = "$currentTag  →  ${info.tagName}"
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(agy.foreground)
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER
+            setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 10f * dp
+                setColor(agy.secondary)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(versionPill)
 
-        return showThemed(b, context)
+        // Concise 1-line prompt (without repeating installed/latest versions)
+        val summaryTv = TextView(context).apply {
+            text = extractUpdatePrompt(context, info.isLiteApk, currentTag, info.tagName)
+            textSize = 13f
+            setTextColor(agy.secondaryForeground)
+            textDirection = View.TEXT_DIRECTION_LOCALE
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            setLineSpacing(2f * dp, 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (10 * dp).toInt() }
+        }
+        root.addView(summaryTv)
+
+        // Rendered Markdown release notes inside a clean recessed panel (no double border)
+        val notesMd = sanitizeReleaseNotesMarkdown(info.releaseBody)
+        if (notesMd.isNotBlank()) {
+            val notesHeader = TextView(context).apply {
+                text = context.getString(R.string.agy_dialog_release_notes_header)
+                textSize = 11.5f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(agy.mutedForeground)
+                textDirection = View.TEXT_DIRECTION_LOCALE
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (14 * dp).toInt(); bottomMargin = (6 * dp).toInt() }
+            }
+            root.addView(notesHeader)
+
+            val notesBody = TextView(context).apply {
+                textSize = 12.5f
+                setTextColor(agy.foreground)
+                setLineSpacing(2.5f * dp, 1f)
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                setTextIsSelectable(true)
+            }
+            runCatching {
+                buildMarkwon(context, agy, dp).setMarkdown(notesBody, notesMd)
+            }.onFailure {
+                notesBody.text = notesMd
+            }
+
+            val maxNotesH = (context.resources.displayMetrics.heightPixels * 0.36f).toInt()
+            val notesScroll = createMaxHeightScroll(context, maxNotesH, notesBody).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * dp
+                    setColor(agy.muted)
+                }
+                setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            root.addView(notesScroll)
+        }
+
+        // Clean side-by-side monochrome action row
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (14 * dp).toInt() }
+        }
+        val laterBtn = createModalButton(
+            context, agy, dp, context.getString(R.string.agy_btn_later), primary = false
+        ) {
+            dlg.dismiss()
+            onLater?.invoke()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (8 * dp).toInt()
+            }
+        }
+        val installBtn = createModalButton(
+            context, agy, dp, context.getString(R.string.agy_dialog_update_btn), primary = true
+        ) {
+            dlg.dismiss()
+            onDownload()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f)
+        }
+        btnRow.addView(laterBtn)
+        btnRow.addView(installBtn)
+        root.addView(btnRow)
+
+        dlg = presentCardDialog(context, root)
+        return dlg
     }
 
     const val DONATE_GRAM_TON_ADDRESS = "UQDu8gQRGaYuprvLMf2jlx1OxjnFsF5y_msnqCZDBnbETyfM"
@@ -257,81 +483,75 @@ object AntigravityDialogHelper {
         onCopyAddress: (String) -> Unit,
         onOpenWallet: (Uri) -> Unit
     ): AlertDialog {
-        val p = resolvePalette(context)
+        val agy = AgyPalette.resolve(context)
         val dp = context.resources.displayMetrics.density
-        val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
-        val padH = (20 * dp).toInt()
+        lateinit var dlg: AlertDialog
 
-        val root = LinearLayout(context).apply {
+        val root = createCardRoot(context, agy, dp)
+        root.addView(createCardHeader(context, agy, dp, context.getString(R.string.agy_donate_dialog_title)) {
+            dlg.dismiss()
+        })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 12f))
+
+        val contentCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(padH, (10 * dp).toInt(), padH, (6 * dp).toInt())
         }
 
-        val msgTv = TextView(context).apply {
+        contentCol.addView(TextView(context).apply {
             text = context.getString(R.string.agy_donate_dialog_msg)
             textSize = 13f
-            setTextColor(p.textSecondary)
+            setTextColor(agy.secondaryForeground)
+            textDirection = View.TEXT_DIRECTION_LOCALE
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             setLineSpacing(2f * dp, 1f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
-        }
-        root.addView(msgTv)
+        })
 
-        val darametBtn = TextView(context).apply {
-            text = context.getString(R.string.agy_donate_daramet_btn, DONATE_DARAMET_HANDLE)
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setPadding((14 * dp).toInt(), (11 * dp).toInt(), (14 * dp).toInt(), (11 * dp).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f * dp
-                setColor(p.accentColor)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (12 * dp).toInt() }
-            setOnClickListener {
+        contentCol.addView(
+            createModalButton(
+                context, agy, dp,
+                context.getString(R.string.agy_donate_daramet_btn, DONATE_DARAMET_HANDLE),
+                primary = true
+            ) {
                 onOpenWallet(Uri.parse(DONATE_DARAMET_URL))
+            }.apply {
+                setOnLongClickListener {
+                    onCopyAddress(DONATE_DARAMET_URL)
+                    true
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (12 * dp).toInt() }
             }
-            setOnLongClickListener {
-                onCopyAddress(DONATE_DARAMET_URL)
-                true
-            }
-        }
-        root.addView(darametBtn)
+        )
 
-        val networkPill = TextView(context).apply {
+        contentCol.addView(TextView(context).apply {
             text = context.getString(R.string.agy_donate_network_badge)
             textSize = 11.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(p.accentColor)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(agy.foreground)
             gravity = Gravity.CENTER
             setPadding((12 * dp).toInt(), (6 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f * dp
-                setColor(p.cardBg)
-                setStroke(strokePx, p.borderColor)
+                cornerRadius = 999f * dp
+                setColor(agy.secondary)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = (14 * dp).toInt() }
-        }
-        root.addView(networkPill)
+        })
 
-        val qrSizePx = (168 * dp).roundToInt().coerceIn(220, 520)
+        val qrSizePx = (160 * dp).roundToInt().coerceIn(220, 480)
         val qrBmp = generateQrBitmap(DONATE_GRAM_TON_ADDRESS, qrSizePx)
         if (qrBmp != null) {
-            val qrFrame = LinearLayout(context).apply {
+            contentCol.addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER
                 val framePad = (10 * dp).toInt()
                 setPadding(framePad, framePad, framePad, framePad)
@@ -339,7 +559,6 @@ object AntigravityDialogHelper {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = 12f * dp
                     setColor(Color.WHITE)
-                    setStroke(strokePx, p.borderColor)
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -349,15 +568,14 @@ object AntigravityDialogHelper {
                     setImageBitmap(qrBmp)
                     layoutParams = LinearLayout.LayoutParams(qrSizePx, qrSizePx)
                 })
-            }
-            root.addView(qrFrame)
+            })
         }
 
-        val addrBox = TextView(context).apply {
+        contentCol.addView(TextView(context).apply {
             text = "\u200E$DONATE_GRAM_TON_ADDRESS\u200E"
             typeface = Typeface.MONOSPACE
-            textSize = 11.5f
-            setTextColor(p.textPrimary)
+            textSize = 11f
+            setTextColor(agy.foreground)
             setTextIsSelectable(true)
             textDirection = View.TEXT_DIRECTION_LTR
             gravity = Gravity.CENTER
@@ -365,92 +583,119 @@ object AntigravityDialogHelper {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10f * dp
-                setColor(p.cardBg)
-                setStroke(strokePx, p.borderColor)
+                setColor(agy.muted)
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = (10 * dp).toInt() }
+        })
+
+        val maxH = (context.resources.displayMetrics.heightPixels * 0.58f).toInt()
+        root.addView(createMaxHeightScroll(context, maxH, contentCol))
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (14 * dp).toInt() }
         }
-        root.addView(addrBox)
-
-        val scroll = ScrollView(context).apply { addView(root) }
-
-        val b = builder(context)
-            .setTitle(R.string.agy_donate_dialog_title)
-            .setView(scroll)
-            .setPositiveButton(R.string.agy_donate_btn_copy) { _, _ ->
-                onCopyAddress(DONATE_GRAM_TON_ADDRESS)
-            }
-            .setNeutralButton(R.string.agy_donate_btn_open_wallet) { _, _ ->
+        btnRow.addView(
+            createModalButton(context, agy, dp, context.getString(R.string.agy_donate_btn_open_wallet), primary = false) {
+                dlg.dismiss()
                 onOpenWallet(Uri.parse(DONATE_TON_TRANSFER_URI))
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
             }
-            .setNegativeButton(R.string.agy_btn_close, null)
+        )
+        btnRow.addView(
+            createModalButton(context, agy, dp, context.getString(R.string.agy_donate_btn_copy), primary = true) {
+                dlg.dismiss()
+                onCopyAddress(DONATE_GRAM_TON_ADDRESS)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        root.addView(btnRow)
 
-        return showThemed(b, context)
+        dlg = presentCardDialog(context, root)
+        return dlg
     }
 
     @JvmStatic
     fun showChangelogDialog(context: Context): AlertDialog {
-        val p = resolvePalette(context)
+        val agy = AgyPalette.resolve(context)
         val dp = context.resources.displayMetrics.density
-        val strokePx = (p.borderWidthDp.coerceIn(1f, 2f) * dp).roundToInt().coerceAtLeast(1)
-        val padH = (20 * dp).toInt()
+        lateinit var dlg: AlertDialog
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, (10 * dp).toInt(), padH, (6 * dp).toInt())
-        }
+        val root = createCardRoot(context, agy, dp)
+        root.addView(createCardHeader(context, agy, dp, context.getString(R.string.agy_changelog_dialog_title)) {
+            dlg.dismiss()
+        })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 12f))
 
-        val verPill = TextView(context).apply {
+        root.addView(TextView(context).apply {
             text = context.getString(R.string.agy_changelog_version_pill, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
             textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(p.accentColor)
+            typeface = Typeface.MONOSPACE
+            setTextColor(agy.foreground)
+            textDirection = View.TEXT_DIRECTION_LOCALE
             setPadding((12 * dp).toInt(), (7 * dp).toInt(), (12 * dp).toInt(), (7 * dp).toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10f * dp
-                setColor(p.cardBg)
-                setStroke(strokePx, p.borderColor)
+                setColor(agy.secondary)
             }
-        }
-        root.addView(verPill)
-
-        val scroll = ScrollView(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f * dp
-                setColor(p.cardBg)
-                setStroke(strokePx, p.borderColor)
-            }
-            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (260 * dp).toInt()
-            ).apply { topMargin = (12 * dp).toInt() }
-        }
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+
         val bodyTv = TextView(context).apply {
             text = context.getString(R.string.agy_changelog_v133_beta2_body)
             textSize = 12.5f
-            setTextColor(p.textPrimary)
+            setTextColor(agy.foreground)
+            textDirection = View.TEXT_DIRECTION_LOCALE
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             setLineSpacing(3f * dp, 1f)
             setTextIsSelectable(true)
         }
-        scroll.addView(bodyTv)
-        root.addView(scroll)
+        val maxH = (context.resources.displayMetrics.heightPixels * 0.45f).toInt()
+        root.addView(createMaxHeightScroll(context, maxH, bodyTv).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * dp
+                setColor(agy.muted)
+            }
+            setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (12 * dp).toInt() }
+        })
 
-        val b = builder(context)
-            .setTitle(R.string.agy_changelog_dialog_title)
-            .setView(root)
-            .setPositiveButton(R.string.agy_btn_close, null)
-        return showThemed(b, context)
+        root.addView(
+            createModalButton(context, agy, dp, context.getString(R.string.agy_btn_close), primary = true) {
+                dlg.dismiss()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (14 * dp).toInt() }
+            }
+        )
+
+        dlg = presentCardDialog(context, root)
+        return dlg
     }
 
     /**
      * Bespoke Antigravity FastPick choice modal replacing stock Android AlertDialog radio lists.
-     * Supports RTL, smooth scale/slide window animation, tactile row selection, and active checkmarks.
+     * Clean shrink-wrapped scroll list, consistent locale alignment, flat rows, active checkmark.
      */
     @JvmStatic
     fun showChoiceDialog(
@@ -462,61 +707,12 @@ object AntigravityDialogHelper {
     ): AlertDialog {
         val agy = AgyPalette.resolve(context)
         val dp = context.resources.displayMetrics.density
-        val padH = (16 * dp).toInt()
-        val padV = (14 * dp).toInt()
-
         lateinit var dlg: AlertDialog
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18f * dp
-                setColor(agy.card)
-                setStroke((1f * dp).roundToInt().coerceAtLeast(1), agy.cardBorder)
-            }
-            setPadding(padH, padV, padH, padV)
-        }
+        val root = createCardRoot(context, agy, dp)
+        root.addView(createCardHeader(context, agy, dp, title) { dlg.dismiss() })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 8f))
 
-        // Header row: title + crisp close icon
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding((2 * dp).toInt(), 0, 0, (10 * dp).toInt())
-        }
-        val titleTv = TextView(context).apply {
-            text = title
-            textSize = 15.5f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(agy.foreground)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val closeBtn = ImageButton(context).apply {
-            setImageResource(R.drawable.ic_agy_close)
-            imageTintList = ColorStateList.valueOf(agy.secondaryForeground)
-            background = agy.dockTileRippleDrawable(dp)
-            contentDescription = context.getString(R.string.agy_btn_close)
-            val p = (6 * dp).toInt()
-            setPadding(p, p, p, p)
-            layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt())
-            setOnClickListener { dlg.dismiss() }
-        }
-        header.addView(titleTv)
-        header.addView(closeBtn)
-        root.addView(header)
-
-        // Subtle hairline divider
-        root.addView(View(context).apply {
-            setBackgroundColor(agy.border)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (1f * dp).roundToInt().coerceAtLeast(1)
-            ).apply { bottomMargin = (10 * dp).toInt() }
-        })
-
-        // Scrollable FastPick choice rows
         val listCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -529,12 +725,12 @@ object AntigravityDialogHelper {
                 isFocusable = true
                 minimumHeight = (46 * dp).toInt()
                 setPadding((14 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
-                background = agy.sidebarRowDrawable(dp, active = isSelected)
+                background = choiceRowDrawable(agy, dp, selected = isSelected)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    if (idx > 0) topMargin = (6 * dp).toInt()
+                    if (idx > 0) topMargin = (2 * dp).toInt()
                 }
                 setOnClickListener {
                     ControlCenterMotion.performTickHaptic(it)
@@ -542,21 +738,21 @@ object AntigravityDialogHelper {
                     onSelected(idx)
                 }
             }
-            ControlCenterMotion.attachPressScale(row, 0.975f)
+            ControlCenterMotion.attachPressScale(row, 0.98f)
 
-            val labelTv = TextView(context).apply {
+            row.addView(TextView(context).apply {
                 text = label
                 textSize = 13.5f
                 setTypeface(Typeface.DEFAULT, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(if (isSelected) agy.foreground else agy.secondaryForeground)
+                textDirection = View.TEXT_DIRECTION_LOCALE
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginEnd = (10 * dp).toInt()
                 }
-            }
-            row.addView(labelTv)
+            })
 
             if (isSelected) {
                 row.addView(ImageView(context).apply {
@@ -568,44 +764,26 @@ object AntigravityDialogHelper {
             listCol.addView(row)
         }
 
-        val maxListHeight = (context.resources.displayMetrics.heightPixels * 0.56f).toInt()
-        val scroll = ScrollView(context).apply {
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalScrollBarEnabled = false
-            addView(listCol)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                if (items.size > 7) maxListHeight else LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-        root.addView(scroll)
-
-        // Full-width Cancel button
-        val cancelBtn = TextView(context).apply {
-            text = context.getString(R.string.agy_btn_cancel)
-            textSize = 13f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(agy.secondaryForeground)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            minimumHeight = (42 * dp).toInt()
-            background = agy.secondaryButtonDrawable(dp, radiusDp = 11f)
+        val maxListHeight = (context.resources.displayMetrics.heightPixels * 0.54f).toInt()
+        root.addView(createMaxHeightScroll(context, maxListHeight, listCol).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (12 * dp).toInt() }
-            setOnClickListener { dlg.dismiss() }
-        }
-        ControlCenterMotion.attachPressScale(cancelBtn, 0.975f)
-        root.addView(cancelBtn)
+            )
+        })
 
-        dlg = builder(context).setView(root).create()
-        dlg.setOnShowListener {
-            dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-            dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
-        }
-        dlg.show()
+        root.addView(
+            createModalButton(context, agy, dp, context.getString(R.string.agy_btn_cancel), primary = false) {
+                dlg.dismiss()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (12 * dp).toInt() }
+            }
+        )
+
+        dlg = presentCardDialog(context, root)
         return dlg
     }
 
@@ -624,33 +802,11 @@ object AntigravityDialogHelper {
     ): AlertDialog {
         val agy = AgyPalette.resolve(context)
         val dp = context.resources.displayMetrics.density
-        val padH = (16 * dp).toInt()
-        val padV = (14 * dp).toInt()
-
         lateinit var dlg: AlertDialog
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18f * dp
-                setColor(agy.card)
-                setStroke((1f * dp).roundToInt().coerceAtLeast(1), agy.cardBorder)
-            }
-            setPadding(padH, padV, padH, padV)
-        }
-
-        val titleTv = TextView(context).apply {
-            text = title
-            textSize = 15.5f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(agy.foreground)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = (12 * dp).toInt() }
-        }
-        root.addView(titleTv)
+        val root = createCardRoot(context, agy, dp)
+        root.addView(createCardHeader(context, agy, dp, title) { dlg.dismiss() })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 12f))
 
         val input = EditText(context).apply {
             this.hint = hint
@@ -665,12 +821,12 @@ object AntigravityDialogHelper {
             } else {
                 setSingleLine(true)
             }
-            textSize = 13f
+            textSize = 13.5f
             setTextColor(agy.foreground)
             setHintTextColor(agy.mutedForeground)
             textDirection = View.TEXT_DIRECTION_LTR
             background = agy.fastPickDrawable(dp, focused = false)
-            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+            setPadding((14 * dp).toInt(), (12 * dp).toInt(), (14 * dp).toInt(), (12 * dp).toInt())
             setOnFocusChangeListener { _, hasFocus ->
                 background = agy.fastPickDrawable(dp, focused = hasFocus)
             }
@@ -688,50 +844,26 @@ object AntigravityDialogHelper {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = (14 * dp).toInt() }
         }
-        val cancelBtn = TextView(context).apply {
-            text = context.getString(R.string.agy_btn_cancel)
-            textSize = 13f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(agy.secondaryForeground)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            minimumHeight = (42 * dp).toInt()
-            background = agy.secondaryButtonDrawable(dp, radiusDp = 11f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = (8 * dp).toInt()
+        btnRow.addView(
+            createModalButton(context, agy, dp, context.getString(R.string.agy_btn_cancel), primary = false) {
+                dlg.dismiss()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
             }
-            setOnClickListener { dlg.dismiss() }
-        }
-        val saveBtn = TextView(context).apply {
-            text = positiveLabel
-            textSize = 13f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(agy.primaryForeground)
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            minimumHeight = (42 * dp).toInt()
-            background = agy.primaryButtonDrawable(dp, radiusDp = 11f)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                ControlCenterMotion.performTickHaptic(it)
+        )
+        btnRow.addView(
+            createModalButton(context, agy, dp, positiveLabel, primary = true) {
                 dlg.dismiss()
                 onConfirm(input.text?.toString().orEmpty())
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-        }
-        ControlCenterMotion.attachPressScale(cancelBtn, 0.97f)
-        ControlCenterMotion.attachPressScale(saveBtn, 0.97f)
-        btnRow.addView(cancelBtn)
-        btnRow.addView(saveBtn)
+        )
         root.addView(btnRow)
 
-        dlg = builder(context).setView(root).create()
-        dlg.setOnShowListener {
-            dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-            dlg.window?.setWindowAnimations(R.style.AgyDialogAnimation)
-        }
-        dlg.show()
+        dlg = presentCardDialog(context, root)
         return dlg
     }
 
