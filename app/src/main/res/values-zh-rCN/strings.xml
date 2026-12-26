@@ -394,7 +394,7 @@
     <string name="agy_ssl_warning_title">不受信任的 SSL 证书</string>
     <string name="agy_ssl_warning_msg">%1$s 的证书不受 Android 信任（如自签名证书）。是否仍在本会话中继续？</string>
     <string name="agy_btn_proceed_anyway">继续</string>
-    <string name="agy_btn_donate">♥ 捐赠 (Gram / TON)</string>
+    <string name="agy_btn_donate">♥ 捐赠 (Daramet / Gram / TON)</string>
     <string name="agy_donate_dialog_title">支持 Antigravity</string>
     <string name="agy_donate_network_badge">资产：Gram (GRAM) • 网络：TON</string>
     <string name="agy_donate_dialog_msg">捐赠有助于支持持续开发。您可以通过 Daramet 支持，或在下方通过 TON 发送 Gram (GRAM)：</string>

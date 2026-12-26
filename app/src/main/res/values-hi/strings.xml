@@ -394,7 +394,7 @@
     <string name="agy_ssl_warning_title">अविश्वसनीय SSL प्रमाणपत्र</string>
     <string name="agy_ssl_warning_msg">%1$s का प्रमाणपत्र Android द्वारा विश्वसनीय नहीं है (जैसे सेल्फ़-साइन्ड)। क्या इस सत्र के लिए फिर भी आगे बढ़ें?</string>
     <string name="agy_btn_proceed_anyway">आगे बढ़ें</string>
-    <string name="agy_btn_donate">♥ दान करें (Gram / TON)</string>
+    <string name="agy_btn_donate">♥ दान करें (Daramet / Gram / TON)</string>
     <string name="agy_donate_dialog_title">Antigravity का समर्थन करें</string>
     <string name="agy_donate_network_badge">एसेट: Gram (GRAM) • नेटवर्क: TON</string>
     <string name="agy_donate_dialog_msg">आपका दान निरंतर विकास में मदद करता है। Daramet के माध्यम से समर्थन करें या नीचे TON पर Gram (GRAM) भेजें:</string>

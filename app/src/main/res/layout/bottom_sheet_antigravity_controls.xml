@@ -1756,7 +1756,9 @@
                             android:layout_height="wrap_content"
                             android:minHeight="38dp"
                             android:text="@string/agy_proxy_scope_webview"
+                            android:textAlignment="viewStart"
                             android:textColor="@color/agy_text_primary"
+                            android:textDirection="locale"
                             android:textSize="12.5sp" />
 
                         <com.termux.app.AgySwitch

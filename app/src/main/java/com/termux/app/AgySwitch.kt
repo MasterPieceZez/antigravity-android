@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.text.Layout
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.util.AttributeSet
 import android.view.View
@@ -146,8 +147,10 @@ class AgySwitch @JvmOverloads constructor(
     @Suppress("DEPRECATION")
     private fun buildTextLayout(labelText: String, maxWidth: Int): StaticLayout {
         val w = maxWidth.coerceAtLeast(1)
+        val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
         return StaticLayout.Builder.obtain(labelText, 0, labelText.length, labelPaint, w)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setTextDirection(if (isRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
             .setLineSpacing(2f * dp, 1f)
             .setIncludePad(false)
             .build()

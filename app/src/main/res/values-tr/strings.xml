@@ -394,7 +394,7 @@
     <string name="agy_ssl_warning_title">Güvenilmeyen SSL Sertifikası</string>
     <string name="agy_ssl_warning_msg">%1$s sertifikasına Android tarafından güvenilmiyor (ör. kendinden imzalı). Bu oturum için yine de devam edilsin mi?</string>
     <string name="agy_btn_proceed_anyway">Devam Et</string>
-    <string name="agy_btn_donate">♥ Bağış Yap (Gram / TON)</string>
+    <string name="agy_btn_donate">♥ Bağış Yap (Daramet / Gram / TON)</string>
     <string name="agy_donate_dialog_title">Antigravity\'yi Destekle</string>
     <string name="agy_donate_network_badge">Varlık: Gram (GRAM) • Ağ: TON</string>
     <string name="agy_donate_dialog_msg">Bağışlar sürekli geliştirmeyi desteklemeye yardımcı olur. Daramet üzerinden destek olun veya aşağıdan TON ağı üzerinden Gram (GRAM) gönderin:</string>

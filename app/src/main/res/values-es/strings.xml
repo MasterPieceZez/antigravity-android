@@ -394,7 +394,7 @@
     <string name="agy_ssl_warning_title">Certificado SSL no confiable</string>
     <string name="agy_ssl_warning_msg">Android no confía en el certificado de %1$s (p. ej. autofirmado). ¿Continuar de todos modos en esta sesión?</string>
     <string name="agy_btn_proceed_anyway">Continuar</string>
-    <string name="agy_btn_donate">♥ Donar (Gram / TON)</string>
+    <string name="agy_btn_donate">♥ Donar (Daramet / Gram / TON)</string>
     <string name="agy_donate_dialog_title">Apoyar a Antigravity</string>
     <string name="agy_donate_network_badge">Activo: Gram (GRAM) • Red: TON</string>
     <string name="agy_donate_dialog_msg">Las donaciones ayudan al desarrollo continuo. Apoya mediante Daramet o envía Gram (GRAM) por TON abajo:</string>

@@ -394,7 +394,7 @@
     <string name="agy_ssl_warning_title">شهادة SSL غير موثوقة</string>
     <string name="agy_ssl_warning_msg">الشهادة الخاصة بـ ‎%1$s‎ غير موثوقة من قِبل Android (مثل شهادة موقّعة ذاتيًا). هل تريد المتابعة لهذه الجلسة؟</string>
     <string name="agy_btn_proceed_anyway">متابعة</string>
-    <string name="agy_btn_donate">♥ تبرع (Gram (TON))</string>
+    <string name="agy_btn_donate">♥ تبرع (Daramet / Gram / TON)</string>
     <string name="agy_donate_dialog_title">ادعم Antigravity</string>
     <string name="agy_donate_network_badge">الأصل: Gram (GRAM) • الشبكة: TON</string>
     <string name="agy_donate_dialog_msg">تساعد التبرعات في دعم التطوير المستمر. ادعم عبر Daramet أو أرسل Gram (TON) أدناه:</string>
