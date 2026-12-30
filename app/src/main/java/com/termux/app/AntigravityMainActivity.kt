@@ -750,7 +750,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun injectAgentNotificationBridge() {
         val pillFlagJs = "window.__agyUseFloatingPill = ${isFloatingPillModeEnabled()};\n"
-        webView.evaluateJavascript(pillFlagJs + AntigravityJsBridge.AGENT_BRIDGE_JS, null)
+        webView.evaluateJavascript(
+            pillFlagJs + AntigravityJsBridge.AGENT_BRIDGE_JS + "\n" + AntigravityJsBridge.MODEL_BRAND_LOGOS_JS,
+            null
+        )
     }
 
     private fun registerDocumentStartPersianBidiScript(force: Boolean = false): Boolean {
@@ -1966,10 +1969,6 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         }
                         return
                     }
-                    if (AntigravityCustomApiStore.isActiveAndConfigured(this@AntigravityMainActivity)) {
-                        applyCustomApiConfigAndRestartHub()
-                        return
-                    }
                     if (isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
                     isHubRestartInFlight = true
                     txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
@@ -2749,34 +2748,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun applyCustomApiConfigAndRestartHub() {
         AntigravityCustomApiStore.syncAgySettingsFile(this)
+        AntigravityCustomApiStore.syncAgyAuthTokens(this)
         AntigravityBackgroundController.syncCustomApiBridge(this)
         val customUrl = AntigravityEngine.getCustomHubUrl(this)
         if (customUrl != null || isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
-        if (AntigravityCustomApiStore.isActiveAndConfigured(this)) {
-            lifecycleScope.launch {
-                val ready = withContext(Dispatchers.IO) {
-                    var waited = 0L
-                    while (waited < 1500L && !AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 80)) {
-                        delay(50L)
-                        waited += 50L
-                    }
-                    AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 150)
-                }
-                if (isFinishing || isDestroyed) return@launch
-                if (ready) {
-                    val uiUrl = AntigravityCustomApiStore.buildCustomApiUiUrl()
-                    hubViewModel.setCurrentHubUrl(uiUrl)
-                    onboardingContainer.visibility = View.GONE
-                    setupContainer.visibility = View.GONE
-                    setSplashVisible(false)
-                    splashActions.visibility = View.GONE
-                    webView.visibility = View.VISIBLE
-                    if (!terminalController.isVisible()) pillController.setVisible(true)
-                    hardResetAndLoadHubUrl(uiUrl, clearSession = false)
-                }
-            }
-            return
-        }
         if (!AntigravityEngine.isBootstrapReady() || !AntigravityEngine.isAgyInstalled()) return
         isHubRestartInFlight = true
         txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
@@ -2791,7 +2766,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     setSplashVisible(false)
                     webView.visibility = View.VISIBLE
                     if (!terminalController.isVisible()) pillController.setVisible(true)
-                    hardResetAndLoadHubUrl(newUrl, clearSession = false)
+                    hardResetAndLoadHubUrl(newUrl, clearSession = true)
                 }
             } finally {
                 isHubRestartInFlight = false
@@ -2941,10 +2916,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun proceedAfterSetup() {
         setupContainer.visibility = View.GONE
-        if (AntigravityEngine.isCustomHubMode(this) ||
-            AntigravityCustomApiStore.isActiveAndConfigured(this) ||
-            AntigravityEngine.isAgyInstalled()
-        ) {
+        if (AntigravityEngine.isCustomHubMode(this) || AntigravityEngine.isAgyInstalled()) {
             bootAntigravityHub()
         } else {
             showOnboardingScreen()
@@ -3028,24 +3000,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     } else {
                         null
                     }
-                } else if (AntigravityCustomApiStore.isActiveAndConfigured(this@AntigravityMainActivity)) {
-                    withContext(Dispatchers.IO) {
-                        AntigravityCustomApiStore.syncAgySettingsFile(this@AntigravityMainActivity)
-                        AntigravityBackgroundController.syncCustomApiBridge(this@AntigravityMainActivity)
-                        var waited = 0L
-                        while (waited < 1500L && !AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 80)) {
-                            delay(50L)
-                            waited += 50L
-                        }
-                        if (AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 150)) {
-                            AntigravityCustomApiStore.buildCustomApiUiUrl()
-                        } else {
-                            null
-                        }
-                    }
                 } else {
-                    withContext(Dispatchers.IO) {
-                        runCatching { accountManager.reconcileAccountsAfterUpdateOrRestore() }
+                    if (!AntigravityCustomApiStore.isActiveAndConfigured(this@AntigravityMainActivity)) {
+                        withContext(Dispatchers.IO) {
+                            runCatching { accountManager.reconcileAccountsAfterUpdateOrRestore() }
+                        }
                     }
                     AntigravityEngine.startHubAndBridge(this@AntigravityMainActivity)
                     AntigravityEngine.pollForHubUrl(20000L) { oauthUrl ->

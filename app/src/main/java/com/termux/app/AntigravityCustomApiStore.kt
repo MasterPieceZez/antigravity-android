@@ -69,6 +69,7 @@ object AntigravityCustomApiStore {
     private const val KEYSTORE_ALIAS = "antigravity_custom_api_v1"
     private const val MAX_PROFILES = 24
     const val BRIDGE_PORT = 4402
+    const val BYOK_TOKEN_PREFIX = "ya29.agy-byok-"
 
     val PRESETS: List<CustomApiPreset> = listOf(
         CustomApiPreset("openai", "OpenAI", CustomApiType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-5.4"),
@@ -111,6 +112,7 @@ object AntigravityCustomApiStore {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ENABLED, enabled).apply()
         syncAgySettingsFile(context)
+        syncAgyAuthTokens(context)
     }
 
     fun isActiveAndConfigured(context: Context): Boolean =
@@ -193,11 +195,6 @@ object AntigravityCustomApiStore {
         val active = getActiveProfile(context) ?: return null
         if (active.modelId == clean) return active
         return saveProfile(context, active.copy(modelId = clean)).getOrNull()
-    }
-
-    fun buildCustomApiUiUrl(): String {
-        val token = AntigravityEngine.getOrCreateBridgeToken()
-        return "http://127.0.0.1:$BRIDGE_PORT/ui#t=$token"
     }
 
     fun removeProfile(context: Context, id: String): Boolean {
@@ -309,14 +306,81 @@ object AntigravityCustomApiStore {
         }
     }
 
+    /**
+     * Safely provisions a local synthetic OAuth token (expiry 2099) when Custom API Mode is active
+     * so `agy --hub` boots with zero Google account and routes Cloud Code calls to `CLOUD_CODE_URL`.
+     * Any existing real Google OAuth tokens are backed up to `~/.agy_bridge/saved_google_oauth/`
+     * and automatically restored when Custom API Mode is disabled.
+     */
+    fun syncAgyAuthTokens(context: Context, homeDir: File = File(AntigravityEngine.HOME_DIR)) {
+        runCatching {
+            val active = isActiveAndConfigured(context)
+            val primaryToken = File(homeDir, ".gemini/antigravity-cli/antigravity-oauth-token")
+            val jetskiToken = File(homeDir, ".gemini/jetski-standalone-oauth-token")
+            val backupDir = File(homeDir, ".agy_bridge/saved_google_oauth")
+            val tokenFiles = listOf(primaryToken, jetskiToken)
+
+            fun isSynthetic(f: File): Boolean =
+                f.isFile && runCatching { f.readText(Charsets.UTF_8).contains(BYOK_TOKEN_PREFIX) }.getOrDefault(false)
+
+            fun writeAtomic0600(target: File, content: String) {
+                target.parentFile?.mkdirs()
+                val tmp = File(target.parentFile, "${target.name}.tmp")
+                tmp.writeText(content, Charsets.UTF_8)
+                runCatching { Os.chmod(tmp.absolutePath, 0b110000000) }
+                if (!tmp.renameTo(target)) {
+                    target.writeText(content, Charsets.UTF_8)
+                    runCatching { Os.chmod(target.absolutePath, 0b110000000) }
+                    tmp.delete()
+                }
+            }
+
+            if (active) {
+                val bridgeTok = AntigravityEngine.getOrCreateBridgeToken()
+                val syntheticJson = JSONObject()
+                    .put("access_token", "$BYOK_TOKEN_PREFIX$bridgeTok")
+                    .put("token_type", "Bearer")
+                    .put("refresh_token", "1//agy-byok-local")
+                    .put("expiry", "2099-12-31T23:59:59Z")
+                    .toString()
+                for (tf in tokenFiles) {
+                    if (tf.isFile && !isSynthetic(tf)) {
+                        backupDir.mkdirs()
+                        runCatching { Os.chmod(backupDir.absolutePath, 0b111000000) }
+                        val backupFile = File(backupDir, tf.name)
+                        writeAtomic0600(backupFile, tf.readText(Charsets.UTF_8))
+                    }
+                    writeAtomic0600(tf, syntheticJson)
+                }
+            } else {
+                for (tf in tokenFiles) {
+                    val backupFile = File(backupDir, tf.name)
+                    if (backupFile.isFile) {
+                        val restored = runCatching { backupFile.readText(Charsets.UTF_8) }.getOrNull()
+                        if (!restored.isNullOrBlank()) {
+                            writeAtomic0600(tf, restored)
+                        }
+                        runCatching { backupFile.delete() }
+                    } else if (isSynthetic(tf)) {
+                        runCatching { tf.delete() }
+                    }
+                }
+            }
+        }
+    }
+
     fun applyHubEnvOverrides(context: Context?, env: MutableMap<String, String>) {
         if (context != null && isActiveAndConfigured(context)) {
             val bridgeUrl = "http://127.0.0.1:$BRIDGE_PORT"
             val token = AntigravityEngine.getOrCreateBridgeToken()
+            env["CLOUD_CODE_URL"] = bridgeUrl
+            env["USER_INFO_OVERRIDE_URL"] = "$bridgeUrl/userinfo"
             env["GEMINI_API_KEY"] = token
             env["GOOGLE_GEMINI_BASE_URL"] = bridgeUrl
             env["GEMINI_BASE_URL"] = bridgeUrl
         } else {
+            env.remove("CLOUD_CODE_URL")
+            env.remove("USER_INFO_OVERRIDE_URL")
             env.remove("GEMINI_API_KEY")
             env.remove("GOOGLE_GEMINI_BASE_URL")
             env.remove("GEMINI_BASE_URL")

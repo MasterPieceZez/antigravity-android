@@ -638,6 +638,10 @@ class AntigravityAccountManager(
 
     private fun saveActiveProfile(markUsed: Boolean): AccountProfile? {
         val email = getActiveEmail() ?: return null
+        if (email.endsWith("@custom.api", ignoreCase = true)) return null
+        val isByokSynthetic = primaryTokenFile.isFile &&
+            runCatching { primaryTokenFile.readText(Charsets.UTF_8).contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX) }.getOrDefault(false)
+        if (isByokSynthetic) return null
         val id = accountIdForEmail(email)
         val dir = File(accountsRoot, id)
         ensureSecureDir(accountsRoot)

@@ -1727,18 +1727,6 @@ class ControlCenterSheetController(
                 )
                 summaryHubTools.text = activity.getString(R.string.agy_summary_remote)
                 styleSummaryPill(summaryHubTools, null)
-            } else if (AntigravityCustomApiStore.isActiveAndConfigured(activity)) {
-                val bridgeUp = AntigravityBackgroundController.isCustomApiBridgeListening() ||
-                    withContext(Dispatchers.IO) { AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 150) }
-                val activeProf = AntigravityCustomApiStore.getActiveProfile(activity)
-                txtEndpoint.text = "127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT} (BYOK)"
-                txtHub.text = if (bridgeUp) {
-                    "Custom API (${activeProf?.name ?: "BYOK"}): Online"
-                } else {
-                    "Custom API Bridge (${AntigravityCustomApiStore.BRIDGE_PORT}): Offline"
-                }
-                summaryHubTools.text = "Custom API"
-                styleSummaryPill(summaryHubTools, if (bridgeUp) palette.success else null)
             } else {
                 txtEndpoint.text = "localhost:${AntigravityEngine.HUB_PORT}"
                 txtHub.text = activity.getString(

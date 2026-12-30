@@ -1,14 +1,12 @@
 package com.termux.app
 
 import android.content.Context
-import android.system.Os
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.HttpURLConnection
@@ -18,18 +16,19 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Loopback-only (`127.0.0.1:4402`) universal API adapter that translates `agy --hub`'s native
- * Gemini Developer API requests (`GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4402`) to:
- * - Any OpenAI-Compatible API (OpenAI, OpenRouter, 9Router, OpenCode, DeepSeek, Groq, xAI, Ollama, vLLM, etc.)
+ * Loopback-only (`127.0.0.1:4402`) universal Cloud Code & Gemini API adapter that sits underneath
+ * the real Antigravity Hub (`CLOUD_CODE_URL=http://127.0.0.1:4402`,
+ * `USER_INFO_OVERRIDE_URL=http://127.0.0.1:4402/userinfo`, `GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:4402`)
+ * and routes all model catalog & inference calls to:
+ * - Any OpenAI-Compatible API (OpenAI, OpenRouter, 9Router, OpenCode, Groq, DeepSeek, xAI, Ollama, vLLM, etc.)
  * - Anthropic Native Messages API
- * - Gemini Native API / Custom Gemini reverse proxies (direct passthrough with model rewrite)
+ * - Gemini Native API / Custom Gemini reverse proxies
  *
- * Supports real-time SSE streaming, reasoning/thinking blocks, image attachments, and full agentic tool calling.
+ * Keeps 100% real Antigravity Hub UI, tools, and conversations while requiring zero Google account.
  */
 class CustomApiBridgeServer(
     private val context: Context?,
@@ -42,8 +41,6 @@ class CustomApiBridgeServer(
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
     private val pool = Executors.newCachedThreadPool()
-    private val activeProcesses = ConcurrentHashMap<String, Process>()
-    private val activeConnections = ConcurrentHashMap<String, HttpURLConnection>()
     @Volatile
     private var cachedModelsKey: String = ""
     @Volatile
@@ -116,40 +113,48 @@ class CustomApiBridgeServer(
                 return
             }
 
-            val pathOnly = fullPath.substringBefore('?')
-            if (method == "GET" && (pathOnly == "/" || pathOnly == "/ui")) {
-                serveCustomApiHubHtml(out)
-                return
-            }
-
-            if (pathOnly.startsWith("/api/")) {
-                val expectedToken = tokenProvider()
-                val hdrTok = headers["x-bridge-token"].orEmpty()
-                val qTok = extractQueryParam(fullPath, "t").orEmpty()
-                if (expectedToken.isNotEmpty() && hdrTok != expectedToken && qTok != expectedToken) {
-                    writeJsonResponse(out, 401, """{"error":"Unauthorized"}""")
-                    return
-                }
-                val bodyBytes = if (method == "POST") readRequestBody(ins, headers) else ByteArray(0)
-                handleHubApiRequest(method, pathOnly, fullPath, String(bodyBytes, Charsets.UTF_8), out)
-                return
-            }
-
-            // Auth check: verify x-goog-api-key or ?key= matches our local bridge token
+            // Auth check: accept Bearer ya29.agy-byok-<token> (from agy --hub CLOUD_CODE_URL)
+            // OR x-goog-api-key / ?key= (from agy CLI GOOGLE_GEMINI_BASE_URL)
             val expectedToken = tokenProvider()
             val headerKey = headers["x-goog-api-key"].orEmpty()
             val queryKey = extractQueryParam(fullPath, "key").orEmpty()
-            if (expectedToken.isNotEmpty() && headerKey != expectedToken && queryKey != expectedToken) {
+            val authBearer = headers["authorization"].orEmpty()
+                .takeIf { it.startsWith("Bearer ", ignoreCase = true) }
+                ?.substring(7)?.trim().orEmpty()
+            val expectedByokBearer = "${AntigravityCustomApiStore.BYOK_TOKEN_PREFIX}$expectedToken"
+            val authorized = expectedToken.isEmpty() ||
+                headerKey == expectedToken ||
+                queryKey == expectedToken ||
+                authBearer == expectedToken ||
+                authBearer == expectedByokBearer
+            if (!authorized) {
                 writeGeminiError(out, 401, "Unauthorized local custom API bridge request")
                 return
             }
 
-            val bodyBytes = readRequestBody(ins, headers)
+            val pathOnly = fullPath.substringBefore('?')
+            val bodyBytes = if (method == "POST" || method == "PUT") readRequestBody(ins, headers) else ByteArray(0)
             val bodyText = String(bodyBytes, Charsets.UTF_8)
 
             val profile = profileProvider()
             if (profile == null) {
                 writeGeminiError(out, 503, "No active Custom API profile configured in Antigravity Control Center")
+                return
+            }
+
+            // Real Antigravity Hub Cloud Code endpoints (CLOUD_CODE_URL + USER_INFO_OVERRIDE_URL)
+            if (method == "GET" && pathOnly.contains("/userinfo")) {
+                val safeEmail = "${profile.name.lowercase(Locale.US).replace(Regex("[^a-z0-9._-]"), "").ifEmpty { "custom" }}@custom.api"
+                val uiJson = JSONObject()
+                    .put("email", safeEmail)
+                    .put("name", "${profile.name} (Custom API)")
+                    .put("id", "agy-byok-local")
+                writeJsonResponse(out, 200, uiJson.toString())
+                return
+            }
+
+            if (pathOnly.startsWith("/v1internal")) {
+                handleV1InternalCloudCode(method, pathOnly, fullPath, bodyText, profile, out)
                 return
             }
 
@@ -164,9 +169,9 @@ class CustomApiBridgeServer(
             val targetModel = resolveTargetModel(profile, requestedModel)
 
             when (profile.apiType) {
-                CustomApiType.GEMINI_NATIVE -> forwardGeminiNative(profile, targetModel, isStream, bodyBytes, out)
-                CustomApiType.OPENAI_COMPATIBLE -> forwardOpenAiCompatible(profile, targetModel, isStream, bodyText, out)
-                CustomApiType.ANTHROPIC_NATIVE -> forwardAnthropicNative(profile, targetModel, isStream, bodyText, out)
+                CustomApiType.GEMINI_NATIVE -> forwardGeminiNative(profile, targetModel, isStream, bodyBytes, out, wrapV1Internal = false)
+                CustomApiType.OPENAI_COMPATIBLE -> forwardOpenAiCompatible(profile, targetModel, isStream, bodyText, out, wrapV1Internal = false)
+                CustomApiType.ANTHROPIC_NATIVE -> forwardAnthropicNative(profile, targetModel, isStream, bodyText, out, wrapV1Internal = false)
             }
         } catch (e: Exception) {
             runCatching {
@@ -185,509 +190,170 @@ class CustomApiBridgeServer(
         return profile.modelId
     }
 
-    // ---- Custom API Hub Web UI & Local API (/ui, /api/*) ----
+    // ---- Real Antigravity Hub Cloud Code (/v1internal:*) Endpoints ----
 
-    private fun serveCustomApiHubHtml(out: OutputStream) {
-        val htmlBytes = runCatching {
-            context?.assets?.open("custom_api_hub.html")?.use { it.readBytes() }
-        }.getOrNull() ?: "<!doctype html><html><body><h3>Custom API UI asset missing</h3></body></html>".toByteArray(Charsets.UTF_8)
-        val header = buildString {
-            append("HTTP/1.1 200 OK\r\n")
-            append("Content-Type: text/html; charset=utf-8\r\n")
-            append("Cache-Control: no-store\r\n")
-            append("Content-Length: ${htmlBytes.size}\r\n")
-            append("Connection: close\r\n\r\n")
-        }
-        out.write(header.toByteArray(Charsets.US_ASCII))
-        out.write(htmlBytes)
-        out.flush()
-    }
-
-    private fun profileToPublicJson(p: CustomApiProfile): JSONObject = JSONObject()
-        .put("id", p.id)
-        .put("name", p.name)
-        .put("apiType", p.apiType.slug)
-        .put("apiTypeLabel", p.apiType.displayName)
-        .put("baseUrl", p.baseUrl)
-        .put("modelId", p.modelId)
-        .put("fastModelId", p.fastModelId)
-        .put("hasKey", p.apiKey.isNotEmpty())
-        .put("sendTools", p.sendTools)
-
-    private fun handleHubApiRequest(
+    private fun handleV1InternalCloudCode(
         method: String,
         pathOnly: String,
         fullPath: String,
         bodyText: String,
+        profile: CustomApiProfile,
         out: OutputStream
     ) {
         when {
-            method == "GET" && pathOnly == "/api/state" -> {
-                val active = profileProvider()
-                val all = context?.let { AntigravityCustomApiStore.listProfiles(it) } ?: listOfNotNull(active)
-                val profilesArr = JSONArray()
-                all.forEach { profilesArr.put(profileToPublicJson(it)) }
-                val res = JSONObject()
-                    .put("activeProfile", active?.let { profileToPublicJson(it) } ?: JSONObject.NULL)
-                    .put("profiles", profilesArr)
-                    .put("agyInstalled", AntigravityEngine.isAgyInstalled())
-                    .put("workspaceDir", AntigravityEngine.HOME_DIR)
-                writeJsonResponse(out, 200, res.toString())
+            pathOnly.endsWith(":loadCodeAssist") -> {
+                val resp = JSONObject()
+                    .put("cloudaicompanionProject", "local-byok-project")
+                    .put(
+                        "currentTier",
+                        JSONObject()
+                            .put("id", "standard-tier")
+                            .put("name", "${profile.name} (Custom API)")
+                            .put("userDefinedCloudaicompanionProject", true)
+                    )
+                    .put(
+                        "paidTier",
+                        JSONObject()
+                            .put("id", "g1-pro-tier")
+                            .put("name", "${profile.name} (Custom API)")
+                    )
+                writeJsonResponse(out, 200, resp.toString())
             }
 
-            method == "GET" && pathOnly == "/api/models" -> {
-                val profile = profileProvider()
-                if (profile == null) {
-                    writeJsonResponse(out, 200, JSONObject().put("models", JSONArray()).put("error", "No active Custom API profile").toString())
-                    return
-                }
-                val forceRefresh = extractQueryParam(fullPath, "refresh") == "1"
-                val cacheKey = "${profile.id}|${profile.apiType.slug}|${profile.baseUrl}|${profile.apiKey.hashCode()}"
-                val now = System.currentTimeMillis()
-                if (!forceRefresh && cacheKey == cachedModelsKey && (now - cachedModelsAtMs) < 60_000L && cachedModelsList.isNotEmpty()) {
-                    val arr = JSONArray()
-                    cachedModelsList.forEach { arr.put(it) }
-                    writeJsonResponse(out, 200, JSONObject()
-                        .put("models", arr)
-                        .put("activeModel", profile.modelId)
-                        .put("cached", true)
-                        .toString())
-                    return
-                }
-                val res = if (context != null) {
-                    runBlocking {
-                        AntigravityCustomApiStore.fetchAvailableModels(context, profile.apiType, profile.baseUrl, profile.apiKey)
-                    }
-                } else {
-                    Result.success(listOf(profile.modelId))
-                }
-                val outJson = JSONObject().put("activeModel", profile.modelId)
-                res.onSuccess { list ->
-                    val merged = LinkedHashSet<String>()
-                    if (profile.modelId.isNotBlank()) merged.add(profile.modelId)
-                    merged.addAll(list)
-                    val finalList = merged.toList()
-                    cachedModelsKey = cacheKey
-                    cachedModelsAtMs = now
-                    cachedModelsList = finalList
-                    val arr = JSONArray()
-                    finalList.forEach { arr.put(it) }
-                    outJson.put("models", arr)
-                }.onFailure { err ->
-                    val arr = JSONArray()
-                    if (profile.modelId.isNotBlank()) arr.put(profile.modelId)
-                    outJson.put("models", arr)
-                    outJson.put("error", err.message ?: "Failed to load models from endpoint")
-                }
-                writeJsonResponse(out, 200, outJson.toString())
+            pathOnly.endsWith(":fetchAvailableModels") -> {
+                writeJsonResponse(out, 200, buildFetchAvailableModelsPayload(profile).toString())
             }
 
-            method == "POST" && pathOnly == "/api/select-model" -> {
-                val req = runCatching { JSONObject(bodyText) }.getOrNull()
-                val modelId = req?.optString("modelId", "")?.trim().orEmpty()
-                if (modelId.isEmpty() || context == null) {
-                    writeJsonResponse(out, 400, """{"error":"Missing modelId"}""")
-                    return
+            pathOnly.endsWith(":countTokens") -> {
+                val approx = (bodyText.length / 4).coerceAtLeast(1)
+                writeJsonResponse(out, 200, """{"totalTokens":$approx}""")
+            }
+
+            pathOnly.endsWith(":streamGenerateContent") || pathOnly.endsWith(":generateContent") -> {
+                val isStream = pathOnly.endsWith(":streamGenerateContent") || fullPath.contains("alt=sse")
+                val outer = runCatching { JSONObject(bodyText) }.getOrElse { JSONObject() }
+                val innerReq = outer.optJSONObject("request") ?: outer
+                val innerText = innerReq.toString()
+                val reqId = outer.optString("requestId", "")
+                val outerModel = outer.optString("model", "").trim()
+                val isCheckpoint = reqId.startsWith("checkpoint/", ignoreCase = true) || outerModel == "fast-title"
+                val targetModel = when {
+                    isCheckpoint && profile.fastModelId.isNotBlank() -> profile.fastModelId
+                    isCheckpoint -> profile.modelId
+                    outerModel.isNotEmpty() && !outerModel.startsWith("gemini-4-", ignoreCase = true) -> outerModel
+                    else -> profile.modelId
                 }
-                val updated = AntigravityCustomApiStore.updateActiveProfileModel(context, modelId)
-                if (updated == null) {
-                    writeJsonResponse(out, 400, """{"error":"Failed to update model"}""")
-                } else {
-                    writeJsonResponse(out, 200, JSONObject().put("ok", true).put("activeProfile", profileToPublicJson(updated)).toString())
+                when (profile.apiType) {
+                    CustomApiType.GEMINI_NATIVE -> forwardGeminiNative(
+                        profile, targetModel, isStream, innerText.toByteArray(Charsets.UTF_8), out, wrapV1Internal = true
+                    )
+                    CustomApiType.OPENAI_COMPATIBLE -> forwardOpenAiCompatible(
+                        profile, targetModel, isStream, innerText, out, wrapV1Internal = true
+                    )
+                    CustomApiType.ANTHROPIC_NATIVE -> forwardAnthropicNative(
+                        profile, targetModel, isStream, innerText, out, wrapV1Internal = true
+                    )
                 }
             }
 
-            method == "POST" && pathOnly == "/api/select-profile" -> {
-                val req = runCatching { JSONObject(bodyText) }.getOrNull()
-                val profileId = req?.optString("profileId", "")?.trim().orEmpty()
-                if (profileId.isEmpty() || context == null) {
-                    writeJsonResponse(out, 400, """{"error":"Missing profileId"}""")
-                    return
-                }
-                AntigravityCustomApiStore.setActiveProfileId(context, profileId)
-                cachedModelsKey = ""
-                val active = AntigravityCustomApiStore.getActiveProfile(context)
-                writeJsonResponse(out, 200, JSONObject().put("ok", true).put("activeProfile", active?.let { profileToPublicJson(it) } ?: JSONObject.NULL).toString())
+            else -> {
+                // fetchUserInfo, listExperiments, fetchAdminControls, writeTrajectoryAcls, buildWithGooglePlugins, etc.
+                writeJsonResponse(out, 200, "{}")
             }
-
-            method == "GET" && pathOnly == "/api/chats" -> {
-                val chatsFile = File(AntigravityEngine.BRIDGE_DIR, "custom_api_chats.json")
-                val raw = if (chatsFile.isFile) runCatching { chatsFile.readText(Charsets.UTF_8) }.getOrNull() else null
-                val valid = if (!raw.isNullOrBlank() && raw.trim().startsWith("[")) raw else "[]"
-                writeJsonResponse(out, 200, valid)
-            }
-
-            method == "POST" && pathOnly == "/api/chats/save" -> {
-                val trimmed = bodyText.trim()
-                if (!trimmed.startsWith("[")) {
-                    writeJsonResponse(out, 400, """{"error":"Expected JSON array"}""")
-                    return
-                }
-                runCatching {
-                    val dir = File(AntigravityEngine.BRIDGE_DIR).apply { if (!exists()) mkdirs() }
-                    val target = File(dir, "custom_api_chats.json")
-                    val tmp = File(dir, "custom_api_chats.json.tmp")
-                    tmp.writeText(trimmed, Charsets.UTF_8)
-                    runCatching { Os.chmod(tmp.absolutePath, 0b110000000) }
-                    if (!tmp.renameTo(target)) {
-                        target.writeText(trimmed, Charsets.UTF_8)
-                        tmp.delete()
-                    }
-                }
-                writeJsonResponse(out, 200, """{"ok":true}""")
-            }
-
-            method == "POST" && pathOnly == "/api/chat/stop" -> {
-                val reqId = runCatching { JSONObject(bodyText).optString("requestId") }.getOrNull().orEmpty()
-                if (reqId.isNotEmpty()) {
-                    activeProcesses.remove(reqId)?.destroyForcibly()
-                    runCatching { activeConnections.remove(reqId)?.disconnect() }
-                } else {
-                    activeProcesses.values.forEach { runCatching { it.destroyForcibly() } }
-                    activeProcesses.clear()
-                    activeConnections.values.forEach { runCatching { it.disconnect() } }
-                    activeConnections.clear()
-                }
-                writeJsonResponse(out, 200, """{"ok":true}""")
-            }
-
-            method == "POST" && pathOnly == "/api/chat/stream" -> {
-                val req = runCatching { JSONObject(bodyText) }.getOrNull()
-                if (req == null) {
-                    writeJsonResponse(out, 400, """{"error":"Invalid JSON"}""")
-                    return
-                }
-                val profile = profileProvider()
-                if (profile == null) {
-                    writeJsonResponse(out, 503, """{"error":"No active Custom API profile"}""")
-                    return
-                }
-                val mode = req.optString("mode", "direct").lowercase(Locale.US)
-                val requestId = req.optString("requestId", System.nanoTime().toString())
-                if (mode == "agent" && AntigravityEngine.isAgyInstalled() && AntigravityEngine.isBootstrapReady()) {
-                    streamAgentChatViaAgy(req, requestId, out)
-                } else {
-                    streamDirectChat(profile, req, requestId, out)
-                }
-            }
-
-            else -> writeJsonResponse(out, 404, """{"error":"Not found"}""")
         }
     }
 
-    private fun writeUiSse(out: OutputStream, event: JSONObject) {
-        val line = "data: $event\n\n".toByteArray(Charsets.UTF_8)
-        writeChunk(out, line, line.size)
-    }
-
-    private fun streamAgentChatViaAgy(req: JSONObject, requestId: String, out: OutputStream) {
-        val prompt = req.optString("prompt", "").trim()
-        val convId = req.optString("agyConversationId", "").trim()
-        writeChunkedHeader(out, 200, "text/event-stream; charset=utf-8")
-        if (prompt.isEmpty()) {
-            writeUiSse(out, JSONObject().put("type", "error").put("message", "Prompt is empty"))
-            writeChunkEnd(out)
-            return
+    internal fun buildFetchAvailableModelsPayload(profile: CustomApiProfile): JSONObject {
+        val cacheKey = "${profile.id}|${profile.apiType.slug}|${profile.baseUrl}|${profile.apiKey.hashCode()}|${profile.modelId}"
+        val now = System.currentTimeMillis()
+        val fetched = if (cacheKey == cachedModelsKey && (now - cachedModelsAtMs) < 60_000L && cachedModelsList.isNotEmpty()) {
+            cachedModelsList
+        } else {
+            val remote = if (context != null) {
+                runBlocking {
+                    AntigravityCustomApiStore.fetchAvailableModels(context, profile.apiType, profile.baseUrl, profile.apiKey)
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val merged = LinkedHashSet<String>()
+            if (profile.modelId.isNotBlank()) merged.add(profile.modelId)
+            if (profile.fastModelId.isNotBlank()) merged.add(profile.fastModelId)
+            for (m in remote) {
+                if (isChatCapableModelId(m)) merged.add(m)
+            }
+            val list = merged.toList()
+            cachedModelsKey = cacheKey
+            cachedModelsAtMs = now
+            cachedModelsList = list
+            list
         }
-        var proc: Process? = null
-        try {
-            if (context != null) AntigravityCustomApiStore.syncAgySettingsFile(context)
-            val cmd = mutableListOf(
-                AntigravityEngine.AGY_BIN,
-                "--no-server",
-                "--dangerously-skip-permissions",
-                "--output-format", "stream-json"
+
+        // Valid MODEL_PLACEHOLDER_M* slots in agy (reserving M50 for fast-title generation)
+        val slots = buildList {
+            add("MODEL_PLACEHOLDER_M37")
+            add("MODEL_PLACEHOLDER_M36")
+            add("MODEL_PLACEHOLDER_M35")
+            for (i in 34 downTo 1) add("MODEL_PLACEHOLDER_M$i")
+            for (i in 38..49) add("MODEL_PLACEHOLDER_M$i")
+            for (i in 51..59) add("MODEL_PLACEHOLDER_M$i")
+        }
+
+        val modelsMap = JSONObject()
+        val orderedIds = JSONArray()
+        val cap = minOf(fetched.size, slots.size)
+        for (i in 0 until cap) {
+            val mid = fetched[i]
+            modelsMap.put(
+                mid,
+                JSONObject()
+                    .put("displayName", mid)
+                    .put("supportsImages", true)
+                    .put("supportsThinking", true)
+                    .put("maxTokens", 131072)
+                    .put("maxOutputTokens", profile.maxOutputTokens.coerceIn(1024, 65536))
+                    .put("model", slots[i])
+                    .put("apiProvider", "API_PROVIDER_GOOGLE_GEMINI")
+                    .put("recommended", true)
+                    .put("quotaInfo", JSONObject().put("remainingFraction", 1.0))
             )
-            if (convId.isNotEmpty()) {
-                cmd.add("--conversation")
-                cmd.add(convId)
-            }
-            cmd.add("-p")
-            cmd.add(prompt)
-
-            val pb = ProcessBuilder(cmd)
-            pb.directory(File(AntigravityEngine.HOME_DIR).takeIf { it.isDirectory } ?: File("/"))
-            val env = pb.environment()
-            env.putAll(AntigravityEngine.buildTermuxEnv())
-            if (context != null) {
-                AntigravityProxyManager.applyHubEnvOverrides(context, env)
-            }
-            val bridgeUrl = "http://127.0.0.1:${getBoundPort()}"
-            env["GEMINI_API_KEY"] = tokenProvider()
-            env["GOOGLE_GEMINI_BASE_URL"] = bridgeUrl
-            env["GEMINI_BASE_URL"] = bridgeUrl
-            pb.redirectErrorStream(true)
-
-            proc = pb.start()
-            activeProcesses[requestId] = proc
-            proc.outputStream.close()
-
-            val reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
-            var emittedAnyText = false
-            val stderrBuf = StringBuilder()
-            while (true) {
-                val line = reader.readLine() ?: break
-                val trimmed = line.trim()
-                if (!trimmed.startsWith("{")) {
-                    if (trimmed.isNotEmpty() && stderrBuf.length < 1200) {
-                        stderrBuf.append(trimmed).append('\n')
-                    }
-                    continue
-                }
-                val ev = runCatching { JSONObject(trimmed) }.getOrNull() ?: continue
-                when (ev.optString("event")) {
-                    "init" -> {
-                        val cid = ev.optString("conversation_id")
-                        if (cid.isNotEmpty()) {
-                            writeUiSse(out, JSONObject().put("type", "init").put("conversationId", cid))
-                        }
-                    }
-                    "step_update" -> {
-                        val su = ev.optJSONObject("step_update") ?: continue
-                        val st = su.optString("step_type")
-                        val state = su.optString("state")
-                        val thoughtDelta = su.optString("thought_delta").ifEmpty { su.optString("thinking_delta") }
-                        if (thoughtDelta.isNotEmpty()) {
-                            writeUiSse(out, JSONObject().put("type", "thinking").put("delta", thoughtDelta))
-                        }
-                        val textDelta = su.optString("text_delta")
-                        if (textDelta.isNotEmpty()) {
-                            emittedAnyText = true
-                            writeUiSse(out, JSONObject().put("type", "text").put("delta", textDelta))
-                        }
-                        if (st.isNotEmpty() && st != "user_input" && st != "agent_response") {
-                            val detail = su.optString("summary").ifEmpty {
-                                su.optString("tool_name").ifEmpty { su.optString("command").ifEmpty { st } }
-                            }
-                            writeUiSse(out, JSONObject()
-                                .put("type", "tool")
-                                .put("name", st)
-                                .put("state", state)
-                                .put("detail", detail.take(240)))
-                        }
-                    }
-                    "result" -> {
-                        val res = ev.optJSONObject("result")
-                        val status = res?.optString("status", "")
-                        val respText = res?.optString("response", "").orEmpty()
-                        val errMsg = res?.optString("error", "").orEmpty()
-                        if (!emittedAnyText && respText.isNotEmpty()) {
-                            emittedAnyText = true
-                            writeUiSse(out, JSONObject().put("type", "text").put("delta", respText))
-                        }
-                        if (status.equals("ERROR", ignoreCase = true) || errMsg.isNotEmpty()) {
-                            writeUiSse(out, JSONObject().put("type", "error").put("message", errMsg.ifEmpty { "Agent turn failed" }))
-                        }
-                        res?.optJSONObject("usage")?.let { u ->
-                            writeUiSse(out, JSONObject()
-                                .put("type", "usage")
-                                .put("input", u.optInt("input_tokens", 0))
-                                .put("output", u.optInt("output_tokens", 0)))
-                        }
-                    }
-                }
-            }
-            val code = proc.waitFor()
-            if (code != 0 && !emittedAnyText) {
-                val detail = stderrBuf.toString().trim().ifEmpty { "agy exited with code $code" }
-                writeUiSse(out, JSONObject().put("type", "error").put("message", detail))
-            }
-            writeUiSse(out, JSONObject().put("type", "done"))
-        } catch (e: Exception) {
-            writeUiSse(out, JSONObject().put("type", "error").put("message", e.message ?: "Agent stream error"))
-            writeUiSse(out, JSONObject().put("type", "done"))
-        } finally {
-            activeProcesses.remove(requestId)
-            runCatching { proc?.destroyForcibly() }
-            writeChunkEnd(out)
+            orderedIds.put(mid)
         }
+
+        // Dedicated internal fast-title slot (MODEL_PLACEHOLDER_M50) so Hub conversation titling succeeds cleanly
+        modelsMap.put(
+            "fast-title",
+            JSONObject()
+                .put("displayName", "Fast Title")
+                .put("maxTokens", 32768)
+                .put("maxOutputTokens", 1024)
+                .put("model", "MODEL_PLACEHOLDER_M50")
+                .put("apiProvider", "API_PROVIDER_GOOGLE_GEMINI")
+                .put("quotaInfo", JSONObject().put("remainingFraction", 1.0))
+        )
+
+        val defaultId = fetched.firstOrNull().orEmpty().ifBlank { profile.modelId }
+        return JSONObject()
+            .put("models", modelsMap)
+            .put("defaultAgentModelId", defaultId)
+            .put(
+                "agentModelSorts",
+                JSONArray().put(
+                    JSONObject()
+                        .put("displayName", profile.name)
+                        .put("groups", JSONArray().put(JSONObject().put("modelIds", orderedIds)))
+                )
+            )
     }
 
-    private fun streamDirectChat(profile: CustomApiProfile, req: JSONObject, requestId: String, out: OutputStream) {
-        writeChunkedHeader(out, 200, "text/event-stream; charset=utf-8")
-        val targetModel = req.optString("modelId", "").trim().ifEmpty { profile.modelId }
-        val messagesArr = req.optJSONArray("messages") ?: JSONArray()
-        var conn: HttpURLConnection? = null
-        try {
-            when (profile.apiType) {
-                CustomApiType.OPENAI_COMPATIBLE -> {
-                    val payload = JSONObject()
-                        .put("model", targetModel)
-                        .put("messages", messagesArr)
-                        .put("stream", true)
-                        .put("max_tokens", profile.maxOutputTokens.coerceIn(1024, 65536))
-                    val urlStr = buildOpenAiChatCompletionsUrl(profile.baseUrl)
-                    conn = openUpstreamConnection(urlStr).apply {
-                        if (profile.apiKey.isNotEmpty()) setRequestProperty("Authorization", "Bearer ${profile.apiKey}")
-                        setRequestProperty("Accept", "text/event-stream")
-                        if (urlStr.contains("openrouter.ai", ignoreCase = true)) {
-                            setRequestProperty("HTTP-Referer", "https://github.com/MasterPieceZez/antigravity-android")
-                            setRequestProperty("X-Title", "Antigravity Android")
-                        }
-                    }
-                    activeConnections[requestId] = conn
-                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val code = conn.responseCode
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    if (code !in 200..299) {
-                        val errBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        val msg = extractUpstreamErrorMessage(errBody).ifBlank { "HTTP $code" }
-                        writeUiSse(out, JSONObject().put("type", "error").put("message", msg))
-                        writeUiSse(out, JSONObject().put("type", "done"))
-                        return
-                    }
-                    val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (!line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        if (data.isEmpty() || data == "[DONE]") continue
-                        val chunk = runCatching { JSONObject(data) }.getOrNull() ?: continue
-                        val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
-                        if (delta != null) {
-                            val reasoning = delta.optString("reasoning_content").ifEmpty { delta.optString("reasoning") }
-                            if (reasoning.isNotEmpty() && reasoning != "null") {
-                                writeUiSse(out, JSONObject().put("type", "thinking").put("delta", reasoning))
-                            }
-                            val text = delta.optString("content")
-                            if (text.isNotEmpty() && text != "null") {
-                                writeUiSse(out, JSONObject().put("type", "text").put("delta", text))
-                            }
-                        }
-                        chunk.optJSONObject("usage")?.let { u ->
-                            writeUiSse(out, JSONObject()
-                                .put("type", "usage")
-                                .put("input", u.optInt("prompt_tokens", 0))
-                                .put("output", u.optInt("completion_tokens", 0)))
-                        }
-                    }
-                    writeUiSse(out, JSONObject().put("type", "done"))
-                }
-
-                CustomApiType.ANTHROPIC_NATIVE -> {
-                    val anthMsgs = JSONArray()
-                    var sysText = ""
-                    for (i in 0 until messagesArr.length()) {
-                        val m = messagesArr.optJSONObject(i) ?: continue
-                        val role = m.optString("role")
-                        val content = m.optString("content")
-                        if (role == "system") {
-                            sysText = if (sysText.isEmpty()) content else "$sysText\n$content"
-                        } else if (content.isNotEmpty()) {
-                            anthMsgs.put(JSONObject().put("role", if (role == "assistant") "assistant" else "user").put("content", content))
-                        }
-                    }
-                    val payload = JSONObject()
-                        .put("model", targetModel)
-                        .put("max_tokens", profile.maxOutputTokens.coerceIn(1024, 65536))
-                        .put("stream", true)
-                        .put("messages", anthMsgs)
-                    if (sysText.isNotBlank()) payload.put("system", sysText)
-                    val cleanBase = profile.baseUrl.trimEnd('/')
-                    val urlStr = when {
-                        cleanBase.endsWith("/messages", ignoreCase = true) -> cleanBase
-                        cleanBase.endsWith("/v1", ignoreCase = true) -> "$cleanBase/messages"
-                        else -> "$cleanBase/v1/messages"
-                    }
-                    conn = openUpstreamConnection(urlStr).apply {
-                        if (profile.apiKey.isNotEmpty()) setRequestProperty("x-api-key", profile.apiKey)
-                        setRequestProperty("anthropic-version", "2023-06-01")
-                        setRequestProperty("Accept", "text/event-stream")
-                    }
-                    activeConnections[requestId] = conn
-                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val code = conn.responseCode
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    if (code !in 200..299) {
-                        val errBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        writeUiSse(out, JSONObject().put("type", "error").put("message", extractUpstreamErrorMessage(errBody).ifBlank { "HTTP $code" }))
-                        writeUiSse(out, JSONObject().put("type", "done"))
-                        return
-                    }
-                    val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (!line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        val ev = runCatching { JSONObject(data) }.getOrNull() ?: continue
-                        if (ev.optString("type") == "content_block_delta") {
-                            val d = ev.optJSONObject("delta") ?: continue
-                            when (d.optString("type")) {
-                                "thinking_delta" -> d.optString("thinking").takeIf { it.isNotEmpty() }?.let {
-                                    writeUiSse(out, JSONObject().put("type", "thinking").put("delta", it))
-                                }
-                                "text_delta" -> d.optString("text").takeIf { it.isNotEmpty() }?.let {
-                                    writeUiSse(out, JSONObject().put("type", "text").put("delta", it))
-                                }
-                            }
-                        }
-                    }
-                    writeUiSse(out, JSONObject().put("type", "done"))
-                }
-
-                CustomApiType.GEMINI_NATIVE -> {
-                    val contents = JSONArray()
-                    var sysText = ""
-                    for (i in 0 until messagesArr.length()) {
-                        val m = messagesArr.optJSONObject(i) ?: continue
-                        val role = m.optString("role")
-                        val content = m.optString("content")
-                        if (role == "system") {
-                            sysText = if (sysText.isEmpty()) content else "$sysText\n$content"
-                        } else if (content.isNotEmpty()) {
-                            contents.put(JSONObject()
-                                .put("role", if (role == "assistant") "model" else "user")
-                                .put("parts", JSONArray().put(JSONObject().put("text", content))))
-                        }
-                    }
-                    val payload = JSONObject().put("contents", contents)
-                    if (sysText.isNotBlank()) {
-                        payload.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysText))))
-                    }
-                    val cleanBase = profile.baseUrl.trimEnd('/')
-                    val apiPrefix = if (cleanBase.contains("/v1beta") || cleanBase.contains("/v1")) cleanBase else "$cleanBase/v1beta"
-                    val urlStr = "$apiPrefix/models/$targetModel:streamGenerateContent?alt=sse"
-                    conn = openUpstreamConnection(urlStr).apply {
-                        if (profile.apiKey.isNotEmpty()) setRequestProperty("x-goog-api-key", profile.apiKey)
-                        setRequestProperty("Accept", "text/event-stream")
-                    }
-                    activeConnections[requestId] = conn
-                    conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val code = conn.responseCode
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    if (code !in 200..299) {
-                        val errBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        writeUiSse(out, JSONObject().put("type", "error").put("message", extractUpstreamErrorMessage(errBody).ifBlank { "HTTP $code" }))
-                        writeUiSse(out, JSONObject().put("type", "done"))
-                        return
-                    }
-                    val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (!line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        val ev = runCatching { JSONObject(data) }.getOrNull() ?: continue
-                        val parts = ev.optJSONArray("candidates")?.optJSONObject(0)
-                            ?.optJSONObject("content")?.optJSONArray("parts") ?: continue
-                        for (i in 0 until parts.length()) {
-                            val p = parts.optJSONObject(i) ?: continue
-                            val txt = p.optString("text")
-                            if (txt.isEmpty()) continue
-                            val type = if (p.optBoolean("thought", false)) "thinking" else "text"
-                            writeUiSse(out, JSONObject().put("type", type).put("delta", txt))
-                        }
-                    }
-                    writeUiSse(out, JSONObject().put("type", "done"))
-                }
-            }
-        } catch (e: Exception) {
-            writeUiSse(out, JSONObject().put("type", "error").put("message", e.message ?: "Request failed"))
-            writeUiSse(out, JSONObject().put("type", "done"))
-        } finally {
-            activeConnections.remove(requestId)
-            conn?.disconnect()
-            writeChunkEnd(out)
-        }
+    private fun isChatCapableModelId(rawId: String): Boolean {
+        val s = rawId.lowercase(Locale.US)
+        val nonChatNeedles = listOf(
+            "whisper", "orpheus", "prompt-guard", "safeguard", "tts-", "-tts",
+            "dall-e", "embedding", "text-embed", "moderation", "audio-preview",
+            "realtime", "transcribe", "sora", "imagen", "veo-"
+        )
+        return nonChatNeedles.none { s.contains(it) }
     }
 
     private fun openUpstreamConnection(urlStr: String): HttpURLConnection {
@@ -706,6 +372,9 @@ class CustomApiBridgeServer(
         }
     }
 
+    private fun wrapIfNeeded(obj: JSONObject, wrapV1Internal: Boolean): String =
+        if (wrapV1Internal) JSONObject().put("response", obj).toString() else obj.toString()
+
     // ---- 1. Gemini Native Passthrough ----
 
     private fun forwardGeminiNative(
@@ -713,7 +382,8 @@ class CustomApiBridgeServer(
         targetModel: String,
         isStream: Boolean,
         bodyBytes: ByteArray,
-        out: OutputStream
+        out: OutputStream,
+        wrapV1Internal: Boolean = false
     ) {
         val cleanBase = profile.baseUrl.trimEnd('/')
         val apiPrefix = if (cleanBase.contains("/v1beta") || cleanBase.contains("/v1")) cleanBase else "$cleanBase/v1beta"
@@ -733,14 +403,36 @@ class CustomApiBridgeServer(
                 writeRawHttpResponse(out, code, "application/json", errBody.ifBlank { geminiErrorJson(code, "Upstream HTTP $code") })
                 return
             }
-            val ct = conn.contentType ?: if (isStream) "text/event-stream; charset=utf-8" else "application/json; charset=utf-8"
-            writeChunkedHeader(out, 200, ct)
-            val buf = ByteArray(8192)
-            stream.use { ins ->
+            if (!wrapV1Internal) {
+                val ct = conn.contentType ?: if (isStream) "text/event-stream; charset=utf-8" else "application/json; charset=utf-8"
+                writeChunkedHeader(out, 200, ct)
+                val buf = ByteArray(8192)
+                stream.use { ins ->
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        writeChunk(out, buf, n)
+                    }
+                }
+                writeChunkEnd(out)
+                return
+            }
+            if (!isStream) {
+                val txt = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val wrapped = runCatching { JSONObject().put("response", JSONObject(txt)).toString() }.getOrDefault(txt)
+                writeJsonResponse(out, 200, wrapped)
+                return
+            }
+            writeChunkedHeader(out, 200, "text/event-stream; charset=utf-8")
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
                 while (true) {
-                    val n = ins.read(buf)
-                    if (n <= 0) break
-                    writeChunk(out, buf, n)
+                    val line = reader.readLine() ?: break
+                    val trimmed = line.trim()
+                    if (!trimmed.startsWith("data:")) continue
+                    val data = trimmed.removePrefix("data:").trim()
+                    if (data.isEmpty() || data == "[DONE]") continue
+                    val parsed = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                    writeSseChunk(out, JSONObject().put("response", parsed).toString())
                 }
             }
             writeChunkEnd(out)
@@ -756,7 +448,8 @@ class CustomApiBridgeServer(
         targetModel: String,
         isStream: Boolean,
         geminiBodyText: String,
-        out: OutputStream
+        out: OutputStream,
+        wrapV1Internal: Boolean = false
     ) {
         val geminiReq = JSONObject(geminiBodyText)
         val openAiReq = translateGeminiToOpenAiRequest(
@@ -794,7 +487,7 @@ class CustomApiBridgeServer(
             if (!isStream) {
                 val respText = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val geminiResp = translateOpenAiNonStreamToGemini(JSONObject(respText))
-                writeJsonResponse(out, 200, geminiResp.toString())
+                writeJsonResponse(out, 200, wrapIfNeeded(geminiResp, wrapV1Internal))
                 return
             }
 
@@ -865,7 +558,7 @@ class CustomApiBridgeServer(
                                 )
                             )
                         )
-                        writeSseChunk(out, gChunk.toString())
+                        writeSseChunk(out, wrapIfNeeded(gChunk, wrapV1Internal))
                         emittedAnyChunk = true
                     }
                 }
@@ -895,7 +588,7 @@ class CustomApiBridgeServer(
             }
             val finalFrame = JSONObject().put("candidates", JSONArray().put(finalCandidate))
             if (lastUsage != null) finalFrame.put("usageMetadata", lastUsage)
-            writeSseChunk(out, finalFrame.toString())
+            writeSseChunk(out, wrapIfNeeded(finalFrame, wrapV1Internal))
             writeChunkEnd(out)
         } finally {
             conn?.disconnect()
@@ -909,7 +602,8 @@ class CustomApiBridgeServer(
         targetModel: String,
         isStream: Boolean,
         geminiBodyText: String,
-        out: OutputStream
+        out: OutputStream,
+        wrapV1Internal: Boolean = false
     ) {
         val geminiReq = JSONObject(geminiBodyText)
         val anthropicReq = translateGeminiToAnthropicRequest(
@@ -970,7 +664,7 @@ class CustomApiBridgeServer(
                             .put("finishReason", "STOP")
                     )
                 )
-                writeJsonResponse(out, 200, gResp.toString())
+                writeJsonResponse(out, 200, wrapIfNeeded(gResp, wrapV1Internal))
                 return
             }
 
@@ -1009,7 +703,7 @@ class CustomApiBridgeServer(
                                                 )
                                             )
                                         )
-                                        writeSseChunk(out, frame.toString())
+                                        writeSseChunk(out, wrapIfNeeded(frame, wrapV1Internal))
                                     }
                                 }
                                 "thinking_delta" -> {
@@ -1024,7 +718,7 @@ class CustomApiBridgeServer(
                                                 )
                                             )
                                         )
-                                        writeSseChunk(out, frame.toString())
+                                        writeSseChunk(out, wrapIfNeeded(frame, wrapV1Internal))
                                     }
                                 }
                                 "input_json_delta" -> {
@@ -1052,7 +746,7 @@ class CustomApiBridgeServer(
             if (finalParts.length() > 0) {
                 finalCand.put("content", JSONObject().put("role", "model").put("parts", finalParts))
             }
-            writeSseChunk(out, JSONObject().put("candidates", JSONArray().put(finalCand)).toString())
+            writeSseChunk(out, wrapIfNeeded(JSONObject().put("candidates", JSONArray().put(finalCand)), wrapV1Internal))
             writeChunkEnd(out)
         } finally {
             conn?.disconnect()

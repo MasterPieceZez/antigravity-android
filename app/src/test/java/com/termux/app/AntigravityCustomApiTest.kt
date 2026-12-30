@@ -242,16 +242,27 @@ class AntigravityCustomApiTest {
 
             val env = LinkedHashMap<String, String>()
             AntigravityCustomApiStore.applyHubEnvOverrides(ctx, env)
+            assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}", env["CLOUD_CODE_URL"])
+            assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}/userinfo", env["USER_INFO_OVERRIDE_URL"])
             assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}", env["GOOGLE_GEMINI_BASE_URL"])
             assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}", env["GEMINI_BASE_URL"])
             assertNotNull(env["GEMINI_API_KEY"])
 
-            // Disabling removes modelProvider without clobbering other settings
+            // Real Google OAuth token is backed up and restored cleanly across Custom API toggle
+            val realTokenFile = File(tmpHome, ".gemini/antigravity-cli/antigravity-oauth-token")
+            val realTokenJson = """{"access_token":"ya29.real-google-user-token","expiry":"2027-01-01T00:00:00Z"}"""
+            realTokenFile.writeText(realTokenJson)
+            AntigravityCustomApiStore.syncAgyAuthTokens(ctx, tmpHome)
+            assertTrue(realTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))
+
+            // Disabling removes modelProvider without clobbering other settings and restores real Google token
             AntigravityCustomApiStore.setEnabled(ctx, false)
             AntigravityCustomApiStore.syncAgySettingsFile(ctx, tmpHome)
+            AntigravityCustomApiStore.syncAgyAuthTokens(ctx, tmpHome)
             val disabledJson = JSONObject(settingsFile.readText())
             assertFalse(disabledJson.has("modelProvider"))
             assertEquals("dark", disabledJson.getString("theme"))
+            assertEquals(realTokenJson, realTokenFile.readText())
         } finally {
             tmpHome.deleteRecursively()
         }
@@ -413,7 +424,7 @@ class AntigravityCustomApiTest {
     }
 
     @Test
-    fun customApiHubUiEndpoints_returnStateModelsAndDirectStream() {
+    fun v1InternalCloudCodeEndpoints_serveUserinfoModelsAndWrappedSseStream() {
         val mockUpstream = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         val upstreamPort = mockUpstream.localPort
         val upstreamThread = Thread {
@@ -438,7 +449,7 @@ class AntigravityCustomApiTest {
                     }
                     val payload = (
                         "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Checking Groq...\"},\"finish_reason\":null}]}\n\n" +
-                        "data: {\"choices\":[{\"delta\":{\"content\":\"Groq live response!\"},\"finish_reason\":\"stop\"}]}\n\n" +
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"Real Hub on Groq!\"},\"finish_reason\":\"stop\"}]}\n\n" +
                         "data: [DONE]\n\n"
                     ).toByteArray(Charsets.UTF_8)
                     val out = sock.getOutputStream()
@@ -468,34 +479,59 @@ class AntigravityCustomApiTest {
             var waited = 0
             while (!bridge.isListening() && waited < 2000) { Thread.sleep(20); waited += 20 }
             val p = bridge.getBoundPort()
+            val bearer = "Bearer ${AntigravityCustomApiStore.BYOK_TOKEN_PREFIX}hub-tok"
 
-            // /api/state
-            val stConn = (URL("http://127.0.0.1:$p/api/state").openConnection() as HttpURLConnection).apply {
-                setRequestProperty("X-Bridge-Token", "hub-tok")
+            // 1. /userinfo
+            val uiConn = (URL("http://127.0.0.1:$p/userinfo").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("Authorization", bearer)
             }
-            assertEquals(200, stConn.responseCode)
-            val stJson = JSONObject(stConn.inputStream.bufferedReader().use { it.readText() })
-            assertEquals("Groq", stJson.getJSONObject("activeProfile").getString("name"))
-            assertFalse(stJson.toString().contains("gsk_test"))
-            stConn.disconnect()
+            assertEquals(200, uiConn.responseCode)
+            val uiJson = JSONObject(uiConn.inputStream.bufferedReader().use { it.readText() })
+            assertEquals("groq@custom.api", uiJson.getString("email"))
+            uiConn.disconnect()
 
-            // /api/chat/stream (direct)
-            val chatConn = (URL("http://127.0.0.1:$p/api/chat/stream").openConnection() as HttpURLConnection).apply {
+            // 2. /v1internal:loadCodeAssist
+            val lcaConn = (URL("http://127.0.0.1:$p/v1internal:loadCodeAssist").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Authorization", bearer)
+            }
+            lcaConn.outputStream.use { it.write("{}".toByteArray()) }
+            assertEquals(200, lcaConn.responseCode)
+            val lcaJson = JSONObject(lcaConn.inputStream.bufferedReader().use { it.readText() })
+            assertEquals("local-byok-project", lcaJson.getString("cloudaicompanionProject"))
+            lcaConn.disconnect()
+
+            // 3. /v1internal:fetchAvailableModels
+            val famConn = (URL("http://127.0.0.1:$p/v1internal:fetchAvailableModels").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Authorization", bearer)
+            }
+            famConn.outputStream.use { it.write("{}".toByteArray()) }
+            assertEquals(200, famConn.responseCode)
+            val famJson = JSONObject(famConn.inputStream.bufferedReader().use { it.readText() })
+            assertEquals("openai/gpt-oss-120b", famJson.getString("defaultAgentModelId"))
+            assertTrue(famJson.getJSONObject("models").has("openai/gpt-oss-120b"))
+            famConn.disconnect()
+
+            // 4. /v1internal:streamGenerateContent?alt=sse (wrapped {"response": ...})
+            val streamConn = (URL("http://127.0.0.1:$p/v1internal:streamGenerateContent?alt=sse").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("X-Bridge-Token", "hub-tok")
+                setRequestProperty("Authorization", bearer)
             }
-            chatConn.outputStream.use {
-                it.write("""{"mode":"direct","messages":[{"role":"user","content":"hi"}]}""".toByteArray(Charsets.UTF_8))
+            streamConn.outputStream.use {
+                it.write("""{"project":"local-byok-project","model":"openai/gpt-oss-120b","request":{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}}""".toByteArray(Charsets.UTF_8))
             }
-            assertEquals(200, chatConn.responseCode)
-            val sse = chatConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            chatConn.disconnect()
+            assertEquals(200, streamConn.responseCode)
+            val sse = streamConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            streamConn.disconnect()
             upstreamThread.join(2000)
+            assertTrue(sse.contains("\"response\":{"))
             assertTrue(sse.contains("Checking Groq..."))
-            assertTrue(sse.contains("Groq live response!"))
-            assertTrue(sse.contains("\"type\":\"done\""))
+            assertTrue(sse.contains("Real Hub on Groq!"))
         } finally {
             bridge.stop()
             runCatching { mockUpstream.close() }

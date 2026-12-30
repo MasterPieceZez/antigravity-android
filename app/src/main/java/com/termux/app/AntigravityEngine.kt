@@ -253,8 +253,6 @@ object AntigravityEngine {
         val origins = LinkedHashSet<String>()
         origins.add("http://localhost:$HUB_PORT")
         origins.add("http://127.0.0.1:$HUB_PORT")
-        origins.add("http://localhost:${AntigravityCustomApiStore.BRIDGE_PORT}")
-        origins.add("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}")
         extractOrigin(getCustomHubUrl(context))?.let { origins.add(it) }
         return origins
     }
@@ -1113,8 +1111,9 @@ object AntigravityEngine {
                 // Already-provisioned installs intentionally do NOT re-seed
                 // the permission preset here (see ensureDefaultPermissionPreset:
                 // fresh installs only).
-                // Sync Custom API settings & loopback translation bridge before launching Hub
+                // Sync Custom API settings, local BYOK token & loopback Cloud Code bridge before launching Hub
                 AntigravityCustomApiStore.syncAgySettingsFile(context)
+                AntigravityCustomApiStore.syncAgyAuthTokens(context)
                 AntigravityBackgroundController.syncCustomApiBridge(context)
                 if (AntigravityCustomApiStore.isActiveAndConfigured(context)) {
                     var waitedMs = 0L

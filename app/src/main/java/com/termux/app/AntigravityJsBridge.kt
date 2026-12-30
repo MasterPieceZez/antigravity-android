@@ -316,4 +316,74 @@ object AntigravityJsBridge {
             langTag = if (enablePersianUi) AntigravityLocaleHelper.LOCALE_FA else AntigravityLocaleHelper.LOCALE_EN,
             inlineDictJson = if (enablePersianUi) inlineFaJson else null
         )
+
+    /**
+     * Injects crisp monochrome SVG brand marks next to known AI model names inside
+     * the real Antigravity Hub's native model selector (without altering chat prose or code blocks).
+     */
+    const val MODEL_BRAND_LOGOS_JS: String = """
+(function() {
+  if (window.__agyModelBrandLogosInstalled) return;
+  window.__agyModelBrandLogosInstalled = true;
+
+  var SVGS = {
+    openai: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a3.5 3.5 0 0 1 3.1 1.9l2.4 1.4a3.5 3.5 0 0 1 1.3 4.8 3.5 3.5 0 0 1-1.3 4.8l-2.4 1.4a3.5 3.5 0 0 1-6.2 0l-2.4-1.4a3.5 3.5 0 0 1-1.3-4.8 3.5 3.5 0 0 1 1.3-4.8l2.4-1.4A3.5 3.5 0 0 1 12 3.5Z"/><path d="M12 8.5 15 10.25v3.5L12 15.5l-3-1.75v-3.5Z"/></svg>',
+    anthropic: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg>',
+    gemini: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 2.8C12.9 8.4 15.6 11.1 21.2 12 15.6 12.9 12.9 15.6 12 21.2 11.1 15.6 8.4 12.9 2.8 12 8.4 11.1 11.1 8.4 12 2.8Z"/></svg>',
+    deepseek: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 14.5C4.5 9.5 8.5 6.5 13.5 6.5c3.3 0 6 2.1 7 5-1.7-.5-3 0-3.7 1.1-1.3 2.9-4.6 4.9-8.6 4.9-2.2 0-3.8-1.1-4.7-3Z"/><circle cx="14.2" cy="11.3" r="1.1" fill="currentColor" stroke="none"/></svg>',
+    meta: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 16.5C4.5 16.5 3 14.4 3 12s1.7-4.5 4.2-4.5c2.2 0 3.7 1.9 4.8 4.5 1.1 2.6 2.6 4.5 4.8 4.5 2.5 0 4.2-2.1 4.2-4.5s-1.5-4.5-4.2-4.5c-2.2 0-3.7 1.9-4.8 4.5-1.1 2.6-2.6 4.5-4.8 4.5Z"/></svg>',
+    qwen: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 19.5 7.3v8.6L12 20.2 4.5 15.9V7.3Z"/><path d="M12 7.6 15.8 9.8v4.4L12 16.4 8.2 14.2V9.8ZM14.8 14.8l5 5"/></svg>',
+    xai: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 19 19 5M6 5l5.2 6.2M12.8 12.8 18.5 19"/></svg>',
+    mistral: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18V6l5.5 6h5L20 6v12M12 12v6"/></svg>',
+    groq: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3 5.5 13.5H12L10.5 21l8-10.5H12Z"/></svg>'
+  };
+
+  function detectBrand(txt) {
+    var s = (txt || '').trim().toLowerCase();
+    if (!s || s.length > 64 || s.indexOf('\n') !== -1) return null;
+    if (/^(openai\/|gpt[- ]|chatgpt|o[134][- ])|\/gpt[- ]/.test(s)) return 'openai';
+    if (/^(anthropic\/|claude[- ])|\/claude/.test(s)) return 'anthropic';
+    if (/^(google\/|gemini[- ]|gemma[- ])|\/gemini|\/gemma/.test(s)) return 'gemini';
+    if (/deepseek/.test(s)) return 'deepseek';
+    if (/meta-llama|llama[- ]?[234]/.test(s)) return 'meta';
+    if (/qwen/.test(s)) return 'qwen';
+    if (/^(x-ai\/|xai\/|grok[- ])|\/grok/.test(s)) return 'xai';
+    if (/mistral|mixtral|codestral|devstral|pixtral/.test(s)) return 'mistral';
+    if (/^(groq\/|allam[- ])|canopylabs/.test(s)) return 'groq';
+    return null;
+  }
+
+  function decorate() {
+    var nodes = document.querySelectorAll('button, [role="option"], [role="menuitem"], [role="menuitemradio"], [role="listbox"] span, [role="dialog"] button span');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el || el.dataset.agyBrandChecked) continue;
+      if (el.closest('pre, code, textarea, [contenteditable="true"]')) continue;
+      if (el.querySelector('svg[data-agy-brand]')) continue;
+      // Only target elements whose direct text is a model name (avoid wrapping large multi-line containers)
+      if (el.children.length > 1) continue;
+      var raw = (el.textContent || '').trim();
+      var brand = detectBrand(raw);
+      if (!brand || !SVGS[brand]) continue;
+      el.dataset.agyBrandChecked = brand;
+      var span = document.createElement('span');
+      span.setAttribute('data-agy-brand', brand);
+      span.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;vertical-align:-2px;margin-inline-end:6px;opacity:0.92;flex-shrink:0;';
+      span.innerHTML = SVGS[brand];
+      span.firstChild && span.firstChild.setAttribute('data-agy-brand', brand);
+      el.insertBefore(span, el.firstChild);
+    }
+  }
+
+  var timer = null;
+  function schedule() {
+    if (timer) return;
+    timer = setTimeout(function() { timer = null; try { decorate(); } catch (e) {} }, 120);
+  }
+  schedule();
+  try {
+    new MutationObserver(schedule).observe(document.documentElement || document.body, { childList: true, subtree: true });
+  } catch (e) {}
+})();
+"""
 }
