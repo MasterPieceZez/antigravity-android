@@ -18,7 +18,6 @@ import java.net.ServerSocket
 import java.net.URL
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class AntigravityCustomApiTest {
 
     @Test
@@ -217,7 +216,9 @@ class AntigravityCustomApiTest {
         try {
             val cfgDir = File(tmpHome, ".gemini/antigravity-cli").apply { mkdirs() }
             val settingsFile = File(cfgDir, "settings.json")
-            settingsFile.writeText("""{"theme":"dark","customFlag":true}""")
+            // Legacy beta wrote "modelProvider":"gemini"; syncAgySettingsFile must clean it up
+            // without touching any other user settings so agy --hub stays in Cloud Code mode.
+            settingsFile.writeText("""{"theme":"dark","customFlag":true,"modelProvider":"gemini"}""")
 
             val saved = AntigravityCustomApiStore.saveProfile(
                 ctx,
@@ -235,27 +236,34 @@ class AntigravityCustomApiTest {
             AntigravityCustomApiStore.setEnabled(ctx, true)
             AntigravityCustomApiStore.syncAgySettingsFile(ctx, tmpHome)
 
-            val enabledJson = JSONObject(settingsFile.readText())
-            assertEquals("gemini", enabledJson.getString("modelProvider"))
-            assertEquals("dark", enabledJson.getString("theme"))
-            assertTrue(enabledJson.getBoolean("customFlag"))
+            val cleanedJson = JSONObject(settingsFile.readText())
+            assertFalse("Legacy modelProvider=gemini must be removed for Cloud Code mode", cleanedJson.has("modelProvider"))
+            assertEquals("dark", cleanedJson.getString("theme"))
+            assertTrue(cleanedJson.getBoolean("customFlag"))
 
             val env = LinkedHashMap<String, String>()
+            env["GEMINI_API_KEY"] = "stale-key"
             AntigravityCustomApiStore.applyHubEnvOverrides(ctx, env)
             assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}", env["CLOUD_CODE_URL"])
             assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}/userinfo", env["USER_INFO_OVERRIDE_URL"])
-            assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}", env["GOOGLE_GEMINI_BASE_URL"])
-            assertEquals("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}", env["GEMINI_BASE_URL"])
-            assertNotNull(env["GEMINI_API_KEY"])
+            assertTrue(env["NO_PROXY"].orEmpty().contains("127.0.0.1"))
+            assertTrue(env["no_proxy"].orEmpty().contains("127.0.0.1"))
+            assertFalse(env.containsKey("GEMINI_API_KEY"))
+            assertFalse(env.containsKey("GOOGLE_GEMINI_BASE_URL"))
+            assertFalse(env.containsKey("GEMINI_BASE_URL"))
 
-            // Real Google OAuth token is backed up and restored cleanly across Custom API toggle
+            // Real Google OAuth tokens are backed up and restored cleanly across Custom API toggle
             val realTokenFile = File(tmpHome, ".gemini/antigravity-cli/antigravity-oauth-token")
+            val jetskiTokenFile = File(tmpHome, ".gemini/jetski-standalone-oauth-token")
+            val unifiedTokenFile = File(tmpHome, ".gemini/antigravity-cli/antigravity-oauth-token-unified")
             val realTokenJson = """{"access_token":"ya29.real-google-user-token","expiry":"2027-01-01T00:00:00Z"}"""
             realTokenFile.writeText(realTokenJson)
             AntigravityCustomApiStore.syncAgyAuthTokens(ctx, tmpHome)
             assertTrue(realTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))
+            assertTrue(jetskiTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))
+            assertTrue(unifiedTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))
 
-            // Disabling removes modelProvider without clobbering other settings and restores real Google token
+            // Disabling restores real Google token and deletes synthetic-only files
             AntigravityCustomApiStore.setEnabled(ctx, false)
             AntigravityCustomApiStore.syncAgySettingsFile(ctx, tmpHome)
             AntigravityCustomApiStore.syncAgyAuthTokens(ctx, tmpHome)
@@ -263,6 +271,8 @@ class AntigravityCustomApiTest {
             assertFalse(disabledJson.has("modelProvider"))
             assertEquals("dark", disabledJson.getString("theme"))
             assertEquals(realTokenJson, realTokenFile.readText())
+            assertFalse(jetskiTokenFile.exists())
+            assertFalse(unifiedTokenFile.exists())
         } finally {
             tmpHome.deleteRecursively()
         }
@@ -535,6 +545,165 @@ class AntigravityCustomApiTest {
         } finally {
             bridge.stop()
             runCatching { mockUpstream.close() }
+        }
+    }
+
+    @Test
+    fun realAgyHub_bootsZeroGoogleAccountAgainstCompiledCustomApiBridgeServer() {
+        val agyBin = File("/usr/local/bin/agy")
+        if (!agyBin.isFile || !agyBin.canExecute()) return
+
+        val profile = CustomApiProfile(
+            id = "e2e-groq",
+            name = "Groq",
+            apiType = CustomApiType.OPENAI_COMPATIBLE,
+            baseUrl = "https://api.groq.com/openai/v1",
+            apiKey = "gsk_test_dummy",
+            modelId = "openai/gpt-oss-120b"
+        )
+        val bridgeTok = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        val bridge = CustomApiBridgeServer(
+            context = null,
+            port = 0,
+            profileProvider = { profile },
+            tokenProvider = { bridgeTok }
+        )
+        bridge.start()
+        val tmpHome = File.createTempFile("agy_e2e_hub_", "").apply {
+            delete()
+            mkdirs()
+        }
+        var proc: Process? = null
+        try {
+            var waited = 0
+            while (!bridge.isListening() && waited < 2000) {
+                Thread.sleep(20)
+                waited += 20
+            }
+            assertTrue("Compiled CustomApiBridgeServer must listen", bridge.isListening())
+            val bridgePort = bridge.getBoundPort()
+
+            val tokJson = JSONObject()
+                .put("access_token", "${AntigravityCustomApiStore.BYOK_TOKEN_PREFIX}$bridgeTok")
+                .put("token_type", "Bearer")
+                .put("refresh_token", "1//agy-byok-local")
+                .put("expiry", "2099-12-31T23:59:59Z")
+                .toString()
+            listOf(
+                File(tmpHome, ".gemini/antigravity-cli/antigravity-oauth-token"),
+                File(tmpHome, ".gemini/antigravity-cli/antigravity-oauth-token-unified"),
+                File(tmpHome, ".gemini/jetski-standalone-oauth-token"),
+                File(tmpHome, ".gemini/jetski-standalone-oauth-token-unified")
+            ).forEach { f ->
+                f.parentFile?.mkdirs()
+                f.writeText(tokJson, Charsets.UTF_8)
+            }
+
+            val freeHubPort = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            val pb = ProcessBuilder(agyBin.absolutePath, "--hub", "--hub-port=$freeHubPort")
+            pb.environment()["HOME"] = tmpHome.absolutePath
+            pb.environment()["AGY_ENABLE_HUB"] = "1"
+            pb.environment()["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1"
+            pb.environment()["CLOUD_CODE_URL"] = "http://127.0.0.1:$bridgePort"
+            pb.environment()["USER_INFO_OVERRIDE_URL"] = "http://127.0.0.1:$bridgePort/userinfo"
+            pb.environment()["NO_PROXY"] = "localhost,127.0.0.1,::1"
+            pb.environment()["no_proxy"] = "localhost,127.0.0.1,::1"
+            pb.redirectErrorStream(true)
+            proc = pb.start()
+
+            val logBuf = StringBuilder()
+            val logThread = Thread {
+                runCatching {
+                    proc.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
+                        synchronized(logBuf) { logBuf.append(line).append('\n') }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+
+            var bootTok = ""
+            val tokRegex = Regex("#t=([a-zA-Z0-9_-]+)")
+            val deadline = System.currentTimeMillis() + 12_000L
+            while (System.currentTimeMillis() < deadline) {
+                val text = synchronized(logBuf) { logBuf.toString() }
+                val m = tokRegex.find(text)
+                if (m != null) {
+                    bootTok = m.groupValues[1]
+                    break
+                }
+                Thread.sleep(100)
+            }
+            assertTrue("agy --hub should print #t= bootstrap token", bootTok.isNotEmpty())
+
+            val origin = "http://localhost:$freeHubPort"
+            fun postHubJson(path: String, jsonBody: String, extraHeaders: Map<String, String> = emptyMap()): Pair<Int, String> {
+                val payload = jsonBody.toByteArray(Charsets.UTF_8)
+                java.net.Socket("127.0.0.1", freeHubPort).use { sock ->
+                    sock.soTimeout = 8000
+                    val sb = StringBuilder()
+                    sb.append("POST ").append(path).append(" HTTP/1.1\r\n")
+                    sb.append("Host: localhost:").append(freeHubPort).append("\r\n")
+                    sb.append("Origin: ").append(origin).append("\r\n")
+                    sb.append("Content-Type: application/json\r\n")
+                    sb.append("Content-Length: ").append(payload.size).append("\r\n")
+                    sb.append("Connection: close\r\n")
+                    for ((k, v) in extraHeaders) sb.append(k).append(": ").append(v).append("\r\n")
+                    sb.append("\r\n")
+                    val out = sock.getOutputStream()
+                    out.write(sb.toString().toByteArray(Charsets.US_ASCII))
+                    out.write(payload)
+                    out.flush()
+                    val raw = sock.getInputStream().readBytes().toString(Charsets.UTF_8)
+                    val splitIdx = raw.indexOf("\r\n\r\n")
+                    val head = if (splitIdx >= 0) raw.substring(0, splitIdx) else raw
+                    val body = if (splitIdx >= 0) raw.substring(splitIdx + 4) else ""
+                    val status = head.lineSequence().firstOrNull()?.split(' ')?.getOrNull(1)?.toIntOrNull() ?: -1
+                    return status to body
+                }
+            }
+
+            val (authCode, authBody) = postHubJson("/auth", """{"bootstrapToken":"$bootTok"}""")
+            assertEquals("Hub /auth failed: $authBody", 200, authCode)
+            val sessionTok = JSONObject(authBody).getString("sessionToken")
+
+            fun callRpc(method: String): JSONObject {
+                val (code, body) = postHubJson(
+                    "/exa.language_server_pb.LanguageServerService/$method",
+                    "{}",
+                    mapOf("Connect-Protocol-Version" to "1", "x-codeium-csrf-token" to sessionTok)
+                )
+                assertEquals("RPC $method should return 200: $body", 200, code)
+                return JSONObject(body)
+            }
+
+            Thread.sleep(1000)
+            val hasTok = callRpc("HasAuthToken")
+            assertTrue("HasAuthToken must be true: $hasTok", hasTok.optBoolean("hasToken", false))
+
+            val authStatus = callRpc("GetAuthStatus")
+            assertTrue(
+                "GetAuthStatus.authResult.hasValidAuth must be true (not login screen!): $authStatus",
+                authStatus.optJSONObject("authResult")?.optBoolean("hasValidAuth", false) == true
+            )
+
+            val userStatus = callRpc("GetUserStatus").optJSONObject("userStatus")
+            assertNotNull("GetUserStatus must be populated", userStatus)
+            assertEquals("groq@custom.api", userStatus?.optString("email"))
+            assertEquals(
+                "TEAMS_TIER_PRO",
+                userStatus?.optJSONObject("planStatus")?.optJSONObject("planInfo")?.optString("teamsTier")
+            )
+
+            val modelsResp = callRpc("GetCascadeModelConfigData")
+            val configs = modelsResp.optJSONArray("clientModelConfigs")
+            assertNotNull("clientModelConfigs must be populated", configs)
+            assertTrue("Must have at least 1 custom model", (configs?.length() ?: 0) >= 1)
+            assertEquals("openai/gpt-oss-120b", configs?.getJSONObject(0)?.optString("label"))
+            logThread.interrupt()
+        } finally {
+            proc?.destroy()
+            runCatching { proc?.waitFor() }
+            bridge.stop()
+            tmpHome.deleteRecursively()
         }
     }
 }

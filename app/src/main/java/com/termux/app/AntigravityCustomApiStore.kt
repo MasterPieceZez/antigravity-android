@@ -266,35 +266,20 @@ object AntigravityCustomApiStore {
     }
 
     /**
-     * Synchronizes `~/.gemini/antigravity-cli/settings.json` with `"modelProvider": "gemini"`
-     * when Custom API Mode is active (so `agy --hub` boots with zero Google OAuth login),
-     * or cleanly removes `"modelProvider"` when switching back to Google OAuth.
+     * Ensures `~/.gemini/antigravity-cli/settings.json` does NOT have legacy `"modelProvider": "gemini"`
+     * set — setting `modelProvider: "gemini"` forces `agy --hub` into `AUTH_MODE_GEMINI_API_KEY`, which
+     * returns an empty `GetUserStatus` (`{}`) and breaks the Hub UI. Real Antigravity Hub Custom API Mode
+     * runs natively via `CLOUD_CODE_URL` + `USER_INFO_OVERRIDE_URL` + synthetic local OAuth token.
      */
     fun syncAgySettingsFile(context: Context, homeDir: File = File(AntigravityEngine.HOME_DIR)) {
         runCatching {
-            val active = isActiveAndConfigured(context)
             val cfgDir = File(homeDir, ".gemini/antigravity-cli")
-            if (!cfgDir.exists()) cfgDir.mkdirs()
             val settingsFile = File(cfgDir, "settings.json")
-            val root = if (settingsFile.isFile) {
-                runCatching { JSONObject(settingsFile.readText(Charsets.UTF_8)) }.getOrNull() ?: JSONObject()
-            } else {
-                JSONObject()
-            }
+            if (!settingsFile.isFile) return@runCatching
+            val root = runCatching { JSONObject(settingsFile.readText(Charsets.UTF_8)) }.getOrNull() ?: return@runCatching
             val currentProvider = root.optString("modelProvider", "")
-            var changed = false
-            if (active) {
-                if (currentProvider != "gemini") {
-                    root.put("modelProvider", "gemini")
-                    changed = true
-                }
-            } else {
-                if (root.has("modelProvider") && currentProvider == "gemini") {
-                    root.remove("modelProvider")
-                    changed = true
-                }
-            }
-            if (changed || (!settingsFile.exists() && active)) {
+            if (root.has("modelProvider") && currentProvider == "gemini") {
+                root.remove("modelProvider")
                 val tmp = File(cfgDir, "settings.json.tmp")
                 tmp.writeText(root.toString(2), Charsets.UTF_8)
                 runCatching { Os.chmod(tmp.absolutePath, 0b110000000) }
@@ -307,18 +292,22 @@ object AntigravityCustomApiStore {
     }
 
     /**
-     * Safely provisions a local synthetic OAuth token (expiry 2099) when Custom API Mode is active
-     * so `agy --hub` boots with zero Google account and routes Cloud Code calls to `CLOUD_CODE_URL`.
+     * Safely provisions a local synthetic OAuth token (expiry 2099) across all `agy` token paths
+     * when Custom API Mode is active so `agy --hub` boots with zero Google account and routes
+     * Cloud Code calls to `CLOUD_CODE_URL`.
      * Any existing real Google OAuth tokens are backed up to `~/.agy_bridge/saved_google_oauth/`
      * and automatically restored when Custom API Mode is disabled.
      */
     fun syncAgyAuthTokens(context: Context, homeDir: File = File(AntigravityEngine.HOME_DIR)) {
         runCatching {
             val active = isActiveAndConfigured(context)
-            val primaryToken = File(homeDir, ".gemini/antigravity-cli/antigravity-oauth-token")
-            val jetskiToken = File(homeDir, ".gemini/jetski-standalone-oauth-token")
+            val tokenFiles = listOf(
+                File(homeDir, ".gemini/antigravity-cli/antigravity-oauth-token"),
+                File(homeDir, ".gemini/antigravity-cli/antigravity-oauth-token-unified"),
+                File(homeDir, ".gemini/jetski-standalone-oauth-token"),
+                File(homeDir, ".gemini/jetski-standalone-oauth-token-unified")
+            )
             val backupDir = File(homeDir, ".agy_bridge/saved_google_oauth")
-            val tokenFiles = listOf(primaryToken, jetskiToken)
 
             fun isSynthetic(f: File): Boolean =
                 f.isFile && runCatching { f.readText(Charsets.UTF_8).contains(BYOK_TOKEN_PREFIX) }.getOrDefault(false)
@@ -370,20 +359,28 @@ object AntigravityCustomApiStore {
     }
 
     fun applyHubEnvOverrides(context: Context?, env: MutableMap<String, String>) {
+        // Never set GEMINI_API_KEY / GOOGLE_GEMINI_BASE_URL on agy --hub so it never enters
+        // AUTH_MODE_GEMINI_API_KEY (which returns empty GetUserStatus).
+        env.remove("GEMINI_API_KEY")
+        env.remove("GOOGLE_GEMINI_BASE_URL")
+        env.remove("GEMINI_BASE_URL")
         if (context != null && isActiveAndConfigured(context)) {
             val bridgeUrl = "http://127.0.0.1:$BRIDGE_PORT"
-            val token = AntigravityEngine.getOrCreateBridgeToken()
             env["CLOUD_CODE_URL"] = bridgeUrl
             env["USER_INFO_OVERRIDE_URL"] = "$bridgeUrl/userinfo"
-            env["GEMINI_API_KEY"] = token
-            env["GOOGLE_GEMINI_BASE_URL"] = bridgeUrl
-            env["GEMINI_BASE_URL"] = bridgeUrl
+            val existingNoProxy = env["NO_PROXY"].orEmpty().trim()
+            val mergedNoProxy = if (existingNoProxy.isEmpty()) {
+                "localhost,127.0.0.1,::1"
+            } else if (!existingNoProxy.contains("127.0.0.1")) {
+                "$existingNoProxy,localhost,127.0.0.1,::1"
+            } else {
+                existingNoProxy
+            }
+            env["NO_PROXY"] = mergedNoProxy
+            env["no_proxy"] = mergedNoProxy
         } else {
             env.remove("CLOUD_CODE_URL")
             env.remove("USER_INFO_OVERRIDE_URL")
-            env.remove("GEMINI_API_KEY")
-            env.remove("GOOGLE_GEMINI_BASE_URL")
-            env.remove("GEMINI_BASE_URL")
         }
     }
 
@@ -409,7 +406,9 @@ object AntigravityCustomApiStore {
         context: Context,
         apiType: CustomApiType,
         rawBaseUrl: String,
-        apiKey: String
+        apiKey: String,
+        connectTimeoutMs: Int = 8_000,
+        readTimeoutMs: Int = 15_000
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         val baseUrl = normalizeBaseUrl(rawBaseUrl)
             ?: return@withContext Result.failure(IllegalArgumentException("Invalid endpoint URL"))
@@ -418,8 +417,8 @@ object AntigravityCustomApiStore {
         try {
             val proxy = if (isLoopbackUrl(urlStr)) java.net.Proxy.NO_PROXY else AntigravityProxyManager.getJavaNetProxy(context)
             conn = (URL(urlStr).openConnection(proxy) as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 15_000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 requestMethod = "GET"
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "AntigravityAndroid/CustomAPI")

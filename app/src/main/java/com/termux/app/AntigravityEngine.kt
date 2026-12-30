@@ -97,6 +97,7 @@ object AntigravityEngine {
     val INSTALL_LOG: String get() = "$BRIDGE_DIR/install.log"
     val HUB_URL_FILE: String get() = "$BRIDGE_DIR/hub.url"
     val HUB_PID_FILE: String get() = "$BRIDGE_DIR/hub.pid"
+    val HUB_MODE_SIG_FILE: String get() = "$BRIDGE_DIR/hub_mode.sig"
     val NOTIFY_FILE: String get() = "$BRIDGE_DIR/pending_notify.json"
     val PENDING_OPEN_URL_FILE: String get() = "$BRIDGE_DIR/pending_open_url"
     val TOKEN_FILE: String get() = "$BRIDGE_DIR/bridge.token"
@@ -876,7 +877,7 @@ object AntigravityEngine {
         val customApiSummary = if (AntigravityCustomApiStore.isActiveAndConfigured(context)) {
             val p = AntigravityCustomApiStore.getActiveProfile(context)
             val host = p?.baseUrl?.let { extractOrigin(it) } ?: "custom"
-            "enabled (${p?.apiType?.slug ?: "?"} · $host · ${p?.modelId ?: "?"} · bridge=${AntigravityBackgroundController.isCustomApiBridgeListening()})"
+            "enabled (${p?.apiType?.slug ?: "?"} · $host · ${p?.modelId ?: "?"} · ${AntigravityBackgroundController.getCustomApiBridgeDiagnostics()})"
         } else {
             "off"
         }
@@ -1096,6 +1097,35 @@ object AntigravityEngine {
         }
     }
 
+    internal fun computeHubModeSignature(context: Context): String {
+        val customActive = AntigravityCustomApiStore.isActiveAndConfigured(context)
+        return if (customActive) {
+            val p = AntigravityCustomApiStore.getActiveProfile(context)
+            "custom_v2:${p?.id.orEmpty()}:${AntigravityCustomApiStore.BRIDGE_PORT}"
+        } else {
+            "google_oauth"
+        }
+    }
+
+    private fun isRunningHubEnvMatchingMode(context: Context, desiredSig: String): Boolean {
+        val sigFile = File(HUB_MODE_SIG_FILE)
+        val recordedSig = if (sigFile.isFile) runCatching { sigFile.readText(Charsets.UTF_8).trim() }.getOrNull() else null
+        if (recordedSig != desiredSig) return false
+        if (!desiredSig.startsWith("custom_v2:")) return true
+        val pidFile = File(HUB_PID_FILE)
+        val pid = if (pidFile.isFile) runCatching { pidFile.readText(Charsets.UTF_8).trim().toIntOrNull() }.getOrNull() else null
+        if (pid != null && pid > 0) {
+            val envFile = File("/proc/$pid/environ")
+            if (envFile.canRead()) {
+                val envText = runCatching { envFile.readText(Charsets.ISO_8859_1) }.getOrNull()
+                if (envText != null && !envText.contains("CLOUD_CODE_URL=http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}")) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     suspend fun startHubAndBridge(
         context: Context,
         forceProvision: Boolean = false,
@@ -1115,12 +1145,20 @@ object AntigravityEngine {
                 AntigravityCustomApiStore.syncAgySettingsFile(context)
                 AntigravityCustomApiStore.syncAgyAuthTokens(context)
                 AntigravityBackgroundController.syncCustomApiBridge(context)
-                if (AntigravityCustomApiStore.isActiveAndConfigured(context)) {
+                val customActive = AntigravityCustomApiStore.isActiveAndConfigured(context)
+                if (customActive) {
                     var waitedMs = 0L
-                    while (waitedMs < 600L && !isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 60)) {
-                        delay(40L)
-                        waitedMs += 40L
+                    while (waitedMs < 1500L && !isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 60)) {
+                        delay(50L)
+                        waitedMs += 50L
                     }
+                }
+                val desiredSig = computeHubModeSignature(context)
+                val needsEnvRestart = !forceRestart && isPortOpen(HUB_PORT, 60) && !isRunningHubEnvMatchingMode(context, desiredSig)
+                val effectiveForceRestart = forceRestart || needsEnvRestart
+                if (effectiveForceRestart) {
+                    invalidateHubUrlCache()
+                    runCatching { File(HUB_URL_FILE).delete() }
                 }
                 val pb = ProcessBuilder(BASH_BIN, "$BRIDGE_DIR/start_hub.sh")
                 pb.directory(File(HOME_DIR))
@@ -1130,7 +1168,7 @@ object AntigravityEngine {
                 if (isExposeHubLanEnabled(context)) {
                     pb.environment()["ANTIGRAVITY_CDE"] = "true"
                 }
-                if (forceRestart) {
+                if (effectiveForceRestart) {
                     pb.environment()["AGY_FORCE_RESTART"] = "1"
                 }
                 pb.redirectErrorStream(true)
@@ -1139,6 +1177,11 @@ object AntigravityEngine {
                     proc.outputStream.close()
                     proc.inputStream.bufferedReader().use { it.readText() }
                     proc.waitFor()
+                }
+                runCatching {
+                    val sigFile = File(HUB_MODE_SIG_FILE)
+                    sigFile.parentFile?.mkdirs()
+                    sigFile.writeText(desiredSig, Charsets.UTF_8)
                 }
             }
         } finally {

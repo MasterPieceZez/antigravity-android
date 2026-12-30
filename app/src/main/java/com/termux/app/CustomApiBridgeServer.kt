@@ -11,6 +11,7 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
@@ -47,18 +48,59 @@ class CustomApiBridgeServer(
     private var cachedModelsAtMs: Long = 0L
     @Volatile
     private var cachedModelsList: List<String> = emptyList()
+    @Volatile
+    private var lastBindError: String? = null
+    private val recentTraceLock = Any()
+    private val recentTrace = ArrayDeque<String>(24)
 
     fun isListening(): Boolean = running.get() && serverSocket?.isClosed == false
 
     fun getBoundPort(): Int = serverSocket?.localPort ?: port
 
+    fun getDiagnosticsSummary(): String {
+        val trace = synchronized(recentTraceLock) { recentTrace.joinToString("; ") }
+        val err = lastBindError
+        return buildString {
+            append("listening=").append(isListening()).append(" port=").append(getBoundPort())
+            if (!err.isNullOrBlank()) append(" bindErr=").append(err)
+            if (trace.isNotBlank()) append(" recent=[").append(trace).append("]")
+        }
+    }
+
+    private fun recordTrace(entry: String) {
+        synchronized(recentTraceLock) {
+            if (recentTrace.size >= 20) recentTrace.removeFirst()
+            recentTrace.addLast(entry)
+        }
+    }
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        lastBindError = null
         acceptThread = Thread({
             try {
-                val ss = ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))
-                ss.reuseAddress = true
+                var bound: ServerSocket? = null
+                var bindErr: Exception? = null
+                for (attempt in 0 until 6) {
+                    if (!running.get()) break
+                    try {
+                        val ss = ServerSocket()
+                        ss.reuseAddress = true
+                        ss.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 32)
+                        bound = ss
+                        break
+                    } catch (e: Exception) {
+                        bindErr = e
+                        try { Thread.sleep(120L) } catch (_: InterruptedException) { break }
+                    }
+                }
+                val ss = bound
+                if (ss == null) {
+                    lastBindError = bindErr?.message ?: "bind failed"
+                    return@Thread
+                }
                 serverSocket = ss
+                recordTrace("BOUND:${ss.localPort}")
                 while (running.get() && !ss.isClosed) {
                     val client = try {
                         ss.accept()
@@ -67,8 +109,8 @@ class CustomApiBridgeServer(
                     }
                     pool.execute { handleClient(client) }
                 }
-            } catch (_: Exception) {
-                // Port busy or stopped
+            } catch (e: Exception) {
+                lastBindError = e.message ?: e.javaClass.simpleName
             } finally {
                 running.set(false)
             }
@@ -128,11 +170,13 @@ class CustomApiBridgeServer(
                 authBearer == expectedToken ||
                 authBearer == expectedByokBearer
             if (!authorized) {
+                recordTrace("$method ${fullPath.substringBefore('?')} -> 401")
                 writeGeminiError(out, 401, "Unauthorized local custom API bridge request")
                 return
             }
 
             val pathOnly = fullPath.substringBefore('?')
+            recordTrace("$method $pathOnly")
             val bodyBytes = if (method == "POST" || method == "PUT") readRequestBody(ins, headers) else ByteArray(0)
             val bodyText = String(bodyBytes, Charsets.UTF_8)
 
@@ -271,7 +315,14 @@ class CustomApiBridgeServer(
         } else {
             val remote = if (context != null) {
                 runBlocking {
-                    AntigravityCustomApiStore.fetchAvailableModels(context, profile.apiType, profile.baseUrl, profile.apiKey)
+                    AntigravityCustomApiStore.fetchAvailableModels(
+                        context = context,
+                        apiType = profile.apiType,
+                        rawBaseUrl = profile.baseUrl,
+                        apiKey = profile.apiKey,
+                        connectTimeoutMs = 4_000,
+                        readTimeoutMs = 6_000
+                    )
                 }.getOrDefault(emptyList())
             } else {
                 emptyList()

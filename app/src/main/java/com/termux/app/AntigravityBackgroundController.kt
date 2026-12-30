@@ -304,6 +304,13 @@ object AntigravityBackgroundController {
         }
     }
 
+    @JvmStatic
+    fun getCustomApiBridgeDiagnostics(): String {
+        synchronized(lock) {
+            return customApiBridge?.getDiagnosticsSummary() ?: "stopped"
+        }
+    }
+
     private fun syncCustomApiBridgeLocked(appCtx: Context) {
         if (AntigravityCustomApiStore.isActiveAndConfigured(appCtx)) {
             if (customApiBridge?.isListening() != true) {
