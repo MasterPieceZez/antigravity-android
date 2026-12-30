@@ -543,8 +543,8 @@ object V2RayConfigBuilder {
         fun buildIranDirectRules(): List<JSONObject> {
             if (!options.bypassIranEnabled) return emptyList()
             val list = mutableListOf<JSONObject>()
-            val domains = JSONArray().put("regexp:.*\\.ir$")
-            if (hasGeoSite) domains.put("geosite:ir")
+            val domains = JSONArray().put("domain:ir")
+            if (hasGeoSite) domains.put("geosite:category-ir")
             list.add(
                 JSONObject()
                     .put("type", "field")

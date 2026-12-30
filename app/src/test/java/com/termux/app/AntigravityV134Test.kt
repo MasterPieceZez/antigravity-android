@@ -88,7 +88,8 @@ class AntigravityV134Test {
 
             val rules = json.getJSONObject("routing").getJSONArray("rules")
             val rulesStr = rules.toString()
-            assertTrue(rulesStr.contains("geosite:ir"))
+            assertTrue(rulesStr.contains("domain:ir"))
+            assertTrue(rulesStr.contains("geosite:category-ir"))
             assertTrue(rulesStr.contains("geoip:ir"))
             assertEquals("IPIfNonMatch", json.getJSONObject("routing").getString("domainStrategy"))
         } finally {
