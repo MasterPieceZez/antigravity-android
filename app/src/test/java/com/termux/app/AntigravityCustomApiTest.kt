@@ -465,6 +465,27 @@ class AntigravityCustomApiTest {
             "Recommended",
             modelsPayload.getJSONArray("agentModelSorts").getJSONObject(0).getString("displayName")
         )
+
+        // Gemini Native sanitizer strips Cloud Code internal keys (sessionId, labels, systemInstruction.role)
+        // and invalid thinkingConfig (includeThoughts=true + thinkingBudget=0 / -lite models)
+        val cloudCodeReq = """
+            {
+              "contents": [{"role":"user","parts":[{"text":"hi"}]}],
+              "systemInstruction": {"role":"user","parts":[{"text":"sys"}]},
+              "labels": {"cascade_id":"abc"},
+              "sessionId": "12345",
+              "generationConfig": {
+                "maxOutputTokens": 8192,
+                "thinkingConfig": {"includeThoughts": true, "thinkingBudget": 0}
+              }
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val gemProfile = CustomApiProfile("g1", "Gemini", CustomApiType.GEMINI_NATIVE, "https://generativelanguage.googleapis.com", "k", "gemini-3.5-flash-lite")
+        val cleanGem = JSONObject(String(CustomApiBridgeServer.sanitizeGeminiNativeRequest(cloudCodeReq, gemProfile, "gemini-3.5-flash-lite"), Charsets.UTF_8))
+        assertFalse(cleanGem.has("sessionId"))
+        assertFalse(cleanGem.has("labels"))
+        assertFalse(cleanGem.getJSONObject("systemInstruction").has("role"))
+        assertFalse(cleanGem.getJSONObject("generationConfig").has("thinkingConfig"))
     }
 
     @Test

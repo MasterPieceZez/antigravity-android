@@ -442,11 +442,12 @@ class CustomApiBridgeServer(
         val urlStr = "$apiPrefix/models/$targetModel:$action"
         var conn: HttpURLConnection? = null
         try {
+            val sanitizedBytes = sanitizeGeminiNativeRequest(bodyBytes, profile, targetModel)
             conn = openUpstreamConnection(urlStr).apply {
                 if (profile.apiKey.isNotEmpty()) setRequestProperty("x-goog-api-key", profile.apiKey)
                 setRequestProperty("Accept", if (isStream) "text/event-stream" else "application/json")
             }
-            conn.outputStream.use { it.write(bodyBytes) }
+            conn.outputStream.use { it.write(sanitizedBytes) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             if (code !in 200..299) {
@@ -917,6 +918,46 @@ class CustomApiBridgeServer(
         ).toString()
 
     companion object {
+
+        internal fun sanitizeGeminiNativeRequest(
+            rawBytes: ByteArray,
+            profile: CustomApiProfile,
+            targetModel: String
+        ): ByteArray {
+            val text = String(rawBytes, Charsets.UTF_8)
+            val root = runCatching { JSONObject(text) }.getOrNull() ?: return rawBytes
+
+            // Strip Cloud Code / Vertex-internal keys that public generativelanguage.googleapis.com rejects (HTTP 400 INVALID_ARGUMENT)
+            for (k in listOf("sessionId", "session_id", "labels", "model", "project", "requestId", "userAgent", "requestType")) {
+                root.remove(k)
+            }
+
+            // Public Gemini API expects systemInstruction without a "role" field
+            root.optJSONObject("systemInstruction")?.remove("role")
+
+            // Fix invalid thinkingConfig combinations (e.g. includeThoughts=true with thinkingBudget=0,
+            // or thinkingConfig on -lite / non-thinking models which triggers 400 INVALID_ARGUMENT)
+            val genCfg = root.optJSONObject("generationConfig")
+            val tc = genCfg?.optJSONObject("thinkingConfig")
+            if (tc != null) {
+                val lowerModel = targetModel.lowercase(Locale.US)
+                val isLiteOrNonThinking = lowerModel.contains("-lite") || lowerModel.contains("2.0-flash")
+                val hasBudget = tc.has("thinkingBudget")
+                val budget = tc.optInt("thinkingBudget", -1)
+                val hasLevel = tc.optString("thinkingLevel", "").isNotBlank()
+                when {
+                    isLiteOrNonThinking -> genCfg.remove("thinkingConfig")
+                    hasBudget && budget <= 0 && !hasLevel -> genCfg.remove("thinkingConfig")
+                    hasBudget && budget <= 0 -> tc.remove("includeThoughts")
+                }
+            }
+
+            if (!profile.sendTools) {
+                root.remove("tools")
+                root.remove("toolConfig")
+            }
+            return root.toString().toByteArray(Charsets.UTF_8)
+        }
 
         internal fun buildOpenAiChatCompletionsUrl(baseUrl: String): String {
             val clean = baseUrl.trimEnd('/')
