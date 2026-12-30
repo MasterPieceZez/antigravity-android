@@ -792,13 +792,12 @@ object CustomApiDialog {
                 val iconBox = LinearLayout(activity).apply {
                     gravity = Gravity.CENTER
                     background = agy.insetPaneDrawable(dp)
-                    layoutParams = LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply {
+                    layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt()).apply {
                         marginEnd = (10 * dp).toInt()
                     }
                     addView(ImageView(activity).apply {
                         setImageResource(brand.iconRes)
-                        imageTintList = ColorStateList.valueOf(agy.foreground)
-                        layoutParams = LinearLayout.LayoutParams((16 * dp).toInt(), (16 * dp).toInt())
+                        layoutParams = LinearLayout.LayoutParams((18 * dp).toInt(), (18 * dp).toInt())
                     })
                 }
                 val textCol = LinearLayout(activity).apply {
