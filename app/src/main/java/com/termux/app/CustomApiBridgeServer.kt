@@ -397,12 +397,14 @@ class CustomApiBridgeServer(
             )
     }
 
-    private fun isChatCapableModelId(rawId: String): Boolean {
+    internal fun isChatCapableModelId(rawId: String): Boolean {
         val s = rawId.lowercase(Locale.US)
         val nonChatNeedles = listOf(
             "whisper", "orpheus", "prompt-guard", "safeguard", "tts-", "-tts",
-            "dall-e", "embedding", "text-embed", "moderation", "audio-preview",
-            "realtime", "transcribe", "sora", "imagen", "veo-"
+            "dall-e", "gpt-image", "-image", "image-gen", "imagen", "veo-", "sora",
+            "lyria", "embedding", "text-embed", "moderation", "audio-preview",
+            "gpt-audio", "realtime", "transcribe", "aqa", "robotics",
+            "gemini-decision", "rerank", "bge-"
         )
         return nonChatNeedles.none { s.contains(it) }
     }

@@ -486,6 +486,17 @@ class AntigravityCustomApiTest {
         assertFalse(cleanGem.has("labels"))
         assertFalse(cleanGem.getJSONObject("systemInstruction").has("role"))
         assertFalse(cleanGem.getJSONObject("generationConfig").has("thinkingConfig"))
+
+        // Non-chat image/music/embedding models are filtered out of the chat model picker
+        val bridgeFilter = CustomApiBridgeServer(context = null)
+        assertFalse(bridgeFilter.isChatCapableModelId("gemini-3.1-flash-lite-image"))
+        assertFalse(bridgeFilter.isChatCapableModelId("lyria-4"))
+        assertFalse(bridgeFilter.isChatCapableModelId("gpt-image-2.6"))
+        assertFalse(bridgeFilter.isChatCapableModelId("gemini-embedding-2"))
+        assertTrue(bridgeFilter.isChatCapableModelId("gemini-3.5-flash-lite"))
+        assertTrue(bridgeFilter.isChatCapableModelId("gemini-4-hydrogen"))
+        assertTrue(bridgeFilter.isChatCapableModelId("openai/gpt-oss-120b"))
+        assertTrue(bridgeFilter.isChatCapableModelId("claude-opus-5-6"))
     }
 
     @Test
