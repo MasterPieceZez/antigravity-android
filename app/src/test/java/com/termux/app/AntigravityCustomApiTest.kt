@@ -399,6 +399,17 @@ class AntigravityCustomApiTest {
         val tools = JSONArray().put(JSONObject().put("functionDeclarations", decls))
         val converted = CustomApiBridgeServer.convertGeminiToolsToOpenAi(tools)
         assertEquals(2, converted.length())
+
+        assertEquals("openai", CustomApiDialog.resolveModelBrand("openai/gpt-oss-120b").key)
+        assertEquals("openai", CustomApiDialog.resolveModelBrand("gpt-5.4").key)
+        assertEquals("anthropic", CustomApiDialog.resolveModelBrand("anthropic/claude-sonnet-4.6").key)
+        assertEquals("gemini", CustomApiDialog.resolveModelBrand("gemini-2.5-pro").key)
+        assertEquals("qwen", CustomApiDialog.resolveModelBrand("qwen/qwen3.8-27b").key)
+        assertEquals("meta", CustomApiDialog.resolveModelBrand("meta-llama/llama-4-maverick").key)
+        assertEquals("deepseek", CustomApiDialog.resolveModelBrand("deepseek-reasoner").key)
+        assertEquals("xai", CustomApiDialog.resolveModelBrand("grok-4").key)
+        assertEquals("mistral", CustomApiDialog.resolveModelBrand("mistral-large").key)
+        assertEquals("groq", CustomApiDialog.resolveModelBrand("allam-2-7b").key)
     }
 
     @Test

@@ -689,6 +689,37 @@ object CustomApiDialog {
         return dlg
     }
 
+    internal data class ModelBrand(val key: String, val label: String, val iconRes: Int)
+
+    internal fun resolveModelBrand(modelId: String): ModelBrand {
+        val s = modelId.trim().lowercase()
+        return when {
+            s.contains("openai/") || s.startsWith("gpt") || s.contains("/gpt") ||
+                s.startsWith("o1") || s.startsWith("o3") || s.startsWith("o4") ||
+                s.contains("chatgpt") || s.contains("whisper") ->
+                ModelBrand("openai", "OpenAI", R.drawable.ic_model_openai)
+            s.contains("anthropic") || s.contains("claude") ->
+                ModelBrand("anthropic", "Anthropic", R.drawable.ic_model_anthropic)
+            s.contains("google/") || s.contains("gemini") || s.contains("gemma") ->
+                ModelBrand("gemini", "Google", R.drawable.ic_model_gemini)
+            s.contains("deepseek") ->
+                ModelBrand("deepseek", "DeepSeek", R.drawable.ic_model_deepseek)
+            s.contains("meta-llama") || s.contains("llama") ->
+                ModelBrand("meta", "Meta", R.drawable.ic_model_meta)
+            s.contains("qwen") ->
+                ModelBrand("qwen", "Qwen", R.drawable.ic_model_qwen)
+            s.contains("x-ai/") || s.contains("xai") || s.contains("grok") ->
+                ModelBrand("xai", "xAI", R.drawable.ic_model_xai)
+            s.contains("mistral") || s.contains("mixtral") || s.contains("codestral") ||
+                s.contains("devstral") || s.contains("pixtral") ->
+                ModelBrand("mistral", "Mistral", R.drawable.ic_model_mistral)
+            s.contains("groq") || s.contains("allam") || s.contains("canopylabs") ->
+                ModelBrand("groq", "Groq", R.drawable.ic_model_groq)
+            else ->
+                ModelBrand("generic", "", R.drawable.ic_model_generic)
+        }
+    }
+
     private fun showModelPickerDialog(
         activity: AppCompatActivity,
         models: List<String>,
@@ -742,25 +773,59 @@ object CustomApiDialog {
                 q.split(Regex("\\s+")).all { m.lowercase().contains(it) }
             }
             for (modelId in filtered.take(250)) {
-                listCol.addView(TextView(activity).apply {
-                    text = modelId
-                    textSize = 12f
-                    typeface = Typeface.MONOSPACE
-                    textDirection = View.TEXT_DIRECTION_LTR
-                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                    setTextColor(agy.foreground)
-                    background = agy.flatMutedTileDrawable(dp, 9f)
-                    setPadding((10 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
+                val brand = resolveModelBrand(modelId)
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = agy.flatMutedTileDrawable(dp, 10f)
+                    setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (4 * dp).toInt() }
+                    ).apply { bottomMargin = (5 * dp).toInt() }
                     setOnClickListener {
                         ControlCenterMotion.performTickHaptic(it)
                         pickerDlg.dismiss()
                         onPick(modelId)
                     }
-                })
+                }
+                val iconBox = LinearLayout(activity).apply {
+                    gravity = Gravity.CENTER
+                    background = agy.insetPaneDrawable(dp)
+                    layoutParams = LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply {
+                        marginEnd = (10 * dp).toInt()
+                    }
+                    addView(ImageView(activity).apply {
+                        setImageResource(brand.iconRes)
+                        imageTintList = ColorStateList.valueOf(agy.foreground)
+                        layoutParams = LinearLayout.LayoutParams((16 * dp).toInt(), (16 * dp).toInt())
+                    })
+                }
+                val textCol = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(activity).apply {
+                        text = modelId
+                        textSize = 12f
+                        typeface = Typeface.MONOSPACE
+                        textDirection = View.TEXT_DIRECTION_LTR
+                        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                        setTextColor(agy.foreground)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    if (brand.label.isNotEmpty()) {
+                        addView(TextView(activity).apply {
+                            text = brand.label
+                            textSize = 10f
+                            setTextColor(agy.mutedForeground)
+                            maxLines = 1
+                        })
+                    }
+                }
+                row.addView(iconBox)
+                row.addView(textCol)
+                listCol.addView(row)
             }
             if (filtered.isEmpty()) {
                 listCol.addView(TextView(activity).apply {
