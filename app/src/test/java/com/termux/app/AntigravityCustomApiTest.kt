@@ -258,7 +258,7 @@ class AntigravityCustomApiTest {
             val unifiedTokenFile = File(tmpHome, ".gemini/antigravity-cli/antigravity-oauth-token-unified")
             val realTokenJson = """{"access_token":"ya29.real-google-user-token","expiry":"2027-01-01T00:00:00Z"}"""
             realTokenFile.writeText(realTokenJson)
-            AntigravityCustomApiStore.syncAgyAuthTokens(ctx, tmpHome)
+            AntigravityCustomApiStore.syncAgyAuthTokens(ctx, tmpHome, bridgeToken = "unit-test-bridge-token")
             assertTrue(realTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))
             assertTrue(jetskiTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))
             assertTrue(unifiedTokenFile.readText().contains(AntigravityCustomApiStore.BYOK_TOKEN_PREFIX))

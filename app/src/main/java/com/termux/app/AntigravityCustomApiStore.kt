@@ -298,7 +298,11 @@ object AntigravityCustomApiStore {
      * Any existing real Google OAuth tokens are backed up to `~/.agy_bridge/saved_google_oauth/`
      * and automatically restored when Custom API Mode is disabled.
      */
-    fun syncAgyAuthTokens(context: Context, homeDir: File = File(AntigravityEngine.HOME_DIR)) {
+    fun syncAgyAuthTokens(
+        context: Context,
+        homeDir: File = File(AntigravityEngine.HOME_DIR),
+        bridgeToken: String? = null
+    ) {
         runCatching {
             val active = isActiveAndConfigured(context)
             val tokenFiles = listOf(
@@ -325,7 +329,7 @@ object AntigravityCustomApiStore {
             }
 
             if (active) {
-                val bridgeTok = AntigravityEngine.getOrCreateBridgeToken()
+                val bridgeTok = bridgeToken ?: AntigravityEngine.getOrCreateBridgeToken()
                 val syntheticJson = JSONObject()
                     .put("access_token", "$BYOK_TOKEN_PREFIX$bridgeTok")
                     .put("token_type", "Bearer")
