@@ -35,12 +35,14 @@ import kotlin.math.roundToInt
  */
 object WorkspaceFileBrowserDialog {
 
-    private val IMAGE_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
-    private val TEXT_EXTS = setOf(
-        "txt", "md", "markdown", "json", "jsonl", "kt", "java", "py", "js", "ts", "tsx", "jsx",
+    private val IMAGE_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "svg")
+    private val ARCHIVE_EXTS = setOf("zip", "tar", "gz", "tgz", "zst", "xz", "bz2", "7z", "rar", "apk", "jar")
+    private val CODE_EXTS = setOf(
+        "json", "jsonl", "kt", "java", "py", "js", "ts", "tsx", "jsx",
         "c", "cpp", "h", "hpp", "rs", "go", "sh", "bash", "zsh", "yml", "yaml", "toml", "xml",
-        "html", "htm", "css", "scss", "sql", "gradle", "properties", "env", "conf", "ini", "log", "csv"
+        "html", "htm", "css", "scss", "sql", "gradle", "properties", "env", "conf", "ini"
     )
+    private val TEXT_EXTS = CODE_EXTS + setOf("txt", "md", "markdown", "log", "csv", "tsv")
 
     interface Callbacks {
         fun onOpenInTerminal(dir: File)
@@ -134,6 +136,7 @@ object WorkspaceFileBrowserDialog {
         fun makeChip(label: String, onClick: (TextView) -> Unit): TextView = TextView(context).apply {
             text = label
             textSize = 11.5f
+            textDirection = View.TEXT_DIRECTION_LTR
             setTextColor(agy.foreground)
             gravity = Gravity.CENTER
             background = agy.secondaryButtonDrawable(dp, 9f)
@@ -184,30 +187,34 @@ object WorkspaceFileBrowserDialog {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = (8 * dp).toInt() }
         }
-        val btnUp = TextView(context).apply {
-            text = "↑"
-            textSize = 14f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(agy.foreground)
-            setPadding((6 * dp).toInt(), (2 * dp).toInt(), (8 * dp).toInt(), (2 * dp).toInt())
+        val btnUp = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_agy_arrow_up)
+            imageTintList = ColorStateList.valueOf(agy.foreground)
+            background = agy.dockTileRippleDrawable(dp)
+            contentDescription = "Up"
+            val p = (6 * dp).toInt()
+            setPadding(p, p, p, p)
+            layoutParams = LinearLayout.LayoutParams((30 * dp).toInt(), (30 * dp).toInt()).apply {
+                marginEnd = (4 * dp).toInt()
+            }
             setOnClickListener {
+                ControlCenterMotion.performTickHaptic(it)
                 currentDir.parentFile?.takeIf { it.canRead() }?.let { parent ->
                     currentDir = parent
                     renderDir()
                 }
             }
         }
-        val btnTermHere = TextView(context).apply {
-            text = ">_"
-            textSize = 11.5f
-            typeface = Typeface.MONOSPACE
-            setTextColor(agy.primaryForeground)
+        val btnTermHere = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_agy_terminal)
+            imageTintList = ColorStateList.valueOf(agy.primaryForeground)
             background = agy.primaryButtonDrawable(dp, 8f)
-            setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (6 * dp).toInt() }
+            contentDescription = "Open in Terminal"
+            val p = (6 * dp).toInt()
+            setPadding(p, p, p, p)
+            layoutParams = LinearLayout.LayoutParams((32 * dp).toInt(), (28 * dp).toInt()).apply {
+                marginStart = (6 * dp).toInt()
+            }
             setOnClickListener {
                 ControlCenterMotion.performTickHaptic(it)
                 dlg.dismiss()
@@ -336,17 +343,34 @@ object WorkspaceFileBrowserDialog {
                         }
                     }
 
-                    val iconText = when {
-                        entry.isDirectory -> "📁"
-                        entry.extension.lowercase(Locale.US) in IMAGE_EXTS -> "🖼"
-                        entry.extension.lowercase(Locale.US) in TEXT_EXTS -> "📄"
-                        else -> "📦"
+                    val ext = entry.extension.lowercase(Locale.US)
+                    val iconRes = when {
+                        entry.isDirectory -> R.drawable.ic_agy_folder
+                        ext in IMAGE_EXTS -> R.drawable.ic_agy_file_image
+                        ext in CODE_EXTS -> R.drawable.ic_agy_file_code
+                        ext in TEXT_EXTS -> R.drawable.ic_agy_file_text
+                        ext in ARCHIVE_EXTS -> R.drawable.ic_agy_file_archive
+                        else -> R.drawable.ic_agy_file_generic
                     }
-                    row.addView(TextView(context).apply {
-                        text = iconText
-                        textSize = 14f
-                        setPadding(0, 0, (8 * dp).toInt(), 0)
-                    })
+                    val iconBox = LinearLayout(context).apply {
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = 9f * dp
+                            setColor(if (entry.isDirectory) agy.secondary else agy.background)
+                        }
+                        layoutParams = LinearLayout.LayoutParams((32 * dp).toInt(), (32 * dp).toInt()).apply {
+                            marginEnd = (10 * dp).toInt()
+                        }
+                        addView(ImageView(context).apply {
+                            setImageResource(iconRes)
+                            imageTintList = ColorStateList.valueOf(
+                                if (entry.isDirectory) agy.foreground else agy.secondaryForeground
+                            )
+                            layoutParams = LinearLayout.LayoutParams((17 * dp).toInt(), (17 * dp).toInt())
+                        })
+                    }
+                    row.addView(iconBox)
 
                     val col = LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
@@ -357,6 +381,8 @@ object WorkspaceFileBrowserDialog {
                         textSize = 13f
                         setTextColor(agy.foreground)
                         setTypeface(Typeface.DEFAULT, if (entry.isDirectory) Typeface.BOLD else Typeface.NORMAL)
+                        textDirection = View.TEXT_DIRECTION_LTR
+                        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.MIDDLE
                     })
@@ -369,15 +395,22 @@ object WorkspaceFileBrowserDialog {
                         text = meta
                         textSize = 10.5f
                         setTextColor(agy.mutedForeground)
+                        textDirection = View.TEXT_DIRECTION_LTR
+                        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
                     })
                     row.addView(col)
 
                     if (!entry.isDirectory) {
-                        row.addView(TextView(context).apply {
-                            text = "⋮"
-                            textSize = 16f
-                            setTextColor(agy.secondaryForeground)
-                            setPadding((8 * dp).toInt(), (2 * dp).toInt(), (4 * dp).toInt(), (2 * dp).toInt())
+                        row.addView(ImageButton(context).apply {
+                            setImageResource(R.drawable.ic_agy_more_vert)
+                            imageTintList = ColorStateList.valueOf(agy.secondaryForeground)
+                            background = agy.dockTileRippleDrawable(dp)
+                            contentDescription = "Actions"
+                            val p = (6 * dp).toInt()
+                            setPadding(p, p, p, p)
+                            layoutParams = LinearLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt()).apply {
+                                marginStart = (4 * dp).toInt()
+                            }
                             setOnClickListener { showFileActions(entry) }
                         })
                     }
