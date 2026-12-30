@@ -382,4 +382,112 @@ class AntigravityCustomApiTest {
             runCatching { mockUpstream.close() }
         }
     }
+
+    @Test
+    fun presetsUseModernModelsAndCompactToolFilterTrimsMassiveToolLists() {
+        for (p in AntigravityCustomApiStore.PRESETS) {
+            assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("gpt-4.1"))
+            assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("grok-3"))
+            assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("qwen2.5"))
+        }
+        val decls = JSONArray()
+        for (i in 1..40) {
+            decls.put(JSONObject().put("name", "extra_tool_$i").put("description", "desc"))
+        }
+        decls.put(JSONObject().put("name", "run_command").put("description", "shell"))
+        decls.put(JSONObject().put("name", "view_file").put("description", "read"))
+        val tools = JSONArray().put(JSONObject().put("functionDeclarations", decls))
+        val converted = CustomApiBridgeServer.convertGeminiToolsToOpenAi(tools)
+        assertEquals(2, converted.length())
+    }
+
+    @Test
+    fun customApiHubUiEndpoints_returnStateModelsAndDirectStream() {
+        val mockUpstream = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val upstreamPort = mockUpstream.localPort
+        val upstreamThread = Thread {
+            try {
+                mockUpstream.accept().use { sock ->
+                    val reader = sock.getInputStream().bufferedReader(Charsets.UTF_8)
+                    reader.readLine()
+                    var contentLen = 0
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                            contentLen = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                        }
+                    }
+                    val buf = CharArray(contentLen)
+                    var read = 0
+                    while (read < contentLen) {
+                        val n = reader.read(buf, read, contentLen - read)
+                        if (n <= 0) break
+                        read += n
+                    }
+                    val payload = (
+                        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"Checking Groq...\"},\"finish_reason\":null}]}\n\n" +
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"Groq live response!\"},\"finish_reason\":\"stop\"}]}\n\n" +
+                        "data: [DONE]\n\n"
+                    ).toByteArray(Charsets.UTF_8)
+                    val out = sock.getOutputStream()
+                    out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: ${payload.size}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII))
+                    out.write(payload)
+                    out.flush()
+                }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true; start() }
+
+        val profile = CustomApiProfile(
+            id = "groq-1",
+            name = "Groq",
+            apiType = CustomApiType.OPENAI_COMPATIBLE,
+            baseUrl = "http://127.0.0.1:$upstreamPort/v1",
+            apiKey = "gsk_test1234567890",
+            modelId = "openai/gpt-oss-120b"
+        )
+        val bridge = CustomApiBridgeServer(
+            context = null,
+            port = 0,
+            profileProvider = { profile },
+            tokenProvider = { "hub-tok" }
+        )
+        bridge.start()
+        try {
+            var waited = 0
+            while (!bridge.isListening() && waited < 2000) { Thread.sleep(20); waited += 20 }
+            val p = bridge.getBoundPort()
+
+            // /api/state
+            val stConn = (URL("http://127.0.0.1:$p/api/state").openConnection() as HttpURLConnection).apply {
+                setRequestProperty("X-Bridge-Token", "hub-tok")
+            }
+            assertEquals(200, stConn.responseCode)
+            val stJson = JSONObject(stConn.inputStream.bufferedReader().use { it.readText() })
+            assertEquals("Groq", stJson.getJSONObject("activeProfile").getString("name"))
+            assertFalse(stJson.toString().contains("gsk_test"))
+            stConn.disconnect()
+
+            // /api/chat/stream (direct)
+            val chatConn = (URL("http://127.0.0.1:$p/api/chat/stream").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("X-Bridge-Token", "hub-tok")
+            }
+            chatConn.outputStream.use {
+                it.write("""{"mode":"direct","messages":[{"role":"user","content":"hi"}]}""".toByteArray(Charsets.UTF_8))
+            }
+            assertEquals(200, chatConn.responseCode)
+            val sse = chatConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            chatConn.disconnect()
+            upstreamThread.join(2000)
+            assertTrue(sse.contains("Checking Groq..."))
+            assertTrue(sse.contains("Groq live response!"))
+            assertTrue(sse.contains("\"type\":\"done\""))
+        } finally {
+            bridge.stop()
+            runCatching { mockUpstream.close() }
+        }
+    }
 }

@@ -253,6 +253,8 @@ object AntigravityEngine {
         val origins = LinkedHashSet<String>()
         origins.add("http://localhost:$HUB_PORT")
         origins.add("http://127.0.0.1:$HUB_PORT")
+        origins.add("http://localhost:${AntigravityCustomApiStore.BRIDGE_PORT}")
+        origins.add("http://127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT}")
         extractOrigin(getCustomHubUrl(context))?.let { origins.add(it) }
         return origins
     }

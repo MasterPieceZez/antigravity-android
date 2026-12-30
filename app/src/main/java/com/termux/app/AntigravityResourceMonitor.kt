@@ -64,10 +64,10 @@ object AntigravityResourceMonitor {
         val hubRssMb = readHubRssMb()
         val cliVer = readCliVersionIfInstalled()
         val customUrl = AntigravityEngine.getCustomHubUrl(context)
-        val endpoint = if (customUrl != null) {
-            AntigravityEngine.extractOrigin(customUrl)?.removePrefix("https://")?.removePrefix("http://") ?: customUrl
-        } else {
-            "localhost:${AntigravityEngine.HUB_PORT}"
+        val endpoint = when {
+            customUrl != null -> AntigravityEngine.extractOrigin(customUrl)?.removePrefix("https://")?.removePrefix("http://") ?: customUrl
+            AntigravityCustomApiStore.isActiveAndConfigured(context) -> "127.0.0.1:${AntigravityCustomApiStore.BRIDGE_PORT} (BYOK)"
+            else -> "localhost:${AntigravityEngine.HUB_PORT}"
         }
 
         ResourceSnapshot(

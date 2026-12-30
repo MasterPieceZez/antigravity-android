@@ -582,13 +582,13 @@
     <string name="agy_custom_api_type_gemini">Gemini</string>
     <string name="agy_custom_api_type_anthropic">Anthropic</string>
     <string name="agy_custom_api_name_label">PROFILE NAME</string>
-    <string name="agy_custom_api_name_hint">e.g. 9Router, OpenRouter, OpenCode</string>
+    <string name="agy_custom_api_name_hint">My Provider</string>
     <string name="agy_custom_api_url_label">ENDPOINT BASE URL</string>
-    <string name="agy_custom_api_url_hint">https://api.openai.com/v1 or http://127.0.0.1:20128/v1</string>
+    <string name="agy_custom_api_url_hint">https://api.openai.com/v1</string>
     <string name="agy_custom_api_key_label">API KEY (ENCRYPTED)</string>
-    <string name="agy_custom_api_key_hint">sk-… (optional for Ollama / 9Router)</string>
+    <string name="agy_custom_api_key_hint">sk-… (optional for local)</string>
     <string name="agy_custom_api_model_label">CUSTOM MODEL ID</string>
-    <string name="agy_custom_api_model_hint">e.g. gpt-4.1, claude-sonnet-4-5, deepseek-chat</string>
+    <string name="agy_custom_api_model_hint">claude-sonnet-4.6 · gpt-5.4</string>
     <string name="agy_custom_api_btn_fetch_models">Models</string>
     <string name="agy_custom_api_fetching_models">Fetching models from endpoint…</string>
     <string name="agy_custom_api_pick_model_title">Select Model (%1$d)</string>

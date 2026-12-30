@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,interactive-widget=resizes-content" />
+  <title>Antigravity Custom API</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070708;
+      --surface: #0f0f12;
+      --card: #151519;
+      --card2: #1c1c22;
+      --border: #25252d;
+      --fg: #f2f2f5;
+      --fg2: #a0a0ab;
+      --muted: #70707b;
+      --primary: #f2f2f5;
+      --primary-fg: #09090b;
+      --success: #34d399;
+      --danger: #f87171;
+      --code-bg: #0c0c0f;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: var(--bg); color: var(--fg);
+      font-family: "Plus Jakarta Sans", "Vazirmatn", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    #app { display: flex; flex-direction: column; height: 100dvh; width: 100%; }
+
+    /* Top Header */
+    .topbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px; border-bottom: 1px solid var(--border);
+      background: rgba(15, 15, 18, 0.94); backdrop-filter: blur(12px);
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--card);
+      color: var(--fg); display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0; padding: 0;
+    }
+    .icon-btn:active { opacity: 0.7; transform: scale(0.95); }
+    .title-col { flex: 1; min-width: 0; }
+    .chat-title {
+      font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .provider-sub {
+      font-size: 11px; color: var(--fg2); font-family: "JetBrains Mono", monospace;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; text-align: left;
+    }
+    .api-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 9px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); font-size: 11px; font-weight: 600;
+      cursor: pointer; flex-shrink: 0;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+
+    /* Messages */
+    .messages {
+      flex: 1; overflow-y: auto; padding: 14px 12px 18px;
+      display: flex; flex-direction: column; gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .empty-state {
+      margin: auto; text-align: center; max-width: 320px; padding: 20px 12px;
+    }
+    .empty-badge {
+      display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg2); margin-bottom: 12px;
+    }
+    .empty-state h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+    .empty-state p { margin: 0 0 14px; font-size: 12.5px; color: var(--fg2); line-height: 1.5; }
+    .quick-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .q-chip {
+      padding: 7px 11px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); font-size: 12px; cursor: pointer;
+    }
+
+    .msg { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
+    .msg.user { align-items: flex-end; }
+    .msg.assistant { align-items: flex-start; }
+    .bubble {
+      padding: 10px 13px; border-radius: 15px; font-size: 13.5px; line-height: 1.6;
+      word-break: break-word; max-width: 94%;
+    }
+    .msg.user .bubble {
+      background: var(--card2); border: 1px solid var(--border); color: var(--fg);
+      border-bottom-right-radius: 5px;
+    }
+    .msg.assistant .bubble {
+      background: transparent; padding: 4px 2px; max-width: 100%; width: 100%;
+    }
+    .bubble p { margin: 0 0 8px; }
+    .bubble p:last-child { margin-bottom: 0; }
+    .bubble code {
+      font-family: "JetBrains Mono", monospace; font-size: 12px;
+      background: var(--card2); padding: 1.5px 5px; border-radius: 5px; direction: ltr; unicode-bidi: embed;
+    }
+    .code-wrap {
+      margin: 8px 0; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--code-bg); overflow: hidden; direction: ltr; text-align: left;
+    }
+    .code-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 5px 10px; border-bottom: 1px solid var(--border);
+      font-size: 10.5px; color: var(--fg2); font-family: "JetBrains Mono", monospace;
+    }
+    .copy-btn {
+      background: var(--card2); border: 1px solid var(--border); color: var(--fg);
+      border-radius: 6px; font-size: 10.5px; padding: 2px 8px; cursor: pointer;
+    }
+    .code-wrap pre {
+      margin: 0; padding: 10px; overflow-x: auto; font-size: 12px; line-height: 1.45;
+      font-family: "JetBrains Mono", monospace; color: #e4e4e7;
+    }
+    .code-wrap pre code { background: none; padding: 0; }
+
+    /* Thinking & Tool Cards */
+    details.thought-box {
+      width: 100%; border: 1px solid var(--border); border-radius: 11px;
+      background: var(--surface); padding: 7px 10px; font-size: 12px; color: var(--fg2);
+    }
+    details.thought-box summary {
+      cursor: pointer; font-weight: 600; color: var(--fg2); list-style: none;
+      display: flex; align-items: center; gap: 6px;
+    }
+    details.thought-box .thought-body {
+      margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--border);
+      white-space: pre-wrap; font-size: 11.5px; line-height: 1.5; max-height: 220px; overflow-y: auto;
+    }
+    .tool-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 9px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface); font-size: 11px; font-family: "JetBrains Mono", monospace;
+      color: var(--fg2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      direction: ltr;
+    }
+    .err-box {
+      width: 100%; padding: 9px 11px; border-radius: 10px;
+      border: 1px solid rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.08);
+      color: var(--danger); font-size: 12px; font-family: "JetBrains Mono", monospace;
+      direction: ltr; text-align: left; word-break: break-word;
+    }
+    .meta-row {
+      font-size: 10.5px; color: var(--muted); font-family: "JetBrains Mono", monospace;
+      direction: ltr;
+    }
+
+    /* Bottom Composer */
+    .composer-wrap {
+      padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
+    }
+    .composer-box {
+      border: 1px solid var(--border); border-radius: 16px; background: var(--card);
+      padding: 8px 10px 7px; display: flex; flex-direction: column; gap: 7px;
+    }
+    textarea#prompt {
+      width: 100%; border: none; outline: none; resize: none; background: transparent;
+      color: var(--fg); font-size: 14px; line-height: 1.45; min-height: 24px; max-height: 130px;
+      font-family: inherit; padding: 2px;
+    }
+    textarea#prompt::placeholder { color: var(--muted); }
+    .composer-bar {
+      display: flex; align-items: center; gap: 6px;
+    }
+    .model-btn {
+      flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--fg); font-size: 11.5px; font-weight: 600;
+      cursor: pointer; text-align: left;
+    }
+    .model-btn span {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr;
+      font-family: "JetBrains Mono", monospace; flex: 1;
+    }
+    .mode-btn {
+      padding: 6px 9px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--fg2); font-size: 11px; font-weight: 700;
+      cursor: pointer; flex-shrink: 0; white-space: nowrap;
+    }
+    .mode-btn.agent {
+      background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.35); color: var(--success);
+    }
+    .send-btn {
+      width: 34px; height: 34px; border-radius: 10px; border: none;
+      background: var(--primary); color: var(--primary-fg); font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+    }
+    .send-btn.stop { background: var(--danger); color: #fff; }
+    .send-btn:disabled { opacity: 0.4; }
+
+    /* Bottom Sheet Modal (Model Picker & History Drawer) */
+    .backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
+      display: none; align-items: flex-end; justify-content: center; z-index: 50;
+    }
+    .backdrop.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 540px; max-height: 78dvh;
+      background: var(--surface); border-top: 1px solid var(--border);
+      border-radius: 20px 20px 0 0; display: flex; flex-direction: column;
+      padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    }
+    .sheet-handle {
+      width: 36px; height: 4px; border-radius: 99px; background: var(--border);
+      margin: 0 auto 10px;
+    }
+    .sheet-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;
+    }
+    .sheet-head h3 { margin: 0; font-size: 14.5px; font-weight: 700; }
+    .sheet-search {
+      width: 100%; padding: 9px 11px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); font-size: 13px; outline: none;
+      margin-bottom: 8px; direction: ltr;
+    }
+    .sheet-list {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px;
+    }
+    .list-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 11px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); cursor: pointer; font-size: 12.5px;
+    }
+    .list-row.active { border-color: var(--fg); background: var(--card2); font-weight: 700; }
+    .list-row .mono {
+      font-family: "JetBrains Mono", monospace; font-size: 12px; direction: ltr;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+    }
+    .prof-strip {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    .prof-chip {
+      padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg2); font-size: 11.5px; white-space: nowrap; cursor: pointer;
+    }
+    .prof-chip.active { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); font-weight: 700; }
+    .small-btn {
+      padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .del-btn {
+      background: transparent; border: none; color: var(--muted); font-size: 15px; padding: 2px 6px; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <button class="icon-btn" id="btn-history" title="Conversations" aria-label="Conversations">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    </button>
+    <div class="title-col">
+      <div class="chat-title" id="chat-title" dir="auto">New Chat</div>
+      <div class="provider-sub" id="provider-sub">Loading provider…</div>
+    </div>
+    <button class="api-pill" id="btn-api-settings" title="Custom API Settings">
+      <span class="dot"></span><span id="provider-badge">API</span>
+    </button>
+    <button class="icon-btn" id="btn-new-chat" title="New Chat" aria-label="New Chat">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+
+  <div class="messages" id="messages"></div>
+
+  <div class="composer-wrap">
+    <div class="composer-box">
+      <textarea id="prompt" rows="1" dir="auto" placeholder="Message your Custom API model…"></textarea>
+      <div class="composer-bar">
+        <button class="model-btn" id="btn-model-picker" title="Select Model">
+          <span id="active-model-label">Select model</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <button class="mode-btn" id="btn-mode" title="Toggle Direct Streaming vs agy Agent Mode">Direct</button>
+        <button class="send-btn" id="btn-send" aria-label="Send">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Model Picker Bottom Sheet -->
+<div class="backdrop" id="model-modal">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h3 id="model-sheet-title">Models</h3>
+      <div style="display:flex;gap:6px;">
+        <button class="small-btn" id="btn-refresh-models">Refresh</button>
+        <button class="small-btn" id="btn-edit-api">Configure API</button>
+      </div>
+    </div>
+    <div class="prof-strip" id="profile-strip"></div>
+    <input class="sheet-search" id="model-search" type="search" placeholder="Filter models…" autocomplete="off" />
+    <div id="model-status" style="font-size:11.5px;color:var(--fg2);margin-bottom:6px;display:none;"></div>
+    <div class="sheet-list" id="model-list"></div>
+  </div>
+</div>
+
+<!-- Conversations Drawer -->
+<div class="backdrop" id="history-modal">
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h3>Conversations</h3>
+      <button class="small-btn" id="btn-drawer-new">+ New Chat</button>
+    </div>
+    <div class="sheet-list" id="history-list"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // Extract & strip bridge token from URL hash
+  let TOKEN = "";
+  const m = (location.hash || "").match(/[#&]t=([^&]+)/);
+  if (m && m[1]) {
+    TOKEN = decodeURIComponent(m[1]);
+    try { sessionStorage.setItem("agy_custom_api_tok", TOKEN); } catch {}
+    try { history.replaceState(null, "", location.pathname); } catch {}
+  } else {
+    try { TOKEN = sessionStorage.getItem("agy_custom_api_tok") || ""; } catch {}
+  }
+
+  const hdrs = () => ({ "Content-Type": "application/json", "X-Bridge-Token": TOKEN });
+  const api = async (path, opts = {}) => {
+    const res = await fetch(path, { ...opts, headers: { ...hdrs(), ...(opts.headers || {}) } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+
+  let state = { activeProfile: null, profiles: [], agyInstalled: false };
+  let models = [];
+  let modelsError = "";
+  let chats = [];
+  let currentChatId = null;
+  let chatMode = localStorage.getItem("agy_custom_mode") || "direct";
+  let isStreaming = false;
+  let activeReqId = null;
+  let activeAbort = null;
+
+  const $messages = document.getElementById("messages");
+  const $prompt = document.getElementById("prompt");
+  const $send = document.getElementById("btn-send");
+  const $mode = document.getElementById("btn-mode");
+  const $modelLabel = document.getElementById("active-model-label");
+  const $chatTitle = document.getElementById("chat-title");
+  const $providerSub = document.getElementById("provider-sub");
+  const $providerBadge = document.getElementById("provider-badge");
+  const $modelModal = document.getElementById("model-modal");
+  const $historyModal = document.getElementById("history-modal");
+  const $modelList = document.getElementById("model-list");
+  const $modelSearch = document.getElementById("model-search");
+  const $modelStatus = document.getElementById("model-status");
+  const $profileStrip = document.getElementById("profile-strip");
+
+  function openNativeCustomApi() {
+    try {
+      if (window.AntigravityBridge && window.AntigravityBridge.postMessage) {
+        window.AntigravityBridge.postMessage(JSON.stringify({ action: "open_custom_api" }));
+        return;
+      }
+    } catch {}
+    try {
+      if (window.AntigravityAndroid && window.AntigravityAndroid.openControlCenter) {
+        window.AntigravityAndroid.openControlCenter();
+      }
+    } catch {}
+  }
+
+  function esc(s) {
+    return String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+  }
+
+  function renderMarkdown(raw) {
+    const text = String(raw || "");
+    const parts = text.split(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g);
+    let html = "";
+    for (let i = 0; i < parts.length; i += 3) {
+      const prose = parts[i] || "";
+      if (prose) {
+        const blocks = prose.trim().split(/\n{2,}/);
+        for (const blk of blocks) {
+          let b = esc(blk)
+            .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+            .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+            .replace(/^###\s+(.+)$/gm, "<strong style='font-size:14px;'>$1</strong>")
+            .replace(/^##\s+(.+)$/gm, "<strong style='font-size:15px;'>$1</strong>")
+            .replace(/^#\s+(.+)$/gm, "<strong style='font-size:16px;'>$1</strong>")
+            .replace(/\n/g, "<br/>");
+          html += `<p dir="auto">${b}</p>`;
+        }
+      }
+      if (i + 2 < parts.length) {
+        const lang = esc(parts[i + 1] || "code");
+        const code = parts[i + 2] || "";
+        const id = "cb_" + Math.random().toString(36).slice(2, 9);
+        html += `<div class="code-wrap"><div class="code-head"><span>${lang}</span><button class="copy-btn" data-copy="${id}">Copy</button></div><pre><code id="${id}">${esc(code.replace(/\n$/, ""))}</code></pre></div>`;
+      }
+    }
+    return html || `<p dir="auto"></p>`;
+  }
+
+  function getCurrentChat() {
+    let c = chats.find(x => x.id === currentChatId);
+    if (!c) {
+      c = { id: "chat_" + Date.now(), title: "New Chat", agyConversationId: "", messages: [], updatedAt: Date.now() };
+      chats.unshift(c);
+      currentChatId = c.id;
+    }
+    return c;
+  }
+
+  async function persistChats() {
+    try {
+      await fetch("/api/chats/save", {
+        method: "POST",
+        headers: hdrs(),
+        body: JSON.stringify(chats.slice(0, 40))
+      });
+    } catch {}
+  }
+
+  function renderModeButton() {
+    if (chatMode === "agent" && !state.agyInstalled) chatMode = "direct";
+    $mode.textContent = chatMode === "agent" ? "Agent" : "Direct";
+    $mode.classList.toggle("agent", chatMode === "agent");
+  }
+
+  function renderHeader() {
+    const p = state.activeProfile;
+    const chat = chats.find(x => x.id === currentChatId);
+    $chatTitle.textContent = chat ? chat.title : "New Chat";
+    if (p) {
+      $providerBadge.textContent = p.name;
+      $providerSub.textContent = `${p.apiType} · ${p.modelId}`;
+      $modelLabel.textContent = p.modelId;
+    } else {
+      $providerBadge.textContent = "Setup API";
+      $providerSub.textContent = "No Custom API configured";
+      $modelLabel.textContent = "Configure API";
+    }
+    renderModeButton();
+  }
+
+  function renderMessages() {
+    const chat = chats.find(x => x.id === currentChatId);
+    const msgs = chat ? chat.messages : [];
+    $messages.innerHTML = "";
+    if (!msgs.length) {
+      const p = state.activeProfile;
+      $messages.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-badge">CUSTOM API · NO GOOGLE ACCOUNT</div>
+          <h2>${esc(p ? p.name : "Custom API Ready")}</h2>
+          <p>${p ? `Active model: <b>${esc(p.modelId)}</b><br/>Tap the model bar below to switch models live, or toggle <b>Agent</b> for on-device agy tools.` : "Tap API in the top bar to configure your endpoint."}</p>
+          <div class="quick-chips">
+            <button class="q-chip" data-q="Explain what you can help me build today">What can you do?</button>
+            <button class="q-chip" data-q="Write a clean Python script to check open ports">Write Python script</button>
+            <button class="q-chip" data-q="سلام! یه تست کوتاه فارسی بنویس">تست فارسی</button>
+          </div>
+        </div>`;
+      $messages.querySelectorAll(".q-chip").forEach(btn => {
+        btn.onclick = () => { $prompt.value = btn.dataset.q; sendMessage(); };
+      });
+      return;
+    }
+    for (const m of msgs) {
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${m.role}`;
+      if (m.role === "assistant") {
+        if (m.thinking) {
+          const det = document.createElement("details");
+          det.className = "thought-box";
+          if (m.streaming && !m.content) det.open = true;
+          det.innerHTML = `<summary>Thinking</summary><div class="thought-body" dir="auto">${esc(m.thinking)}</div>`;
+          wrap.appendChild(det);
+        }
+        if (m.tools && m.tools.length) {
+          for (const t of m.tools) {
+            const tp = document.createElement("div");
+            tp.className = "tool-pill";
+            tp.textContent = `${t.name} · ${t.detail || t.state || ""}`;
+            wrap.appendChild(tp);
+          }
+        }
+        if (m.content) {
+          const b = document.createElement("div");
+          b.className = "bubble";
+          b.innerHTML = renderMarkdown(m.content);
+          wrap.appendChild(b);
+        } else if (m.streaming) {
+          const b = document.createElement("div");
+          b.className = "bubble";
+          b.innerHTML = `<span style="color:var(--fg2);">Thinking…</span>`;
+          wrap.appendChild(b);
+        }
+        if (m.error) {
+          const eb = document.createElement("div");
+          eb.className = "err-box";
+          eb.textContent = m.error;
+          wrap.appendChild(eb);
+        }
+        if (m.meta) {
+          const mr = document.createElement("div");
+          mr.className = "meta-row";
+          mr.textContent = m.meta;
+          wrap.appendChild(mr);
+        }
+      } else {
+        const b = document.createElement("div");
+        b.className = "bubble";
+        b.dir = "auto";
+        b.textContent = m.content;
+        wrap.appendChild(b);
+      }
+      $messages.appendChild(wrap);
+    }
+    $messages.querySelectorAll(".copy-btn").forEach(btn => {
+      btn.onclick = async () => {
+        const el = document.getElementById(btn.dataset.copy);
+        if (!el) return;
+        try { await navigator.clipboard.writeText(el.textContent); btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1200); } catch {}
+      };
+    });
+    $messages.scrollTop = $messages.scrollHeight;
+  }
+
+  function setStreamingUi(streaming) {
+    isStreaming = streaming;
+    $send.classList.toggle("stop", streaming);
+    $send.innerHTML = streaming
+      ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>`
+      : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`;
+  }
+
+  async function stopStreaming() {
+    if (activeAbort) { try { activeAbort.abort(); } catch {} }
+    if (activeReqId) {
+      try { await fetch("/api/chat/stop", { method: "POST", headers: hdrs(), body: JSON.stringify({ requestId: activeReqId }) }); } catch {}
+    }
+    setStreamingUi(false);
+  }
+
+  async function sendMessage() {
+    if (isStreaming) { await stopStreaming(); return; }
+    const text = $prompt.value.trim();
+    if (!text) return;
+    if (!state.activeProfile) { openNativeCustomApi(); return; }
+
+    const chat = getCurrentChat();
+    if (chat.messages.length === 0) {
+      chat.title = text.slice(0, 44);
+    }
+    chat.messages.push({ role: "user", content: text });
+    const assistantMsg = { role: "assistant", content: "", thinking: "", tools: [], error: "", meta: "", streaming: true };
+    chat.messages.push(assistantMsg);
+    chat.updatedAt = Date.now();
+
+    $prompt.value = "";
+    $prompt.style.height = "auto";
+    renderHeader();
+    renderMessages();
+    setStreamingUi(true);
+
+    const reqId = "req_" + Date.now();
+    activeReqId = reqId;
+    activeAbort = new AbortController();
+
+    const historyForDirect = chat.messages
+      .filter(m => m !== assistantMsg && (m.role === "user" || (m.role === "assistant" && m.content)))
+      .slice(-24)
+      .map(m => ({ role: m.role, content: m.content }));
+
+    try {
+      const res = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: hdrs(),
+        signal: activeAbort.signal,
+        body: JSON.stringify({
+          requestId: reqId,
+          mode: chatMode,
+          prompt: text,
+          agyConversationId: chat.agyConversationId || "",
+          modelId: state.activeProfile.modelId,
+          messages: historyForDirect
+        })
+      });
+      if (!res.ok) {
+        const errTxt = await res.text();
+        assistantMsg.error = errTxt || `HTTP ${res.status}`;
+      } else {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() || "";
+          for (const ln of lines) {
+            if (!ln.startsWith("data:")) continue;
+            const raw = ln.slice(5).trim();
+            if (!raw) continue;
+            let ev;
+            try { ev = JSON.parse(raw); } catch { continue; }
+            if (ev.type === "init" && ev.conversationId) {
+              chat.agyConversationId = ev.conversationId;
+            } else if (ev.type === "thinking" && ev.delta) {
+              assistantMsg.thinking += ev.delta;
+              renderMessages();
+            } else if (ev.type === "text" && ev.delta) {
+              assistantMsg.content += ev.delta;
+              renderMessages();
+            } else if (ev.type === "tool") {
+              assistantMsg.tools.push({ name: ev.name, state: ev.state, detail: ev.detail });
+              renderMessages();
+            } else if (ev.type === "usage") {
+              assistantMsg.meta = `${state.activeProfile.modelId} · ${ev.input || 0} in / ${ev.output || 0} out`;
+            } else if (ev.type === "error") {
+              assistantMsg.error = ev.message || "Model error";
+              renderMessages();
+            }
+          }
+        }
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") {
+        assistantMsg.error = e.message || "Connection interrupted";
+      }
+    } finally {
+      assistantMsg.streaming = false;
+      if (!assistantMsg.meta && !assistantMsg.error && state.activeProfile) {
+        assistantMsg.meta = `${state.activeProfile.name} · ${state.activeProfile.modelId} · ${chatMode}`;
+      }
+      activeReqId = null;
+      activeAbort = null;
+      setStreamingUi(false);
+      renderMessages();
+      persistChats();
+    }
+  }
+
+  // Model picker
+  function renderProfileStrip() {
+    $profileStrip.innerHTML = "";
+    if (!state.profiles || state.profiles.length <= 1) {
+      $profileStrip.style.display = "none";
+      return;
+    }
+    $profileStrip.style.display = "flex";
+    for (const p of state.profiles) {
+      const chip = document.createElement("button");
+      chip.className = "prof-chip" + (state.activeProfile && state.activeProfile.id === p.id ? " active" : "");
+      chip.textContent = p.name;
+      chip.onclick = async () => {
+        try {
+          const r = await api("/api/select-profile", { method: "POST", body: JSON.stringify({ profileId: p.id }) });
+          state.activeProfile = r.activeProfile;
+          renderHeader();
+          renderProfileStrip();
+          await loadModels(true);
+        } catch {}
+      };
+      $profileStrip.appendChild(chip);
+    }
+  }
+
+  function renderModelList() {
+    const q = ($modelSearch.value || "").trim().toLowerCase();
+    const active = state.activeProfile ? state.activeProfile.modelId : "";
+    const list = q ? models.filter(m => q.split(/\s+/).every(t => m.toLowerCase().includes(t))) : models;
+    $modelList.innerHTML = "";
+    if (modelsError) {
+      $modelStatus.style.display = "block";
+      $modelStatus.textContent = `Note: ${modelsError}`;
+    } else {
+      $modelStatus.style.display = "none";
+    }
+    document.getElementById("model-sheet-title").textContent = `Models (${models.length})`;
+    for (const id of list.slice(0, 250)) {
+      const row = document.createElement("div");
+      row.className = "list-row" + (id === active ? " active" : "");
+      row.innerHTML = `<span class="mono">${esc(id)}</span>${id === active ? `<span style="font-size:11px;color:var(--success);">Active</span>` : ""}`;
+      row.onclick = async () => {
+        try {
+          const r = await api("/api/select-model", { method: "POST", body: JSON.stringify({ modelId: id }) });
+          if (r.activeProfile) state.activeProfile = r.activeProfile;
+          renderHeader();
+          $modelModal.classList.remove("open");
+        } catch {}
+      };
+      $modelList.appendChild(row);
+    }
+    if (!list.length) {
+      $modelList.innerHTML = `<div style="text-align:center;color:var(--muted);padding:18px;font-size:12.5px;">No matching models</div>`;
+    }
+  }
+
+  async function loadModels(force = false) {
+    $modelStatus.style.display = "block";
+    $modelStatus.textContent = "Loading models from endpoint…";
+    try {
+      const r = await api("/api/models" + (force ? "?refresh=1" : ""));
+      models = r.models || [];
+      modelsError = r.error || "";
+    } catch (e) {
+      models = state.activeProfile ? [state.activeProfile.modelId] : [];
+      modelsError = e.message || "Failed to load models";
+    }
+    renderModelList();
+  }
+
+  function renderHistory() {
+    const $hl = document.getElementById("history-list");
+    $hl.innerHTML = "";
+    if (!chats.length) {
+      $hl.innerHTML = `<div style="text-align:center;color:var(--muted);padding:20px;font-size:12.5px;">No saved conversations yet</div>`;
+      return;
+    }
+    for (const c of chats) {
+      const row = document.createElement("div");
+      row.className = "list-row" + (c.id === currentChatId ? " active" : "");
+      row.innerHTML = `<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" dir="auto">${esc(c.title || "Untitled")}</span><button class="del-btn" title="Delete">&times;</button>`;
+      row.onclick = () => {
+        currentChatId = c.id;
+        renderHeader();
+        renderMessages();
+        $historyModal.classList.remove("open");
+      };
+      row.querySelector(".del-btn").onclick = (ev) => {
+        ev.stopPropagation();
+        chats = chats.filter(x => x.id !== c.id);
+        if (currentChatId === c.id) currentChatId = chats[0] ? chats[0].id : null;
+        persistChats();
+        renderHistory();
+        renderHeader();
+        renderMessages();
+      };
+      $hl.appendChild(row);
+    }
+  }
+
+  // Events
+  $prompt.addEventListener("input", () => {
+    $prompt.style.height = "auto";
+    $prompt.style.height = Math.min($prompt.scrollHeight, 130) + "px";
+  });
+  $prompt.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  $send.onclick = sendMessage;
+  $mode.onclick = () => {
+    if (!state.agyInstalled) {
+      alert("Install Antigravity CLI first to use on-device Agent tools.");
+      return;
+    }
+    chatMode = chatMode === "agent" ? "direct" : "agent";
+    localStorage.setItem("agy_custom_mode", chatMode);
+    renderModeButton();
+  };
+  document.getElementById("btn-api-settings").onclick = openNativeCustomApi;
+  document.getElementById("btn-edit-api").onclick = () => { $modelModal.classList.remove("open"); openNativeCustomApi(); };
+  document.getElementById("btn-model-picker").onclick = () => {
+    $modelModal.classList.add("open");
+    renderProfileStrip();
+    loadModels(false);
+  };
+  document.getElementById("btn-refresh-models").onclick = () => loadModels(true);
+  $modelSearch.addEventListener("input", renderModelList);
+  document.getElementById("btn-history").onclick = () => { renderHistory(); $historyModal.classList.add("open"); };
+  const startNewChat = () => {
+    const c = { id: "chat_" + Date.now(), title: "New Chat", agyConversationId: "", messages: [], updatedAt: Date.now() };
+    chats.unshift(c);
+    currentChatId = c.id;
+    renderHeader();
+    renderMessages();
+    $historyModal.classList.remove("open");
+    $prompt.focus();
+  };
+  document.getElementById("btn-new-chat").onclick = startNewChat;
+  document.getElementById("btn-drawer-new").onclick = startNewChat;
+  [$modelModal, $historyModal].forEach(m => m.addEventListener("click", e => { if (e.target === m) m.classList.remove("open"); }));
+
+  // Boot
+  (async () => {
+    try {
+      state = await api("/api/state");
+      chats = await api("/api/chats");
+      if (chats.length) currentChatId = chats[0].id;
+    } catch {}
+    renderHeader();
+    renderMessages();
+    // Preload models in background so the model picker opens instantly
+    loadModels(false);
+  })();
+})();
+</script>
+</body>
+</html>

@@ -933,6 +933,9 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         "open_controls" -> withContext(Dispatchers.Main) {
                             if (!isFinishing && !isDestroyed) showControlCenter()
                         }
+                        "open_custom_api" -> withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed) openCustomApiDialog()
+                        }
                         "header_controls_state" -> {
                             val mounted = json.optBoolean("mounted", false)
                             val targetXFrac = if (json.has("xFrac") && !json.isNull("xFrac")) {
@@ -1963,6 +1966,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         }
                         return
                     }
+                    if (AntigravityCustomApiStore.isActiveAndConfigured(this@AntigravityMainActivity)) {
+                        applyCustomApiConfigAndRestartHub()
+                        return
+                    }
                     if (isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
                     isHubRestartInFlight = true
                     txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
@@ -2745,6 +2752,31 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         AntigravityBackgroundController.syncCustomApiBridge(this)
         val customUrl = AntigravityEngine.getCustomHubUrl(this)
         if (customUrl != null || isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
+        if (AntigravityCustomApiStore.isActiveAndConfigured(this)) {
+            lifecycleScope.launch {
+                val ready = withContext(Dispatchers.IO) {
+                    var waited = 0L
+                    while (waited < 1500L && !AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 80)) {
+                        delay(50L)
+                        waited += 50L
+                    }
+                    AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 150)
+                }
+                if (isFinishing || isDestroyed) return@launch
+                if (ready) {
+                    val uiUrl = AntigravityCustomApiStore.buildCustomApiUiUrl()
+                    hubViewModel.setCurrentHubUrl(uiUrl)
+                    onboardingContainer.visibility = View.GONE
+                    setupContainer.visibility = View.GONE
+                    setSplashVisible(false)
+                    splashActions.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                    if (!terminalController.isVisible()) pillController.setVisible(true)
+                    hardResetAndLoadHubUrl(uiUrl, clearSession = false)
+                }
+            }
+            return
+        }
         if (!AntigravityEngine.isBootstrapReady() || !AntigravityEngine.isAgyInstalled()) return
         isHubRestartInFlight = true
         txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
@@ -2909,7 +2941,10 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
 
     private fun proceedAfterSetup() {
         setupContainer.visibility = View.GONE
-        if (AntigravityEngine.isCustomHubMode(this) || AntigravityEngine.isAgyInstalled()) {
+        if (AntigravityEngine.isCustomHubMode(this) ||
+            AntigravityCustomApiStore.isActiveAndConfigured(this) ||
+            AntigravityEngine.isAgyInstalled()
+        ) {
             bootAntigravityHub()
         } else {
             showOnboardingScreen()
@@ -2992,6 +3027,21 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         customHubUrl
                     } else {
                         null
+                    }
+                } else if (AntigravityCustomApiStore.isActiveAndConfigured(this@AntigravityMainActivity)) {
+                    withContext(Dispatchers.IO) {
+                        AntigravityCustomApiStore.syncAgySettingsFile(this@AntigravityMainActivity)
+                        AntigravityBackgroundController.syncCustomApiBridge(this@AntigravityMainActivity)
+                        var waited = 0L
+                        while (waited < 1500L && !AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 80)) {
+                            delay(50L)
+                            waited += 50L
+                        }
+                        if (AntigravityEngine.isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 150)) {
+                            AntigravityCustomApiStore.buildCustomApiUiUrl()
+                        } else {
+                            null
+                        }
                     }
                 } else {
                     withContext(Dispatchers.IO) {

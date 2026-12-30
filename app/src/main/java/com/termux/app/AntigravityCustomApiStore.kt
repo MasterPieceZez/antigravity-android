@@ -71,18 +71,18 @@ object AntigravityCustomApiStore {
     const val BRIDGE_PORT = 4402
 
     val PRESETS: List<CustomApiPreset> = listOf(
-        CustomApiPreset("openai", "OpenAI", CustomApiType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-4.1"),
-        CustomApiPreset("openrouter", "OpenRouter", CustomApiType.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4"),
-        CustomApiPreset("9router", "9Router", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:20128/v1", "claude-sonnet-4-5", apiKeyOptional = true),
-        CustomApiPreset("opencode", "OpenCode", CustomApiType.OPENAI_COMPATIBLE, "https://opencode.ai/zen/v1", "big-pickle"),
-        CustomApiPreset("deepseek", "DeepSeek", CustomApiType.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", "deepseek-chat"),
-        CustomApiPreset("groq", "Groq", CustomApiType.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-        CustomApiPreset("xai", "xAI (Grok)", CustomApiType.OPENAI_COMPATIBLE, "https://api.x.ai/v1", "grok-3"),
-        CustomApiPreset("ollama", "Ollama (Local)", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "qwen2.5-coder:7b", apiKeyOptional = true),
-        CustomApiPreset("gemini", "Google AI Studio (Gemini)", CustomApiType.GEMINI_NATIVE, "https://generativelanguage.googleapis.com", "gemini-2.5-pro"),
-        CustomApiPreset("anthropic", "Anthropic (Claude)", CustomApiType.ANTHROPIC_NATIVE, "https://api.anthropic.com/v1", "claude-sonnet-4-20250514"),
-        CustomApiPreset("custom_openai", "Custom OpenAI Endpoint", CustomApiType.OPENAI_COMPATIBLE, "", "", apiKeyOptional = true),
-        CustomApiPreset("custom_gemini", "Custom Gemini Endpoint", CustomApiType.GEMINI_NATIVE, "", "", apiKeyOptional = false)
+        CustomApiPreset("openai", "OpenAI", CustomApiType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-5.4"),
+        CustomApiPreset("openrouter", "OpenRouter", CustomApiType.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4.6"),
+        CustomApiPreset("9router", "9Router", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:20128/v1", "claude-opus-4-6", apiKeyOptional = true),
+        CustomApiPreset("opencode", "OpenCode", CustomApiType.OPENAI_COMPATIBLE, "https://opencode.ai/zen/v1", "big-pickle", apiKeyOptional = true),
+        CustomApiPreset("groq", "Groq", CustomApiType.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
+        CustomApiPreset("deepseek", "DeepSeek", CustomApiType.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", "deepseek-reasoner"),
+        CustomApiPreset("xai", "xAI (Grok)", CustomApiType.OPENAI_COMPATIBLE, "https://api.x.ai/v1", "grok-4"),
+        CustomApiPreset("ollama", "Ollama (Local)", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "qwen3-coder:30b", apiKeyOptional = true),
+        CustomApiPreset("gemini", "Google AI Studio", CustomApiType.GEMINI_NATIVE, "https://generativelanguage.googleapis.com", "gemini-2.5-pro"),
+        CustomApiPreset("anthropic", "Anthropic", CustomApiType.ANTHROPIC_NATIVE, "https://api.anthropic.com/v1", "claude-sonnet-4-6"),
+        CustomApiPreset("custom_openai", "Custom OpenAI", CustomApiType.OPENAI_COMPATIBLE, "", "", apiKeyOptional = true),
+        CustomApiPreset("custom_gemini", "Custom Gemini", CustomApiType.GEMINI_NATIVE, "", "", apiKeyOptional = false)
     )
 
     @Volatile
@@ -164,7 +164,7 @@ object AntigravityCustomApiStore {
             ?: return Result.failure(IllegalArgumentException("Enter a valid http:// or https:// endpoint URL"))
         val cleanModel = profile.modelId.trim()
         if (cleanModel.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Enter a model ID (e.g. gpt-4.1, deepseek-chat, claude-sonnet-4)"))
+            return Result.failure(IllegalArgumentException("Enter a model ID (e.g. claude-sonnet-4.6, gpt-5.4, openai/gpt-oss-120b)"))
         }
         val cleanName = profile.name.trim().ifEmpty {
             runCatching { URI(cleanUrl).host?.removePrefix("www.") }.getOrNull() ?: profile.apiType.displayName
@@ -185,6 +185,19 @@ object AntigravityCustomApiStore {
         }
         setActiveProfileId(context, normalized.id)
         return Result.success(normalized)
+    }
+
+    fun updateActiveProfileModel(context: Context, newModelId: String): CustomApiProfile? {
+        val clean = newModelId.trim()
+        if (clean.isEmpty()) return null
+        val active = getActiveProfile(context) ?: return null
+        if (active.modelId == clean) return active
+        return saveProfile(context, active.copy(modelId = clean)).getOrNull()
+    }
+
+    fun buildCustomApiUiUrl(): String {
+        val token = AntigravityEngine.getOrCreateBridgeToken()
+        return "http://127.0.0.1:$BRIDGE_PORT/ui#t=$token"
     }
 
     fun removeProfile(context: Context, id: String): Boolean {
