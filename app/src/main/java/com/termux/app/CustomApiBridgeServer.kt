@@ -391,7 +391,7 @@ class CustomApiBridgeServer(
                 "agentModelSorts",
                 JSONArray().put(
                     JSONObject()
-                        .put("displayName", profile.name)
+                        .put("displayName", "Recommended")
                         .put("groups", JSONArray().put(JSONObject().put("modelIds", orderedIds)))
                 )
             )
@@ -1127,9 +1127,21 @@ class CustomApiBridgeServer(
         }
 
         private val CORE_AGENT_TOOLS = setOf(
-            "run_command", "view_file", "write_to_file", "replace_file_content",
-            "multi_replace_file_content", "list_dir", "grep_search", "find_by_name",
-            "search_web", "read_url_content", "finish", "ask_question"
+            "run_command", "read_file", "write_file", "edit_file",
+            "search_web", "ask_question", "manage_task", "schedule",
+            "view_file", "write_to_file", "replace_file_content",
+            "multi_replace_file_content", "list_dir", "grep_search",
+            "find_by_name", "read_url_content", "finish"
+        )
+
+        private val JSON_SCHEMA_INT_KEYWORDS = setOf(
+            "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"
+        )
+        private val JSON_SCHEMA_NUM_KEYWORDS = setOf(
+            "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"
+        )
+        private val JSON_SCHEMA_STRIP_KEYWORDS = setOf(
+            "\$schema", "\$id", "nullable", "propertyOrdering", "example"
         )
 
         internal fun convertGeminiToolsToOpenAi(geminiTools: JSONArray?): JSONArray {
@@ -1171,10 +1183,29 @@ class CustomApiBridgeServer(
             val keys = src.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
-                if (k == "\$schema") continue
+                if (k in JSON_SCHEMA_STRIP_KEYWORDS) continue
                 val v = src.get(k)
                 when {
-                    k == "type" && v is String -> dst.put(k, v.lowercase(Locale.US))
+                    k == "type" && v is String -> {
+                        val lower = v.lowercase(Locale.US)
+                        if (lower != "type_unspecified") dst.put(k, lower)
+                    }
+                    k in JSON_SCHEMA_INT_KEYWORDS -> {
+                        val parsed = when (v) {
+                            is Number -> v.toLong()
+                            is String -> v.trim().toLongOrNull()
+                            else -> null
+                        }
+                        if (parsed != null && parsed >= 0L) dst.put(k, parsed)
+                    }
+                    k in JSON_SCHEMA_NUM_KEYWORDS -> {
+                        val parsed = when (v) {
+                            is Number -> v.toDouble()
+                            is String -> v.trim().toDoubleOrNull()
+                            else -> null
+                        }
+                        if (parsed != null && parsed.isFinite()) dst.put(k, parsed)
+                    }
                     v is JSONObject -> dst.put(k, normalizeJsonSchema(v))
                     v is JSONArray -> {
                         val arr = JSONArray()
@@ -1189,6 +1220,23 @@ class CustomApiBridgeServer(
             }
             if (!dst.has("type") && dst.has("properties")) {
                 dst.put("type", "object")
+            }
+            if (dst.optString("type") == "object" && !dst.has("properties")) {
+                dst.put("properties", JSONObject())
+            }
+            if (dst.optString("type") == "array" && !dst.has("items")) {
+                dst.put("items", JSONObject().put("type", "string"))
+            }
+            // Filter required keys to only properties that actually exist in this object schema
+            val propsObj = dst.optJSONObject("properties")
+            val reqArr = dst.optJSONArray("required")
+            if (propsObj != null && reqArr != null) {
+                val validReq = JSONArray()
+                for (i in 0 until reqArr.length()) {
+                    val rk = reqArr.optString(i)
+                    if (rk.isNotEmpty() && propsObj.has(rk)) validReq.put(rk)
+                }
+                if (validReq.length() > 0) dst.put("required", validReq) else dst.remove("required")
             }
             return dst
         }

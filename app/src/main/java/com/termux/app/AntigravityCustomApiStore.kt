@@ -72,16 +72,16 @@ object AntigravityCustomApiStore {
     const val BYOK_TOKEN_PREFIX = "ya29.agy-byok-"
 
     val PRESETS: List<CustomApiPreset> = listOf(
-        CustomApiPreset("openai", "OpenAI", CustomApiType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-5.4"),
-        CustomApiPreset("openrouter", "OpenRouter", CustomApiType.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4.6"),
-        CustomApiPreset("9router", "9Router", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:20128/v1", "claude-opus-4-6", apiKeyOptional = true),
+        CustomApiPreset("openai", "OpenAI", CustomApiType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-6.3-astra"),
+        CustomApiPreset("openrouter", "OpenRouter", CustomApiType.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5-6"),
+        CustomApiPreset("9router", "9Router", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:20128/v1", "claude-opus-5-6", apiKeyOptional = true),
         CustomApiPreset("opencode", "OpenCode", CustomApiType.OPENAI_COMPATIBLE, "https://opencode.ai/zen/v1", "big-pickle", apiKeyOptional = true),
         CustomApiPreset("groq", "Groq", CustomApiType.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
         CustomApiPreset("deepseek", "DeepSeek", CustomApiType.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", "deepseek-reasoner"),
         CustomApiPreset("xai", "xAI (Grok)", CustomApiType.OPENAI_COMPATIBLE, "https://api.x.ai/v1", "grok-4"),
         CustomApiPreset("ollama", "Ollama (Local)", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "qwen3-coder:30b", apiKeyOptional = true),
-        CustomApiPreset("gemini", "Google AI Studio", CustomApiType.GEMINI_NATIVE, "https://generativelanguage.googleapis.com", "gemini-2.5-pro"),
-        CustomApiPreset("anthropic", "Anthropic", CustomApiType.ANTHROPIC_NATIVE, "https://api.anthropic.com/v1", "claude-sonnet-4-6"),
+        CustomApiPreset("gemini", "Google AI Studio", CustomApiType.GEMINI_NATIVE, "https://generativelanguage.googleapis.com", "gemini-4-hydrogen"),
+        CustomApiPreset("anthropic", "Anthropic", CustomApiType.ANTHROPIC_NATIVE, "https://api.anthropic.com/v1", "claude-sonnet-5-6"),
         CustomApiPreset("custom_openai", "Custom OpenAI", CustomApiType.OPENAI_COMPATIBLE, "", "", apiKeyOptional = true),
         CustomApiPreset("custom_gemini", "Custom Gemini", CustomApiType.GEMINI_NATIVE, "", "", apiKeyOptional = false)
     )
@@ -166,7 +166,7 @@ object AntigravityCustomApiStore {
             ?: return Result.failure(IllegalArgumentException("Enter a valid http:// or https:// endpoint URL"))
         val cleanModel = profile.modelId.trim()
         if (cleanModel.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Enter a model ID (e.g. claude-sonnet-4.6, gpt-5.4, openai/gpt-oss-120b)"))
+            return Result.failure(IllegalArgumentException("Enter a model ID (e.g. claude-opus-5-6, gpt-6.3-astra, gemini-4-hydrogen)"))
         }
         val cleanName = profile.name.trim().ifEmpty {
             runCatching { URI(cleanUrl).host?.removePrefix("www.") }.getOrNull() ?: profile.apiType.displayName

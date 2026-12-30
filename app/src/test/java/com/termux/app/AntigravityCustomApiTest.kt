@@ -408,6 +408,8 @@ class AntigravityCustomApiTest {
     fun presetsUseModernModelsAndCompactToolFilterTrimsMassiveToolLists() {
         for (p in AntigravityCustomApiStore.PRESETS) {
             assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("gpt-4.1"))
+            assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("claude-opus-4"))
+            assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("claude-sonnet-4"))
             assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("grok-3"))
             assertFalse("Obsolete model in preset ${p.id}: ${p.defaultModel}", p.defaultModel.contains("qwen2.5"))
         }
@@ -422,15 +424,47 @@ class AntigravityCustomApiTest {
         assertEquals(2, converted.length())
 
         assertEquals("openai", CustomApiDialog.resolveModelBrand("openai/gpt-oss-120b").key)
-        assertEquals("openai", CustomApiDialog.resolveModelBrand("gpt-5.4").key)
-        assertEquals("anthropic", CustomApiDialog.resolveModelBrand("anthropic/claude-sonnet-4.6").key)
-        assertEquals("gemini", CustomApiDialog.resolveModelBrand("gemini-2.5-pro").key)
+        assertEquals("openai", CustomApiDialog.resolveModelBrand("gpt-6.3-astra").key)
+        assertEquals("anthropic", CustomApiDialog.resolveModelBrand("anthropic/claude-opus-5-6").key)
+        assertEquals("gemini", CustomApiDialog.resolveModelBrand("gemini-4-hydrogen").key)
         assertEquals("qwen", CustomApiDialog.resolveModelBrand("qwen/qwen3.8-27b").key)
         assertEquals("meta", CustomApiDialog.resolveModelBrand("meta-llama/llama-4-maverick").key)
         assertEquals("deepseek", CustomApiDialog.resolveModelBrand("deepseek-reasoner").key)
         assertEquals("xai", CustomApiDialog.resolveModelBrand("grok-4").key)
         assertEquals("mistral", CustomApiDialog.resolveModelBrand("mistral-large").key)
         assertEquals("groq", CustomApiDialog.resolveModelBrand("allam-2-7b").key)
+
+        // Proto3 int64 schema constraints ("minLength":"1", "maxItems":"3", "minItems":"2") must become JSON integers
+        val protoSendMsgSchema = JSONObject("""
+            {
+              "type": "OBJECT",
+              "properties": {
+                "Message": { "type": "STRING", "minLength": "1", "nullable": false },
+                "ImagePaths": { "type": "ARRAY", "maxItems": "3", "minItems": "1" }
+              },
+              "required": ["Message", "NonExistentField"]
+            }
+        """.trimIndent())
+        val normalized = CustomApiBridgeServer.normalizeJsonSchema(protoSendMsgSchema)
+        val msgProp = normalized.getJSONObject("properties").getJSONObject("Message")
+        assertTrue("minLength must be numeric, not String", msgProp.get("minLength") is Number)
+        assertEquals(1L, msgProp.getLong("minLength"))
+        assertFalse("nullable must be stripped", msgProp.has("nullable"))
+        val arrProp = normalized.getJSONObject("properties").getJSONObject("ImagePaths")
+        assertEquals(3L, arrProp.getLong("maxItems"))
+        assertEquals(1L, arrProp.getLong("minItems"))
+        assertTrue("array without items must get default items", arrProp.has("items"))
+        assertEquals(1, normalized.getJSONArray("required").length())
+        assertEquals("Message", normalized.getJSONArray("required").getString(0))
+
+        // agentModelSorts must use "Recommended" so Antigravity Hub's native model picker lists all models
+        val modelsPayload = CustomApiBridgeServer(context = null).buildFetchAvailableModelsPayload(
+            CustomApiProfile("p1", "Groq", CustomApiType.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "", "openai/gpt-oss-120b")
+        )
+        assertEquals(
+            "Recommended",
+            modelsPayload.getJSONArray("agentModelSorts").getJSONObject(0).getString("displayName")
+        )
     }
 
     @Test

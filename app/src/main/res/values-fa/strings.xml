@@ -704,7 +704,7 @@
     <string name="agy_custom_api_key_label">کلید API (رمزنگاری‌شده)</string>
     <string name="agy_custom_api_key_hint">sk-… (برای محلی اختیاری)</string>
     <string name="agy_custom_api_model_label">شناسه مدل دلخواه (Model ID)</string>
-    <string name="agy_custom_api_model_hint">claude-sonnet-4.6 · gpt-5.4</string>
+    <string name="agy_custom_api_model_hint">claude-opus-5-6 · gpt-6.3</string>
     <string name="agy_custom_api_btn_fetch_models">مدل‌ها</string>
     <string name="agy_custom_api_fetching_models">در حال دریافت لیست مدل‌ها…</string>
     <string name="agy_custom_api_pick_model_title">انتخاب مدل (%1$d)</string>

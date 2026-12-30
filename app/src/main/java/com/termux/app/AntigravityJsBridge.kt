@@ -354,23 +354,20 @@ object AntigravityJsBridge {
   }
 
   function decorate() {
-    var nodes = document.querySelectorAll('button, [role="option"], [role="menuitem"], [role="menuitemradio"], [role="listbox"] span, [role="dialog"] button span');
+    var nodes = document.querySelectorAll('button span, [role="option"] span, [role="menuitem"] span, [role="menuitemradio"] span, [role="listbox"] span, [role="dialog"] span, button, [role="option"], [role="menuitem"], [role="menuitemradio"]');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
-      if (!el || el.dataset.agyBrandChecked) continue;
-      if (el.closest('pre, code, textarea, [contenteditable="true"]')) continue;
-      if (el.querySelector('svg[data-agy-brand]')) continue;
-      // Only target elements whose direct text is a model name (avoid wrapping large multi-line containers)
-      if (el.children.length > 1) continue;
+      if (!el || el.children.length > 0) continue;
+      if (el.closest('pre, code, textarea, [contenteditable="true"], [data-agy-brand]')) continue;
+      var row = el.closest('button, [role="option"], [role="menuitem"], [role="menuitemradio"], li') || el;
+      if (row.querySelector('[data-agy-brand]')) continue;
       var raw = (el.textContent || '').trim();
       var brand = detectBrand(raw);
       if (!brand || !SVGS[brand]) continue;
-      el.dataset.agyBrandChecked = brand;
       var span = document.createElement('span');
       span.setAttribute('data-agy-brand', brand);
       span.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;vertical-align:-2px;margin-inline-end:6px;opacity:0.92;flex-shrink:0;';
       span.innerHTML = SVGS[brand];
-      span.firstChild && span.firstChild.setAttribute('data-agy-brand', brand);
       el.insertBefore(span, el.firstChild);
     }
   }
