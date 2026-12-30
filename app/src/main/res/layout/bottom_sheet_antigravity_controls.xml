@@ -848,6 +848,39 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
+                    <LinearLayout
+                        android:id="@+id/row_font_studio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="42dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="8dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/agy_label_font_studio"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/txt_font_studio_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="sans-serif-medium"
+                            android:text="Plus Jakarta Sans"
+                            android:textColor="@color/agy_accent"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <com.termux.app.AgySwitch
                         android:id="@+id/switch_bidi_rtl"
                         android:layout_width="match_parent"
@@ -1697,6 +1730,85 @@
                     </LinearLayout>
 
                     <TextView
+                        android:id="@+id/txt_proxy_quota_banner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="7dp"
+                        android:textColor="@color/agy_text_secondary"
+                        android:textSize="11.5sp"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/list_proxy_subscriptions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btn_proxy_refresh_subs"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@drawable/agy_btn_secondary"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:minHeight="34dp"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="5dp"
+                            android:text="@string/agy_proxy_btn_refresh_subs"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btn_proxy_logs"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/agy_btn_secondary"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:minHeight="34dp"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="5dp"
+                            android:text="@string/agy_proxy_btn_logs"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/input_proxy_search"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/agy_btn_secondary"
+                        android:hint="@string/agy_proxy_search_hint"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="7dp"
+                        android:textColor="@color/agy_text_primary"
+                        android:textColorHint="@color/agy_text_muted"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/txt_proxy_profiles_empty"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1711,6 +1823,65 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:orientation="vertical" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:fontFamily="sans-serif-medium"
+                        android:letterSpacing="0.04"
+                        android:text="@string/agy_proxy_advanced_header"
+                        android:textAllCaps="true"
+                        android:textColor="@color/agy_text_muted"
+                        android:textSize="10.5sp" />
+
+                    <LinearLayout
+                        android:id="@+id/panel_proxy_advanced"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp">
+
+                        <com.termux.app.AgySwitch
+                            android:id="@+id/switch_proxy_tls_fragment"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="38dp"
+                            android:text="@string/agy_proxy_switch_fragment"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="12.5sp" />
+
+                        <com.termux.app.AgySwitch
+                            android:id="@+id/switch_proxy_bypass_ir"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="38dp"
+                            android:text="@string/agy_proxy_switch_bypass_ir"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="12.5sp" />
+
+                        <com.termux.app.AgySwitch
+                            android:id="@+id/switch_proxy_bypass_lan"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:minHeight="38dp"
+                            android:text="@string/agy_proxy_switch_bypass_lan"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="12.5sp" />
+
+                        <com.termux.app.AgySwitch
+                            android:id="@+id/switch_proxy_auto_failover"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:minHeight="38dp"
+                            android:text="@string/agy_proxy_switch_failover"
+                            android:textColor="@color/agy_text_primary"
+                            android:textSize="12.5sp" />
+                    </LinearLayout>
 
                     <TextView
                         android:layout_width="match_parent"

@@ -290,6 +290,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val req = pendingWebPermissionRequest
+        AntigravityProxyManager.setFailoverListener(null)
         pendingWebPermissionRequest = null
         if (req != null) {
             if (granted) {
@@ -367,6 +368,17 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         AntigravityEngine.initPaths(this)
         BugReportManager.installCrashHandler(applicationContext)
         AntigravityEngine.syncCustomHubOrigin(this)
+        AntigravityProxyManager.setFailoverListener { switched ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.agy_proxy_toast_failover, switched.name),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             AntigravityJsBridge.warmup(applicationContext)
             InAppUpdater.cleanupCachedUpdates(this@AntigravityMainActivity)
@@ -568,16 +580,18 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     val proxyInputs = AntigravityProxyManager.extractShareableProxyInputs(sharedText)
                     if (proxyInputs.isNotEmpty()) {
                         lifecycleScope.launch {
-                            val imported = withContext(Dispatchers.IO) {
-                                proxyInputs.mapNotNull { raw ->
-                                    AntigravityProxyManager.addProfileFromRaw(this@AntigravityMainActivity, raw).getOrNull()
-                                }
+                            val res = withContext(Dispatchers.IO) {
+                                AntigravityProxyManager.addProfilesFromBulkText(this@AntigravityMainActivity, sharedText)
                             }
-                            if (imported.isNotEmpty()) {
-                                val msg = if (imported.size == 1) {
-                                    getString(R.string.agy_proxy_toast_added, imported.first().name)
-                                } else {
-                                    getString(R.string.agy_proxy_toast_sub_added, imported.size)
+                            if (res.isSuccess) {
+                                val bulk = res.getOrThrow()
+                                val msg = when {
+                                    bulk.addedCount == 1 && bulk.skippedInfoCount == 0 && bulk.firstAdded != null ->
+                                        getString(R.string.agy_proxy_toast_added, bulk.firstAdded.name)
+                                    bulk.skippedInfoCount > 0 ->
+                                        getString(R.string.agy_proxy_toast_bulk_added_info, bulk.addedCount, bulk.skippedInfoCount)
+                                    else ->
+                                        getString(R.string.agy_proxy_toast_bulk_added, bulk.addedCount)
                                 }
                                 Toast.makeText(this@AntigravityMainActivity, msg, Toast.LENGTH_LONG).show()
                                 return@launch
@@ -587,8 +601,47 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         }
                         return
                     }
-                    copyToClipboard("Antigravity Share", sharedText)
-                    Toast.makeText(this, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_LONG).show()
+                    // Direct Share-to-Chat Composer action picker
+                    if (webView.visibility == View.VISIBLE) {
+                        val actions = arrayOf(
+                            getString(R.string.agy_share_action_insert_chat),
+                            getString(R.string.agy_share_action_copy),
+                            getString(R.string.agy_share_action_save_inbox)
+                        )
+                        AntigravityDialogHelper.showChoiceDialog(
+                            context = this,
+                            title = getString(R.string.agy_share_dialog_title),
+                            items = actions
+                        ) { which ->
+                            when (which) {
+                                0 -> insertTextIntoChatComposer(sharedText)
+                                1 -> {
+                                    copyToClipboard("Antigravity Share", sharedText)
+                                    Toast.makeText(this, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_SHORT).show()
+                                }
+                                2 -> {
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        val dir = AntigravityFileHelper.getShareInboxDir()
+                                        val f = AntigravityFileHelper.uniqueFile(dir, "shared_${System.currentTimeMillis()}.txt")
+                                        runCatching { f.writeText(sharedText, Charsets.UTF_8) }
+                                        withContext(Dispatchers.Main) {
+                                            if (!isFinishing && !isDestroyed) {
+                                                copyToClipboard("Antigravity File", f.absolutePath)
+                                                Toast.makeText(
+                                                    this@AntigravityMainActivity,
+                                                    getString(R.string.agy_toast_shared_one_saved, f.absolutePath),
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        copyToClipboard("Antigravity Share", sharedText)
+                        Toast.makeText(this, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             return
@@ -601,6 +654,24 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             if (savedPaths.isNotEmpty()) {
                 val joined = savedPaths.joinToString("\n")
                 copyToClipboard("Antigravity File", joined)
+                if (webView.visibility == View.VISIBLE && savedPaths.size == 1) {
+                    val savedFile = File(savedPaths.first())
+                    val ext = ".${savedFile.extension.lowercase(Locale.US)}"
+                    if (ext in IMAGE_EXTENSIONS && savedFile.length() <= MAX_PASTED_IMAGE_BYTES) {
+                        val b64 = withContext(Dispatchers.IO) {
+                            runCatching { Base64.encodeToString(savedFile.readBytes(), Base64.NO_WRAP) }.getOrNull()
+                        }
+                        if (!b64.isNullOrEmpty()) {
+                            val mime = AntigravityFileHelper.inferMimeType(savedFile.name) ?: "image/png"
+                            webView.evaluateJavascript(
+                                AntigravityJsBridge.buildPasteImageJs(savedFile.name, mime, b64),
+                                null
+                            )
+                            Toast.makeText(this@AntigravityMainActivity, getString(R.string.agy_share_toast_inserted), Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                    }
+                }
                 val msg = if (savedPaths.size == 1) {
                     getString(R.string.agy_toast_shared_one_saved, savedPaths.first())
                 } else {
@@ -610,6 +681,26 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
             } else {
                 Toast.makeText(this@AntigravityMainActivity, getString(R.string.agy_toast_shared_failed), Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun insertTextIntoChatComposer(text: String) {
+        if (text.isBlank()) return
+        if (::terminalController.isInitialized && terminalController.isVisible()) {
+            hideTerminalView()
+        }
+        if (webView.visibility == View.VISIBLE) {
+            webView.evaluateJavascript(AntigravityJsBridge.buildInsertTextToComposerJs(text)) { res ->
+                if (res == "true") {
+                    Toast.makeText(this, getString(R.string.agy_share_toast_inserted), Toast.LENGTH_SHORT).show()
+                } else {
+                    copyToClipboard("Antigravity Share", text)
+                    Toast.makeText(this, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            copyToClipboard("Antigravity Share", text)
+            Toast.makeText(this, getString(R.string.agy_toast_shared_text_copied), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -667,17 +758,30 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val allowedOrigins = AntigravityEngine.getAllowedHubOrigins(this)
         val enableBidi = AntigravityJsBridge.isBidiRtlEnabled(this)
         val hubLang = AntigravityLocaleHelper.resolveEffectiveLanguage(this)
-        val key = "$enableBidi:$hubLang:${allowedOrigins.sorted().joinToString(",")}"
+        val fontKey = AntigravityFontManager.getConfigKey(this)
+        val key = "$enableBidi:$hubLang:$fontKey:${allowedOrigins.sorted().joinToString(",")}"
         if (!force && persianBidiScriptHandler != null && lastDocStartBidiKey == key) {
             return false
         }
         runCatching { persianBidiScriptHandler?.remove() }
-        val script = BugReportManager.WEBVIEW_DIAG_JS + "\n" + AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang)
+        val script = BugReportManager.WEBVIEW_DIAG_JS + "\n" +
+            AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang) + "\n" +
+            AntigravityFontManager.buildWebViewFontJs(this)
         persianBidiScriptHandler = runCatching {
             WebViewCompat.addDocumentStartJavaScript(webView, script, allowedOrigins)
         }.getOrNull()
         lastDocStartBidiKey = if (persianBidiScriptHandler != null) key else null
         return true
+    }
+
+    private fun applyTypographyLive() {
+        registerDocumentStartPersianBidiScript(force = true)
+        if (::webView.isInitialized && webView.visibility == View.VISIBLE) {
+            webView.evaluateJavascript(AntigravityFontManager.buildWebViewFontJs(this), null)
+        }
+        if (::terminalController.isInitialized) {
+            terminalController.applyThemeAndFont()
+        }
     }
 
     private fun injectPersianBidiBridge(targetUrl: String? = webView.url) {
@@ -686,14 +790,16 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         val docStartActive = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
             persianBidiScriptHandler != null
         if (docStartActive && !docStartUpdated) {
-            // Document-start already injected identical script + language dict; trigger fast refresh only.
+            // Document-start already injected identical script + language dict + fonts; trigger fast refresh only.
             webView.evaluateJavascript("window.__agyBidiRefresh && window.__agyBidiRefresh();", null)
+            webView.evaluateJavascript(AntigravityFontManager.buildWebViewFontJs(this), null)
             return
         }
         val enableBidi = AntigravityJsBridge.isBidiRtlEnabled(this)
         val hubLang = AntigravityLocaleHelper.resolveEffectiveLanguage(this)
         webView.evaluateJavascript(
-            AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang),
+            AntigravityJsBridge.buildHubI18nJs(this, enableBidi, hubLang) + "\n" +
+                AntigravityFontManager.buildWebViewFontJs(this),
             null
         )
     }
@@ -1880,7 +1986,8 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 override fun onToggleTerminal() {
                     if (terminalController.isVisible()) hideTerminalView() else showTerminalView()
                 }
-                override fun onShowLogs() = showHubLogsDialog()
+                override fun onShowLogs() = showHubLogsDialog(0)
+                override fun onShowLogsTab(tabIndex: Int) = showHubLogsDialog(tabIndex)
                 override fun onClearWebViewCache() {
                     webView.clearCache(true)
                     Toast.makeText(
@@ -1892,7 +1999,11 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     if (url != null) webView.loadUrl(url) else bootAntigravityHub()
                 }
                 override fun onConfigureRemoteHub() = showRemoteHubDialog()
-                override fun onBrowseFiles() = openSystemFilesApp()
+                override fun onOpenEndpointSwitcher() {
+                    if (::remoteHubController.isInitialized) remoteHubController.showQuickEndpointSwitcher()
+                }
+                override fun onOpenFontStudio() = openFontStudioDialog()
+                override fun onBrowseFiles() = openWorkspaceFileBrowser()
                 override fun isWakeLockHeld(): Boolean = termuxService?.isWakeLockHeld() == true
                 override fun onAppLanguageChanged(localeTag: String) {
                     val effectiveLang = AntigravityLocaleHelper.resolveEffectiveLanguage(this@AntigravityMainActivity)
@@ -2589,32 +2700,91 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         }
     }
 
+    private fun openFontStudioDialog() {
+        if (isFinishing || isDestroyed) return
+        FontStudioDialog.show(this) {
+            applyTypographyLive()
+        }
+    }
+
+    private fun openWorkspaceFileBrowser() {
+        if (isFinishing || isDestroyed) return
+        WorkspaceFileBrowserDialog.show(
+            context = this,
+            callbacks = object : WorkspaceFileBrowserDialog.Callbacks {
+                override fun onOpenInTerminal(dir: File) {
+                    if (::terminalController.isInitialized) {
+                        terminalController.openDirectory(dir)
+                    }
+                }
+                override fun onInsertToChat(text: String) = insertTextIntoChatComposer(text)
+                override fun onCopyText(label: String, text: String) = copyToClipboard(label, text)
+                override fun onOpenSystemFilesApp() = openSystemFilesApp()
+            }
+        )
+    }
+
     private fun showQuickActionsMenu() {
         if (isFinishing || isDestroyed) return
-        val proxyRunning = AntigravityProxyManager.isRunning()
-        val accounts = accountManager.listAccounts()
-        val items = arrayOf(
-            getString(if (proxyRunning) R.string.agy_quick_action_toggle_proxy_on else R.string.agy_quick_action_toggle_proxy_off),
-            getString(R.string.agy_quick_action_switch_account),
-            getString(R.string.agy_quick_action_reload_hub),
-            getString(R.string.agy_quick_action_open_terminal)
-        )
-        AntigravityDialogHelper.showChoiceDialog(
+        CommandPaletteDialog.show(
             context = this,
-            title = getString(R.string.agy_quick_actions_title),
-            items = items
-        ) { which ->
-            when (which) {
-                0 -> toggleProxyQuickAction()
-                1 -> {
+            callbacks = object : CommandPaletteDialog.Callbacks {
+                override fun onOpenControlCenter() = showControlCenter()
+                override fun onToggleTerminal() {
+                    if (::terminalController.isInitialized) {
+                        if (terminalController.isVisible()) hideTerminalView() else showTerminalView()
+                    }
+                }
+                override fun onOpenFileBrowser() = openWorkspaceFileBrowser()
+                override fun onOpenFontStudio() = openFontStudioDialog()
+                override fun onOpenLiveLogs() = showHubLogsDialog(0)
+                override fun onOpenEndpointSwitcher() {
+                    if (::remoteHubController.isInitialized) remoteHubController.showQuickEndpointSwitcher()
+                }
+                override fun onToggleProxy() = toggleProxyQuickAction()
+                override fun onSwitchProxyNode() {
+                    val profiles = AntigravityProxyManager.listProfiles(this@AntigravityMainActivity)
+                    if (profiles.isEmpty()) {
+                        showControlCenter()
+                        return
+                    }
+                    val activeId = AntigravityProxyManager.getActiveProfileId(this@AntigravityMainActivity)
+                    val curIdx = profiles.indexOfFirst { it.id == activeId }.coerceAtLeast(-1)
+                    val labels = profiles.map { p ->
+                        val ms = if (p.lastLatencyMs > 0L) " · ${p.lastLatencyMs}ms" else ""
+                        "${p.name} (${p.protocol.uppercase()}$ms)"
+                    }.toTypedArray()
+                    AntigravityDialogHelper.showChoiceDialog(
+                        context = this@AntigravityMainActivity,
+                        title = getString(R.string.agy_palette_switch_proxy),
+                        items = labels,
+                        selectedIndex = curIdx
+                    ) { idx ->
+                        val chosen = profiles[idx]
+                        AntigravityProxyManager.setActiveProfileId(this@AntigravityMainActivity, chosen.id)
+                        if (AntigravityProxyManager.isCoreInstalled()) {
+                            AntigravityProxyManager.setEnabled(this@AntigravityMainActivity, true)
+                            lifecycleScope.launch {
+                                val res = AntigravityProxyManager.start(this@AntigravityMainActivity, chosen)
+                                if (res.isSuccess) {
+                                    Toast.makeText(
+                                        this@AntigravityMainActivity,
+                                        getString(R.string.agy_proxy_toast_failover, chosen.name),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                override fun onSwitchAccount() {
+                    val accounts = accountManager.listAccounts()
                     if (accounts.size >= 2) {
                         val activeId = accounts.firstOrNull { it.isActive }?.id
                         val activeIdx = accounts.indexOfFirst { it.id == activeId }.coerceAtLeast(-1)
-                        val labels = accounts.map { acc ->
-                            acc.email.ifBlank { acc.id }
-                        }.toTypedArray()
+                        val labels = accounts.map { it.displayTitle() }.toTypedArray()
                         AntigravityDialogHelper.showChoiceDialog(
-                            context = this,
+                            context = this@AntigravityMainActivity,
                             title = getString(R.string.agy_quick_action_switch_account),
                             items = labels,
                             selectedIndex = activeIdx
@@ -2626,14 +2796,18 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         startAddAccountFlow()
                     }
                 }
-                2 -> {
+                override fun onInsertPromptSnippet(promptText: String) = insertTextIntoChatComposer(promptText)
+                override fun onReloadWebView() {
                     if (webView.visibility == View.VISIBLE) webView.reload()
                 }
-                3 -> {
-                    if (::terminalController.isInitialized) showTerminalView()
+                override fun onRestartHub() {
+                    bootAntigravityHub()
+                }
+                override fun onLockNow() {
+                    if (::lockController.isInitialized) lockController.lockNow()
                 }
             }
-        }
+        )
     }
 
     private fun requestAllFilesPermission() {
@@ -2859,78 +3033,13 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         Toast.makeText(this, getString(R.string.agy_toast_no_file_manager), Toast.LENGTH_LONG).show()
     }
 
-    private fun showHubLogsDialog() {
-        lifecycleScope.launch {
-            val logContent = withContext(Dispatchers.IO) {
-                buildString {
-                    append("=== agy.log (last 120 lines) ===\n")
-                    val tail = AntigravityEngine.readLogTail(65536)
-                    if (tail.isNotEmpty()) {
-                        append(tail.lineSequence().toList().takeLast(120).joinToString("\n"))
-                    } else {
-                        val prevFile = File("${AntigravityEngine.AGY_LOG}.prev")
-                        val prevText = AntigravityProxyManager.readFileTail(prevFile, 32 * 1024).trim().ifEmpty { null }
-                        if (!prevText.isNullOrEmpty()) {
-                            append("(current agy.log empty — showing previous log)\n")
-                            append(prevText.lineSequence().toList().takeLast(80).joinToString("\n"))
-                        } else {
-                            val customUrl = AntigravityEngine.getCustomHubUrl(this@AntigravityMainActivity)
-                            if (customUrl != null) {
-                                append("(remote hub mode active — ${AntigravityLogRedactor.redact(customUrl.substringBefore('#'))})")
-                            } else {
-                                append("(no log yet — hubListening=${AntigravityEngine.isPortOpen(AntigravityEngine.HUB_PORT, 150)}, agyInstalled=${AntigravityEngine.isAgyInstalled()})")
-                            }
-                        }
-                    }
-                    val installTail = AntigravityEngine.readInstallLogTail(16384).trim()
-                    if (installTail.isNotEmpty()) {
-                        append("\n\n=== install.log (last 40 lines) ===\n")
-                        append(installTail.lineSequence().toList().takeLast(40).joinToString("\n"))
-                    }
-                    val xrayTail = AntigravityLogRedactor.redact(AntigravityProxyManager.readXrayLogTail(16384)).trim()
-                    if (xrayTail.isNotEmpty()) {
-                        append("\n\n=== xray.log (last 25 lines) ===\n")
-                        append(xrayTail.lineSequence().toList().takeLast(25).joinToString("\n"))
-                    }
-                }
-            }
-            if (isFinishing || isDestroyed) return@launch
-            val palette = AntigravityDialogHelper.resolvePalette(this@AntigravityMainActivity)
-            val tv = TextView(this@AntigravityMainActivity).apply {
-                text = logContent
-                typeface = Typeface.MONOSPACE
-                textSize = 11f
-                setTextColor(palette.textPrimary)
-                setBackgroundColor(palette.cardBg)
-                setPadding(32, 24, 32, 24)
-                setTextIsSelectable(true)
-            }
-            val scroll = ScrollView(this@AntigravityMainActivity).apply { addView(tv) }
-            val redactedLogs = AntigravityLogRedactor.redact(logContent)
-            val logsBuilder = AntigravityDialogHelper.builder(this@AntigravityMainActivity)
-                .setTitle(R.string.agy_dialog_logs_title)
-                .setView(scroll)
-                .setPositiveButton(R.string.agy_btn_copy_redacted) { _, _ ->
-                    copyToClipboard("Antigravity Logs (Redacted)", redactedLogs)
-                    Toast.makeText(
-                        this@AntigravityMainActivity,
-                        getString(R.string.agy_toast_logs_redacted_copied),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                .setNeutralButton(R.string.agy_btn_share_redacted) { _, _ ->
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Antigravity Logs (Redacted)")
-                        putExtra(Intent.EXTRA_TEXT, redactedLogs)
-                    }
-                    runCatching {
-                        startActivity(Intent.createChooser(shareIntent, getString(R.string.agy_btn_share_redacted)))
-                    }
-                }
-                .setNegativeButton(R.string.agy_btn_close, null)
-            AntigravityDialogHelper.showThemed(logsBuilder, this@AntigravityMainActivity)
-        }
+    private fun showHubLogsDialog(initialTab: Int = 0) {
+        if (isFinishing || isDestroyed) return
+        LiveLogsDialog.show(
+            activity = this,
+            initialTab = initialTab,
+            onCopyText = { label, text -> copyToClipboard(label, text) }
+        )
     }
 
     private fun exportRedactedDiagnostics() {
@@ -3818,6 +3927,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         fileUploadCallback?.onReceiveValue(null)
         fileUploadCallback = null
         pendingWebPermissionRequest?.let { runCatching { it.deny() } }
+        AntigravityProxyManager.setFailoverListener(null)
         pendingWebPermissionRequest = null
         pendingRestoreDialog?.let { if (it.isShowing) runCatching { it.dismiss() } }
         pendingRestoreDialog = null

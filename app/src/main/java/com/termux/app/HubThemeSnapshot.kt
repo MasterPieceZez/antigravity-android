@@ -149,11 +149,14 @@ data class HubThemeSnapshot(
             R.id.btn_proxy_paste,
             R.id.btn_proxy_scan_qr,
             R.id.btn_proxy_sub,
-            R.id.btn_proxy_ping
+            R.id.btn_proxy_ping,
+            R.id.btn_proxy_refresh_subs,
+            R.id.btn_proxy_logs
         )
 
         private val SELECTOR_ROW_IDS = setOf(
             R.id.row_app_language,
+            R.id.row_font_studio,
             R.id.row_lock_mode,
             R.id.row_lock_timeout,
             R.id.row_idle_sleep
@@ -176,7 +179,9 @@ data class HubThemeSnapshot(
             R.id.panel_display_zoom,
             R.id.panel_proxy_status,
             R.id.panel_proxy_core,
-            R.id.panel_proxy_routing
+            R.id.panel_proxy_advanced,
+            R.id.panel_proxy_routing,
+            R.id.txt_proxy_quota_banner
         )
 
         private val QUICK_DOCK_ITEM_IDS = setOf(
@@ -232,6 +237,7 @@ data class HubThemeSnapshot(
 
         private val ACCENT_VALUE_IDS = setOf(
             R.id.txt_app_language_value,
+            R.id.txt_font_studio_value,
             R.id.txt_idle_sleep_value,
             R.id.txt_lock_mode_value,
             R.id.txt_lock_timeout_value

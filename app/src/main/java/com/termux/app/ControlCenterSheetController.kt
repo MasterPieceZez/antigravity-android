@@ -68,9 +68,12 @@ class ControlCenterSheetController(
         fun onRestartHub()
         fun onToggleTerminal()
         fun onShowLogs()
+        fun onShowLogsTab(tabIndex: Int)
         fun onClearWebViewCache()
         fun onReinstallCliConfirmed()
         fun onConfigureRemoteHub()
+        fun onOpenEndpointSwitcher()
+        fun onOpenFontStudio()
         fun onBrowseFiles()
         fun isWakeLockHeld(): Boolean
         fun onAppLanguageChanged(localeTag: String)
@@ -148,6 +151,7 @@ class ControlCenterSheetController(
         val palette = AgyPalette.resolve(activity)
         val dp = activity.resources.displayMetrics.density
         HubThemeSnapshot.applyPaletteToControlSheet(view, palette)
+        AntigravityFontManager.applyToViewTree(view, activity)
         dialog.setContentView(view)
 
         val prefs = activity.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
@@ -238,7 +242,7 @@ class ControlCenterSheetController(
                 body = view.findViewById(R.id.body_display),
                 chevron = view.findViewById(R.id.chevron_display),
                 summary = summaryDisplay,
-                keywords = "display language locale rtl bidi persian floating pill pull refresh zoom scale text"
+                keywords = "display language locale rtl bidi persian floating pill pull refresh zoom scale text font typography jakarta vazirmatn jetbrains mono"
             ),
             DropdownSection(
                 card = view.findViewById(R.id.card_section_security),
@@ -268,7 +272,7 @@ class ControlCenterSheetController(
                 body = view.findViewById(R.id.body_proxy),
                 chevron = view.findViewById(R.id.chevron_proxy),
                 summary = summaryProxy,
-                keywords = "v2ray xray proxy vpn vless vmess trojan shadowsocks ss qr subscription ping latency routing"
+                keywords = "v2ray xray proxy vpn vless vmess trojan shadowsocks ss qr subscription ping latency routing fragment bypass iran failover"
             ),
             DropdownSection(
                 card = view.findViewById(R.id.card_section_hub_tools),
@@ -614,6 +618,16 @@ class ControlCenterSheetController(
                 callbacks.onAppLanguageChanged(chosen)
             }
         }
+
+        val rowFontStudio = view.findViewById<View>(R.id.row_font_studio)
+        val txtFontStudioValue = view.findViewById<TextView>(R.id.txt_font_studio_value)
+        txtFontStudioValue.text = AntigravityFontManager.summaryLabel(activity)
+        ControlCenterMotion.attachPressScale(rowFontStudio, 0.98f)
+        rowFontStudio.setOnClickListener {
+            ControlCenterMotion.performTickHaptic(it)
+            dialog.dismiss()
+            callbacks.onOpenFontStudio()
+        }
         switchFloatingPill.setOnCheckedChangeListener { v, checked ->
             ControlCenterMotion.performTickHaptic(v)
             prefs.edit().putBoolean("use_floating_pill", checked).apply()
@@ -899,7 +913,7 @@ class ControlCenterSheetController(
             callbacks.onCancelBackupRestore()
         }
 
-        // V2Ray / Proxy (In-App)
+        // V2Ray / Proxy (In-App) — Proxy 2.0
         val txtProxyStatus = view.findViewById<TextView>(R.id.txt_proxy_status)
         val switchProxyEnabled = view.findViewById<Switch>(R.id.switch_proxy_enabled)
         val txtProxyCoreStatus = view.findViewById<TextView>(R.id.txt_proxy_core_status)
@@ -910,8 +924,17 @@ class ControlCenterSheetController(
         val btnProxyScanQr = view.findViewById<View>(R.id.btn_proxy_scan_qr)
         val btnProxySub = view.findViewById<View>(R.id.btn_proxy_sub)
         val btnProxyPing = view.findViewById<View>(R.id.btn_proxy_ping)
+        val btnProxyRefreshSubs = view.findViewById<View>(R.id.btn_proxy_refresh_subs)
+        val btnProxyLogs = view.findViewById<View>(R.id.btn_proxy_logs)
+        val txtProxyQuotaBanner = view.findViewById<TextView>(R.id.txt_proxy_quota_banner)
+        val listProxySubs = view.findViewById<LinearLayout>(R.id.list_proxy_subscriptions)
+        val inputProxySearch = view.findViewById<EditText>(R.id.input_proxy_search)
         val txtProxyProfilesEmpty = view.findViewById<TextView>(R.id.txt_proxy_profiles_empty)
         val listProxyProfiles = view.findViewById<LinearLayout>(R.id.list_proxy_profiles)
+        val switchTlsFragment = view.findViewById<Switch>(R.id.switch_proxy_tls_fragment)
+        val switchBypassIr = view.findViewById<Switch>(R.id.switch_proxy_bypass_ir)
+        val switchBypassLan = view.findViewById<Switch>(R.id.switch_proxy_bypass_lan)
+        val switchAutoFailover = view.findViewById<Switch>(R.id.switch_proxy_auto_failover)
         val switchScopeHub = view.findViewById<Switch>(R.id.switch_proxy_scope_hub)
         val switchScopeDownloads = view.findViewById<Switch>(R.id.switch_proxy_scope_downloads)
         val switchScopeWebView = view.findViewById<Switch>(R.id.switch_proxy_scope_webview)
@@ -919,6 +942,14 @@ class ControlCenterSheetController(
 
         var suppressProxyToggle = false
         var lastPingMs: Long? = null
+        var proxySearchQuery = ""
+
+        fun formatTrafficGb(bytes: Long): String =
+            if (bytes < 1024L * 1024L * 1024L) {
+                String.format(java.util.Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
+            } else {
+                String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+            }
 
         fun refreshProxyUi() {
             if (activity.isFinishing || activity.isDestroyed) return
@@ -926,8 +957,10 @@ class ControlCenterSheetController(
             val coreVer = AntigravityProxyManager.getInstalledCoreVersion() ?: "installed"
             val enabled = AntigravityProxyManager.isEnabled(activity)
             val running = AntigravityProxyManager.isRunning()
-            val profiles = AntigravityProxyManager.listProfiles(activity)
+            val allProfiles = AntigravityProxyManager.listProfiles(activity)
             val active = AntigravityProxyManager.getActiveProfile(activity)
+            val subs = AntigravityProxyManager.listSubscriptions(activity)
+            val quotaBanner = AntigravityProxyManager.getQuotaBanner(activity)
 
             txtProxyCoreStatus.text = if (coreInstalled) {
                 activity.getString(R.string.agy_proxy_core_installed, coreVer)
@@ -937,6 +970,95 @@ class ControlCenterSheetController(
             btnProxyInstallCore.text = activity.getString(
                 if (coreInstalled) R.string.agy_proxy_btn_update_core else R.string.agy_proxy_btn_install_core
             )
+
+            if (quotaBanner.isNotEmpty()) {
+                txtProxyQuotaBanner.visibility = View.VISIBLE
+                txtProxyQuotaBanner.text = quotaBanner
+                txtProxyQuotaBanner.setTextColor(palette.foreground)
+            } else {
+                txtProxyQuotaBanner.visibility = View.GONE
+            }
+
+            if (subs.isNotEmpty()) {
+                listProxySubs.visibility = View.VISIBLE
+                listProxySubs.removeAllViews()
+                for (sub in subs) {
+                    val subRow = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = palette.flatMutedTileDrawable(dp, 10f)
+                        setPadding((10 * dp).toInt(), (7 * dp).toInt(), (8 * dp).toInt(), (7 * dp).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = (4 * dp).toInt() }
+                    }
+                    val infoCol = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    infoCol.addView(TextView(activity).apply {
+                        text = "${sub.name} (${sub.nodeCount})"
+                        textSize = 11.5f
+                        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                        setTextColor(palette.foreground)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    val metaParts = mutableListOf<String>()
+                    if (sub.hasTrafficInfo()) {
+                        val rem = (sub.totalBytes - sub.usedBytes()).coerceAtLeast(0L)
+                        metaParts.add("${formatTrafficGb(rem)} / ${formatTrafficGb(sub.totalBytes)} left")
+                    }
+                    if (sub.expireEpochSec > 0L) {
+                        val daysLeft = ((sub.expireEpochSec * 1000L - System.currentTimeMillis()) / 86_400_000L).toInt()
+                        if (daysLeft >= 0) metaParts.add("${daysLeft}d left") else metaParts.add("Expired")
+                    }
+                    if (metaParts.isEmpty() && sub.infoText.isNotBlank()) {
+                        metaParts.add(sub.infoText)
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        infoCol.addView(TextView(activity).apply {
+                            text = metaParts.joinToString(" · ")
+                            textSize = 10.5f
+                            setTextColor(palette.mutedForeground)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                    }
+                    subRow.addView(infoCol)
+                    subRow.addView(TextView(activity).apply {
+                        text = "↻"
+                        textSize = 14f
+                        setTextColor(palette.foreground)
+                        setPadding((8 * dp).toInt(), (4 * dp).toInt(), (6 * dp).toInt(), (4 * dp).toInt())
+                        setOnClickListener {
+                            ControlCenterMotion.performTickHaptic(it)
+                            showGlassToast(activity.getString(R.string.agy_proxy_sub_refreshing))
+                            activity.lifecycleScope.launch {
+                                val res = AntigravityProxyManager.importSubscription(activity, sub.url, sub.name, sub.id)
+                                res.onSuccess { c -> showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, c)) }
+                                    .onFailure { e -> Toast.makeText(activity, e.message ?: "error", Toast.LENGTH_SHORT).show() }
+                                refreshProxyUi()
+                            }
+                        }
+                    })
+                    subRow.addView(ImageView(activity).apply {
+                        setImageResource(R.drawable.ic_agy_close)
+                        imageTintList = ColorStateList.valueOf(palette.mutedForeground)
+                        val p = (5 * dp).toInt()
+                        setPadding(p, p, p, p)
+                        layoutParams = LinearLayout.LayoutParams((26 * dp).toInt(), (26 * dp).toInt())
+                        setOnClickListener {
+                            AntigravityProxyManager.removeSubscription(activity, sub.id, deleteNodes = true)
+                            refreshProxyUi()
+                        }
+                    })
+                    listProxySubs.addView(subRow)
+                }
+            } else {
+                listProxySubs.visibility = View.GONE
+            }
 
             if (running && active != null) {
                 val ping = lastPingMs ?: active.lastLatencyMs.takeIf { it > 0 }
@@ -971,13 +1093,24 @@ class ControlCenterSheetController(
 
             suppressProxyToggle = true
             switchProxyEnabled.isChecked = enabled
-            suppressProxyToggle = false
-
+            val adv = AntigravityProxyManager.getAdvancedOptions(activity)
+            switchTlsFragment.isChecked = adv.tlsFragmentEnabled
+            switchBypassIr.isChecked = adv.bypassIranEnabled
+            switchBypassLan.isChecked = adv.bypassLanEnabled
+            switchAutoFailover.isChecked = AntigravityProxyManager.isAutoFailoverEnabled(activity)
             val scope = AntigravityProxyManager.getRoutingScope(activity)
             switchScopeHub.isChecked = scope.hubEnabled
             switchScopeDownloads.isChecked = scope.downloadsEnabled
             switchScopeWebView.isChecked = scope.webViewEnabled
             switchScopeTerminal.isChecked = scope.terminalEnabled
+            suppressProxyToggle = false
+
+            inputProxySearch.visibility = if (allProfiles.size > 5) View.VISIBLE else View.GONE
+            val profiles = if (proxySearchQuery.isBlank()) allProfiles else allProfiles.filter {
+                it.name.contains(proxySearchQuery, ignoreCase = true) ||
+                    it.protocol.contains(proxySearchQuery, ignoreCase = true) ||
+                    it.server.contains(proxySearchQuery, ignoreCase = true)
+            }
 
             txtProxyProfilesEmpty.visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
             listProxyProfiles.removeAllViews()
@@ -1021,6 +1154,8 @@ class ControlCenterSheetController(
                 row.setOnLongClickListener {
                     val actions = arrayOf(
                         activity.getString(R.string.agy_proxy_action_copy_uri),
+                        activity.getString(R.string.agy_proxy_action_share_qr),
+                        activity.getString(R.string.agy_proxy_action_edit),
                         activity.getString(R.string.agy_proxy_action_rename),
                         activity.getString(R.string.agy_proxy_action_test_all),
                         activity.getString(R.string.agy_proxy_action_prune_dead)
@@ -1037,6 +1172,35 @@ class ControlCenterSheetController(
                                 showGlassToast(activity.getString(R.string.agy_proxy_toast_uri_copied))
                             }
                             1 -> {
+                                AntigravityDialogHelper.showQrCodeDialog(
+                                    context = activity,
+                                    title = p.name,
+                                    subtitle = "${p.protocol.uppercase()} · ${p.server}:${p.port}",
+                                    qrContent = p.rawConfig,
+                                    onCopy = { uri ->
+                                        callbacks.onCopyText("Proxy URI", uri)
+                                        showGlassToast(activity.getString(R.string.agy_proxy_toast_uri_copied))
+                                    }
+                                )
+                            }
+                            2 -> {
+                                AntigravityDialogHelper.showInputDialog(
+                                    context = activity,
+                                    title = activity.getString(R.string.agy_proxy_action_edit),
+                                    hint = activity.getString(R.string.agy_proxy_dialog_paste_hint),
+                                    initialText = p.rawConfig,
+                                    multiLine = true
+                                ) { edited ->
+                                    val res = AntigravityProxyManager.updateProfileRawConfig(activity, p.id, edited)
+                                    res.onSuccess {
+                                        showGlassToast(activity.getString(R.string.agy_proxy_toast_updated))
+                                        refreshProxyUi()
+                                    }.onFailure { err ->
+                                        Toast.makeText(activity, err.message ?: "invalid", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                            3 -> {
                                 AntigravityDialogHelper.showInputDialog(
                                     context = activity,
                                     title = activity.getString(R.string.agy_proxy_action_rename),
@@ -1051,10 +1215,10 @@ class ControlCenterSheetController(
                                     }
                                 }
                             }
-                            2 -> {
-                                showGlassToast(activity.getString(R.string.agy_proxy_btn_ping) + "…")
+                            4 -> {
+                                showGlassToast(activity.getString(R.string.agy_proxy_ping_real_running))
                                 activity.lifecycleScope.launch {
-                                    val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
+                                    val fastest = AntigravityProxyManager.testAllProfilesRealDelayAndPickFastest(activity)
                                     if (fastest != null) {
                                         AntigravityProxyManager.setActiveProfileId(activity, fastest.id)
                                         lastPingMs = fastest.lastLatencyMs
@@ -1067,7 +1231,7 @@ class ControlCenterSheetController(
                                     refreshProxyUi()
                                 }
                             }
-                            3 -> {
+                            5 -> {
                                 val removed = AntigravityProxyManager.removeUnreachableProfiles(activity)
                                 val msg = if (removed > 0) {
                                     activity.getString(R.string.agy_proxy_toast_pruned, removed)
@@ -1106,7 +1270,7 @@ class ControlCenterSheetController(
                 })
                 row.addView(textCol)
 
-                // Color-coded Latency Pill Badge (QoL!)
+                // Color-coded Latency Pill Badge
                 val latLabel: String?
                 val latTint: Int?
                 when {
@@ -1165,10 +1329,45 @@ class ControlCenterSheetController(
             }
         }
 
+        inputProxySearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                proxySearchQuery = s?.toString()?.trim().orEmpty()
+                refreshProxyUi()
+            }
+        })
+
         fun addRawConfigAndRefresh(raw: String) {
-            val res = AntigravityProxyManager.addProfileFromRaw(activity, raw)
-            res.onSuccess { p ->
-                showGlassToast(activity.getString(R.string.agy_proxy_toast_added, p.name))
+            val trimmed = raw.trim()
+            if ((trimmed.startsWith("https://", true) || trimmed.startsWith("http://", true)) &&
+                !trimmed.contains('\n') &&
+                AntigravityProxyManager.extractShareableProxyInputs(trimmed).isEmpty()
+            ) {
+                showGlassToast(activity.getString(R.string.agy_proxy_sub_refreshing))
+                activity.lifecycleScope.launch {
+                    val res = AntigravityProxyManager.importSubscription(activity, trimmed)
+                    res.onSuccess { count ->
+                        showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, count))
+                    }.onFailure { err ->
+                        Toast.makeText(activity, activity.getString(R.string.agy_proxy_toast_failed, err.message ?: "error"), Toast.LENGTH_LONG).show()
+                    }
+                    refreshProxyUi()
+                }
+                return
+            }
+
+            val res = AntigravityProxyManager.addProfilesFromBulkText(activity, trimmed)
+            res.onSuccess { bulk ->
+                val msg = when {
+                    bulk.addedCount == 1 && bulk.skippedInfoCount == 0 && bulk.firstAdded != null ->
+                        activity.getString(R.string.agy_proxy_toast_added, bulk.firstAdded.name)
+                    bulk.skippedInfoCount > 0 ->
+                        activity.getString(R.string.agy_proxy_toast_bulk_added_info, bulk.addedCount, bulk.skippedInfoCount)
+                    else ->
+                        activity.getString(R.string.agy_proxy_toast_bulk_added, bulk.addedCount)
+                }
+                showGlassToast(msg)
                 refreshProxyUi()
             }.onFailure { err ->
                 Toast.makeText(
@@ -1275,12 +1474,11 @@ class ControlCenterSheetController(
         btnProxyPaste.setOnClickListener {
             val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString()?.trim().orEmpty()
-            val prefill = if (clipText.startsWith("vless://", true) ||
-                clipText.startsWith("vmess://", true) ||
-                clipText.startsWith("trojan://", true) ||
-                clipText.startsWith("ss://", true) ||
+            val hasProxyOrSub = AntigravityProxyManager.extractShareableProxyInputs(clipText).isNotEmpty() ||
+                clipText.startsWith("https://", true) ||
+                clipText.startsWith("http://", true) ||
                 clipText.startsWith("{")
-            ) clipText else ""
+            val prefill = if (hasProxyOrSub) clipText else ""
             AntigravityDialogHelper.showInputDialog(
                 context = activity,
                 title = activity.getString(R.string.agy_proxy_dialog_paste_title),
@@ -1290,6 +1488,26 @@ class ControlCenterSheetController(
             ) { raw ->
                 addRawConfigAndRefresh(raw)
             }
+        }
+
+        btnProxyRefreshSubs.setOnClickListener {
+            ControlCenterMotion.performTickHaptic(it)
+            showGlassToast(activity.getString(R.string.agy_proxy_sub_refreshing))
+            activity.lifecycleScope.launch {
+                val res = AntigravityProxyManager.refreshAllSubscriptions(activity)
+                res.onSuccess { count ->
+                    showGlassToast(activity.getString(R.string.agy_proxy_toast_sub_added, count))
+                }.onFailure { err ->
+                    Toast.makeText(activity, err.message ?: "error", Toast.LENGTH_SHORT).show()
+                }
+                refreshProxyUi()
+            }
+        }
+
+        btnProxyLogs.setOnClickListener {
+            ControlCenterMotion.performTickHaptic(it)
+            dialog.dismiss()
+            callbacks.onShowLogsTab(1)
         }
 
         btnProxyScanQr.setOnClickListener {
@@ -1328,8 +1546,9 @@ class ControlCenterSheetController(
 
         fun runBatchPingAndSelectFastest() {
             btnProxyPing.isEnabled = false
+            showGlassToast(activity.getString(R.string.agy_proxy_ping_real_running))
             activity.lifecycleScope.launch {
-                val fastest = AntigravityProxyManager.testAllProfilesLatencyAndPickFastest(activity)
+                val fastest = AntigravityProxyManager.testAllProfilesRealDelayAndPickFastest(activity)
                 btnProxyPing.isEnabled = true
                 if (fastest != null) {
                     lastPingMs = fastest.lastLatencyMs
@@ -1384,6 +1603,45 @@ class ControlCenterSheetController(
         btnProxyPing.setOnLongClickListener {
             runBatchPingAndSelectFastest()
             true
+        }
+
+        fun saveAdvAndRestartIfRunning(updated: ProxyAdvancedOptions) {
+            AntigravityProxyManager.setAdvancedOptions(activity, updated)
+            if (AntigravityProxyManager.isRunning()) {
+                activity.lifecycleScope.launch {
+                    val res = AntigravityProxyManager.start(activity)
+                    if (res.isFailure) {
+                        Toast.makeText(activity, res.exceptionOrNull()?.message ?: "Xray restart failed", Toast.LENGTH_SHORT).show()
+                    }
+                    refreshProxyUi()
+                }
+            }
+        }
+
+        switchTlsFragment.setOnCheckedChangeListener { v, checked ->
+            if (suppressProxyToggle) return@setOnCheckedChangeListener
+            ControlCenterMotion.performTickHaptic(v)
+            saveAdvAndRestartIfRunning(AntigravityProxyManager.getAdvancedOptions(activity).copy(tlsFragmentEnabled = checked))
+        }
+        switchBypassIr.setOnCheckedChangeListener { v, checked ->
+            if (suppressProxyToggle) return@setOnCheckedChangeListener
+            ControlCenterMotion.performTickHaptic(v)
+            saveAdvAndRestartIfRunning(AntigravityProxyManager.getAdvancedOptions(activity).copy(bypassIranEnabled = checked))
+        }
+        switchBypassLan.setOnCheckedChangeListener { v, checked ->
+            if (suppressProxyToggle) return@setOnCheckedChangeListener
+            ControlCenterMotion.performTickHaptic(v)
+            saveAdvAndRestartIfRunning(AntigravityProxyManager.getAdvancedOptions(activity).copy(bypassLanEnabled = checked))
+        }
+        switchAutoFailover.setOnCheckedChangeListener { v, checked ->
+            if (suppressProxyToggle) return@setOnCheckedChangeListener
+            ControlCenterMotion.performTickHaptic(v)
+            AntigravityProxyManager.setAutoFailoverEnabled(activity, checked)
+            if (checked && AntigravityProxyManager.isRunning()) {
+                AntigravityProxyManager.startFailoverWatchdog(activity)
+            } else if (!checked) {
+                AntigravityProxyManager.stopFailoverWatchdog()
+            }
         }
 
         fun saveScopeAndApply(updated: ProxyRoutingScope, hubChanged: Boolean, webViewChanged: Boolean) {
@@ -1524,6 +1782,13 @@ class ControlCenterSheetController(
             }
         }
 
+        // QoL: 1-tap Endpoint Switcher on endpoint pill
+        txtEndpoint.setOnClickListener {
+            ControlCenterMotion.performTickHaptic(it)
+            dialog.dismiss()
+            callbacks.onOpenEndpointSwitcher()
+        }
+
         // QoL: Tap status pane to copy live runtime summary
         ControlCenterMotion.attachPressScale(cardStatusPane, 0.985f)
         cardStatusPane.setOnClickListener {
@@ -1603,15 +1868,17 @@ class ControlCenterSheetController(
                 Toast.makeText(activity, activity.getString(R.string.agy_toast_install_running), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_dialog_reinstall_title)
-                .setMessage(R.string.agy_dialog_reinstall_msg)
-                .setPositiveButton(R.string.agy_dialog_reinstall_btn) { _, _ ->
+            AntigravityDialogHelper.showConfirmDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_dialog_reinstall_title),
+                message = activity.getString(R.string.agy_dialog_reinstall_msg),
+                positiveLabel = activity.getString(R.string.agy_dialog_reinstall_btn),
+                destructive = true,
+                onConfirm = {
                     dialog.dismiss()
                     callbacks.onReinstallCliConfirmed()
                 }
-                .setNegativeButton(R.string.agy_btn_cancel, null)
-            AntigravityDialogHelper.showThemed(b, activity, destructive = true)
+            )
         }
 
         view.findViewById<View>(R.id.sheet_btn_check_update).setOnClickListener {
@@ -1654,15 +1921,17 @@ class ControlCenterSheetController(
 
         view.findViewById<View>(R.id.sheet_btn_phantom_fix).setOnClickListener {
             val cmd = "adb shell \"/system/bin/device_config put activity_manager max_phantom_processes 2147483647\""
-            val b = AntigravityDialogHelper.builder(activity)
-                .setTitle(R.string.agy_dialog_phantom_title)
-                .setMessage(activity.getString(R.string.agy_dialog_phantom_msg, cmd))
-                .setPositiveButton(R.string.agy_dialog_phantom_btn) { _, _ ->
+            AntigravityDialogHelper.showConfirmDialog(
+                context = activity,
+                title = activity.getString(R.string.agy_dialog_phantom_title),
+                message = activity.getString(R.string.agy_dialog_phantom_msg, cmd),
+                positiveLabel = activity.getString(R.string.agy_dialog_phantom_btn),
+                negativeLabel = activity.getString(R.string.agy_btn_close),
+                onConfirm = {
                     callbacks.onCopyText("Phantom Process Fix", cmd)
                     showGlassToast(activity.getString(R.string.agy_toast_phantom_copied))
                 }
-                .setNegativeButton(R.string.agy_btn_close, null)
-            AntigravityDialogHelper.showThemed(b, activity)
+            )
         }
 
         view.findViewById<View>(R.id.sheet_btn_export_diagnostics).setOnClickListener {
@@ -1860,7 +2129,7 @@ class ControlCenterSheetController(
                 }
             }
             col.addView(TextView(activity).apply {
-                text = "\u200E${acct.email}\u200E"
+                text = "\u200E${acct.displayTitle()}\u200E"
                 setTextColor(palette.foreground)
                 textSize = 12.5f
                 setTypeface(Typeface.DEFAULT, if (acct.isActive) Typeface.BOLD else Typeface.NORMAL)
@@ -1868,6 +2137,52 @@ class ControlCenterSheetController(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.MIDDLE
             })
+            row.setOnLongClickListener {
+                val actions = buildList {
+                    add(activity.getString(R.string.agy_account_action_nickname))
+                    if (inCooldown) add(activity.getString(R.string.agy_account_action_clear_cooldown))
+                }.toTypedArray()
+                AntigravityDialogHelper.showChoiceDialog(
+                    context = activity,
+                    title = acct.displayTitle(),
+                    items = actions
+                ) { which ->
+                    when (which) {
+                        0 -> {
+                            AntigravityDialogHelper.showInputDialog(
+                                context = activity,
+                                title = activity.getString(R.string.agy_account_action_nickname),
+                                hint = activity.getString(R.string.agy_account_nickname_hint),
+                                initialText = acct.nickname
+                            ) { nick ->
+                                activity.lifecycleScope.launch {
+                                    withContext(Dispatchers.IO) { accountManager.setAccountNickname(acct.id, nick) }
+                                    val (updated, diskEmail) = withContext(Dispatchers.IO) {
+                                        accountManager.listAccounts() to accountManager.getActiveEmail()
+                                    }
+                                    if (!activity.isFinishing && !activity.isDestroyed) {
+                                        renderAccountsInSheet(palette, txtActiveAccount, summaryAccounts, container, updated, dialog, diskEmail, styleSummaryPill, showGlassToast)
+                                        showGlassToast(activity.getString(R.string.agy_account_toast_nickname_saved))
+                                    }
+                                }
+                            }
+                        }
+                        1 -> {
+                            activity.lifecycleScope.launch {
+                                withContext(Dispatchers.IO) { accountManager.clearAccountCooldown(acct.id) }
+                                val (updated, diskEmail) = withContext(Dispatchers.IO) {
+                                    accountManager.listAccounts() to accountManager.getActiveEmail()
+                                }
+                                if (!activity.isFinishing && !activity.isDestroyed) {
+                                    renderAccountsInSheet(palette, txtActiveAccount, summaryAccounts, container, updated, dialog, diskEmail, styleSummaryPill, showGlassToast)
+                                    showGlassToast(activity.getString(R.string.agy_account_toast_cooldown_cleared))
+                                }
+                            }
+                        }
+                    }
+                }
+                true
+            }
 
             val subLabel: String?
             val subColor: Int
@@ -1929,10 +2244,13 @@ class ControlCenterSheetController(
                         marginStart = (4 * dp).toInt()
                     }
                     setOnClickListener {
-                        val b = AntigravityDialogHelper.builder(activity)
-                            .setTitle(R.string.agy_confirm_delete_account_title)
-                            .setMessage(activity.getString(R.string.agy_confirm_delete_account_msg, acct.email))
-                            .setPositiveButton(R.string.agy_btn_remove) { _, _ ->
+                        AntigravityDialogHelper.showConfirmDialog(
+                            context = activity,
+                            title = activity.getString(R.string.agy_confirm_delete_account_title),
+                            message = activity.getString(R.string.agy_confirm_delete_account_msg, acct.email),
+                            positiveLabel = activity.getString(R.string.agy_btn_remove),
+                            destructive = true,
+                            onConfirm = {
                                 activity.lifecycleScope.launch {
                                     val removed = withContext(Dispatchers.IO) { accountManager.removeAccount(acct.id) }
                                     if (removed && !activity.isFinishing && !activity.isDestroyed) {
@@ -1956,8 +2274,7 @@ class ControlCenterSheetController(
                                     }
                                 }
                             }
-                            .setNegativeButton(R.string.agy_btn_cancel, null)
-                        AntigravityDialogHelper.showThemed(b, activity, destructive = true)
+                        )
                     }
                 }
                 row.addView(btnDelete)

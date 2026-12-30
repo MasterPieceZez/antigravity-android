@@ -12,7 +12,6 @@ import android.os.StatFs
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -674,28 +673,40 @@ object BugReportManager {
             }
             root.addView(info)
 
+            val agy = AgyPalette.resolve(activity)
             val noteInput = EditText(activity).apply {
                 hint = activity.getString(R.string.agy_bug_note_hint)
                 setText(existingPayload?.optString("user_note").orEmpty())
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 maxLines = 3
-                setTextColor(palette.textPrimary)
-                setHintTextColor(palette.textSecondary)
+                setTextColor(agy.foreground)
+                setHintTextColor(agy.mutedForeground)
+                background = agy.fastPickDrawable(dp, focused = false)
+                setPadding(d(12), d(10), d(12), d(10))
                 textSize = 12.5f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = d(8)
+                    bottomMargin = d(8)
+                }
             }
             root.addView(noteInput)
 
-            val chkModel = CheckBox(activity).apply {
+            val chkModel = AgySwitch(activity).apply {
                 text = activity.getString(R.string.agy_bug_chk_model)
                 isChecked = true
-                setTextColor(palette.textPrimary)
-                textSize = 12f
+                setTextColor(agy.foreground)
+                textSize = 12.5f
+                applyPalette(agy)
             }
-            val chkLogs = CheckBox(activity).apply {
+            val chkLogs = AgySwitch(activity).apply {
                 text = activity.getString(R.string.agy_bug_chk_logs)
                 isChecked = true
-                setTextColor(palette.textPrimary)
-                textSize = 12f
+                setTextColor(agy.foreground)
+                textSize = 12.5f
+                applyPalette(agy)
             }
             root.addView(chkModel)
             root.addView(chkLogs)

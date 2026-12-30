@@ -2,6 +2,7 @@ package com.termux.app
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
@@ -14,7 +15,46 @@ data class ProxyProfile(
     val server: String,
     val port: Int,
     val lastLatencyMs: Long = -1L,
-    val addedAt: Long = 0L
+    val addedAt: Long = 0L,
+    val subscriptionId: String? = null
+)
+
+data class ProxySubscription(
+    val id: String,
+    val name: String,
+    val url: String,
+    val lastUpdatedAt: Long = 0L,
+    val nodeCount: Int = 0,
+    val uploadBytes: Long = -1L,
+    val downloadBytes: Long = -1L,
+    val totalBytes: Long = -1L,
+    val expireEpochSec: Long = -1L,
+    val infoText: String = ""
+) {
+    fun usedBytes(): Long =
+        if (uploadBytes >= 0L || downloadBytes >= 0L) {
+            uploadBytes.coerceAtLeast(0L) + downloadBytes.coerceAtLeast(0L)
+        } else -1L
+
+    fun hasTrafficInfo(): Boolean = totalBytes > 0L && usedBytes() >= 0L
+}
+
+data class SubscriptionUserInfo(
+    val uploadBytes: Long = -1L,
+    val downloadBytes: Long = -1L,
+    val totalBytes: Long = -1L,
+    val expireEpochSec: Long = -1L
+)
+
+data class ProxyAdvancedOptions(
+    val tlsFragmentEnabled: Boolean = false,
+    val bypassIranEnabled: Boolean = false,
+    val bypassLanEnabled: Boolean = true
+)
+
+data class BulkProxyParseResult(
+    val links: List<String>,
+    val infoBanner: String? = null
 )
 
 data class ProxyRoutingScope(
@@ -119,10 +159,13 @@ object V2RayConfigBuilder {
         }
     }
 
+    @JvmOverloads
     fun buildFullXrayConfigJson(
         rawConfig: String,
         socksPort: Int = DEFAULT_SOCKS_PORT,
-        httpPort: Int = DEFAULT_HTTP_PORT
+        httpPort: Int = DEFAULT_HTTP_PORT,
+        options: ProxyAdvancedOptions = ProxyAdvancedOptions(),
+        assetDir: File? = null
     ): Result<String> {
         val trimmed = rawConfig.trim()
         return runCatching {
@@ -138,7 +181,8 @@ object V2RayConfigBuilder {
                 if (!root.has("log")) {
                     root.put("log", JSONObject().put("loglevel", "warning"))
                 }
-                ensurePrivateBypassRouting(root)
+                applyAdvancedOptions(root, options, assetDir)
+                ensurePrivateBypassRouting(root, options, assetDir)
                 return@runCatching root.toString(2)
             }
 
@@ -157,25 +201,207 @@ object V2RayConfigBuilder {
                 .put("dns", buildDefaultDnsObject())
                 .put("inbounds", inbounds)
                 .put("outbounds", outbounds)
-            ensurePrivateBypassRouting(root)
+            applyAdvancedOptions(root, options, assetDir)
+            ensurePrivateBypassRouting(root, options, assetDir)
             root.toString(2)
         }
     }
 
-    fun parseSubscriptionBody(body: String): List<String> {
-        val trimmed = body.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val decoded = if (containsSupportedUri(trimmed)) {
+    /**
+     * Builds a single lightweight Xray config that exposes one local HTTP inbound per profile
+     * (127.0.0.1:(basePort + index)) routed strictly to that node's outbound, enabling fast
+     * concurrent real-delay HTTP probing across all nodes in a single Xray process.
+     */
+    fun buildMultiNodeLatencyConfigJson(
+        profiles: List<ProxyProfile>,
+        basePort: Int = 20900,
+        options: ProxyAdvancedOptions = ProxyAdvancedOptions()
+    ): Pair<String, Map<String, Int>> {
+        val inbounds = JSONArray()
+        val outbounds = JSONArray()
+        val rules = JSONArray()
+        val portById = LinkedHashMap<String, Int>()
+
+        var idx = 0
+        for (p in profiles) {
+            val outbound = parseShareLinkOrJson(p.rawConfig).getOrNull()?.outboundJson ?: continue
+            flattenLegacyOutbound(outbound)
+            val tag = "node_$idx"
+            val inTag = "in_$idx"
+            val port = basePort + idx
+            outbound.put("tag", tag)
+            if (options.tlsFragmentEnabled) {
+                attachFragmentDialer(outbound)
+            }
+            outbounds.put(outbound)
+            inbounds.put(
+                JSONObject()
+                    .put("tag", inTag)
+                    .put("listen", "127.0.0.1")
+                    .put("port", port)
+                    .put("protocol", "http")
+                    .put("settings", JSONObject())
+            )
+            rules.put(
+                JSONObject()
+                    .put("type", "field")
+                    .put("inboundTag", JSONArray().put(inTag))
+                    .put("outboundTag", tag)
+            )
+            portById[p.id] = port
+            idx++
+        }
+        if (options.tlsFragmentEnabled) {
+            outbounds.put(buildFragmentOutbound())
+        }
+        outbounds.put(
+            JSONObject()
+                .put("tag", "direct")
+                .put("protocol", "freedom")
+                .put("settings", JSONObject())
+        )
+        val root = JSONObject()
+            .put("log", JSONObject().put("loglevel", "error"))
+            .put("dns", buildDefaultDnsObject())
+            .put("inbounds", inbounds)
+            .put("outbounds", outbounds)
+            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
+        return root.toString() to portById
+    }
+
+    fun parseSubscriptionUserinfo(header: String?): SubscriptionUserInfo? {
+        if (header.isNullOrBlank()) return null
+        var upload = -1L
+        var download = -1L
+        var total = -1L
+        var expire = -1L
+        for (part in header.split(';', ',')) {
+            val kv = part.trim().split('=', limit = 2)
+            if (kv.size != 2) continue
+            val k = kv[0].trim().lowercase(Locale.US)
+            val v = kv[1].trim().toLongOrNull() ?: continue
+            when (k) {
+                "upload" -> upload = v
+                "download" -> download = v
+                "total" -> total = v
+                "expire" -> expire = v
+            }
+        }
+        if (upload < 0L && download < 0L && total < 0L && expire < 0L) return null
+        return SubscriptionUserInfo(upload, download, total, expire)
+    }
+
+    private val QUOTA_INFO_KEYWORDS = listOf(
+        "باقیمانده", "باقی مانده", "حجم", "انقضا", "اشتراک", "روز", "گیگ", "ترافیک", "مصرف",
+        "remaining", "expire", "expired", "traffic", "quota", "data left", "days left", "gb left",
+        "status:", "📊", "⏳", "📅", "🗓", "🔋", "♾"
+    )
+
+    private val DUMMY_HOSTS = setOf(
+        "127.0.0.1", "0.0.0.0", "localhost", "::1", "example.com", "invalid", "status", "info"
+    )
+
+    /**
+     * Detects Marzban / 3x-ui / Hiddify placeholder "info nodes" (e.g. `vless://0000...@127.0.0.1:443#📊 باقیمانده: 20 GB`)
+     * so we never auto-select a dead info node as the active proxy and can surface its quota text cleanly.
+     */
+    fun isDummyInfoNode(parsed: ParsedProxyConfig): Boolean {
+        val hostLower = parsed.server.trim().lowercase(Locale.US)
+        val nameLower = parsed.name.trim().lowercase(Locale.US)
+        val hasQuotaHint = QUOTA_INFO_KEYWORDS.any { nameLower.contains(it) }
+        if (hostLower in DUMMY_HOSTS || parsed.port <= 1) return true
+        val settings = parsed.outboundJson.optJSONObject("settings")
+        val id = settings?.optString("id", "").orEmpty().trim()
+        val isZeroUuid = id.equals("00000000-0000-0000-0000-000000000000", ignoreCase = true) ||
+            (id.isNotEmpty() && id.all { it == '0' || it == '-' })
+        if (isZeroUuid && (hasQuotaHint || parsed.port == 80 || hostLower == "1.1.1.1" || hostLower == "8.8.8.8")) {
+            return true
+        }
+        if (hasQuotaHint && (hostLower == "1.1.1.1" || hostLower == "8.8.8.8" || hostLower.startsWith("127.") || hostLower.startsWith("0."))) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * Extracts all V2Ray/Xray share links (or a single Xray JSON config) from arbitrary multi-line,
+     * Base64-encoded, or mixed Persian/emoji text — preserving spaces inside `#remarks` and capturing
+     * any plain-text subscription/quota header lines.
+     */
+    fun extractBulkProxyInputs(rawText: String): BulkProxyParseResult {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return BulkProxyParseResult(emptyList(), null)
+
+        if (trimmed.startsWith("{") && trimmed.contains("\"outbounds\"")) {
+            return if (parseShareLinkOrJson(trimmed).isSuccess) {
+                BulkProxyParseResult(listOf(trimmed), null)
+            } else {
+                BulkProxyParseResult(emptyList(), null)
+            }
+        }
+
+        val expanded = if (containsSupportedUri(trimmed)) {
             trimmed
         } else {
-            runCatching { decodeBase64Flexible(trimmed) }.getOrDefault(trimmed)
+            val decoded = runCatching { decodeBase64Flexible(trimmed) }.getOrNull().orEmpty()
+            if (containsSupportedUri(decoded)) decoded else trimmed
         }
-        return decoded.lineSequence()
-            .map { it.trim() }
-            .filter { line -> SUPPORTED_SCHEMES.any { line.lowercase(Locale.US).startsWith(it) } }
-            .distinct()
-            .toList()
+
+        val schemeSplitRegex = Regex("(?i)(?=(?<![A-Za-z0-9+.-])(?:vless|vmess|trojan|ss)://)")
+        val schemeStartRegex = Regex("(?i)^(?:vless|vmess|trojan|ss)://")
+        val found = LinkedHashSet<String>()
+        val infoCandidates = mutableListOf<String>()
+
+        for (rawLine in expanded.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+
+            if (!containsSupportedUri(line)) {
+                val lowerLine = line.lowercase(Locale.US)
+                if (QUOTA_INFO_KEYWORDS.any { lowerLine.contains(it) } ||
+                    lowerLine.contains("gb") || lowerLine.contains("mb") || lowerLine.contains("tb")
+                ) {
+                    infoCandidates.add(line)
+                }
+                continue
+            }
+
+            // A line might have prefix text before the first URI or multiple URIs on the same line
+            val segments = line.split(schemeSplitRegex)
+            for (seg in segments) {
+                val s = seg.trim().trimEnd(',', ';', '"', '\'', '>')
+                if (schemeStartRegex.containsMatchIn(s)) {
+                    // Preserve spaces inside #fragment (common for Persian/emoji node remarks),
+                    // but trim trailing prose if there's no fragment and whitespace appears after host/query.
+                    val cleaned = if (s.contains('#')) {
+                        val beforeHash = s.substringBefore('#').trim()
+                        val afterHash = s.substringAfter('#').trim()
+                        if (beforeHash.any { it.isWhitespace() }) {
+                            beforeHash.takeWhile { !it.isWhitespace() && it != '<' && it != '>' && it != '"' }
+                        } else {
+                            "$beforeHash#$afterHash"
+                        }
+                    } else {
+                        s.takeWhile { !it.isWhitespace() && it != '<' && it != '>' && it != '"' }
+                    }
+                    if (cleaned.length > 10) {
+                        found.add(cleaned)
+                    }
+                } else if (s.isNotEmpty()) {
+                    val lowerS = s.lowercase(Locale.US)
+                    if (QUOTA_INFO_KEYWORDS.any { lowerS.contains(it) }) {
+                        infoCandidates.add(s)
+                    }
+                }
+            }
+        }
+
+        val banner = infoCandidates.take(2).joinToString(" · ").take(160).ifBlank { null }
+        return BulkProxyParseResult(found.toList(), banner)
     }
+
+    fun parseSubscriptionBody(body: String): List<String> =
+        extractBulkProxyInputs(body).links
 
     private fun containsSupportedUri(text: String): Boolean {
         val lower = text.lowercase(Locale.US)
@@ -220,7 +446,67 @@ object V2RayConfigBuilder {
         return JSONArray().put(socks).put(http)
     }
 
-    private fun ensurePrivateBypassRouting(root: JSONObject) {
+    private fun buildFragmentOutbound(): JSONObject = JSONObject()
+        .put("tag", "fragment")
+        .put("protocol", "freedom")
+        .put(
+            "settings",
+            JSONObject().put(
+                "fragment",
+                JSONObject()
+                    .put("packets", "tlshello")
+                    .put("length", "10-20")
+                    .put("interval", "10-20")
+            )
+        )
+        .put(
+            "streamSettings",
+            JSONObject().put(
+                "sockopt",
+                JSONObject().put("tcpNoDelay", true)
+            )
+        )
+
+    private fun attachFragmentDialer(outbound: JSONObject) {
+        val proto = outbound.optString("protocol").lowercase(Locale.US)
+        if (proto == "freedom" || proto == "blackhole" || proto == "dns") return
+        val stream = outbound.optJSONObject("streamSettings") ?: JSONObject().also {
+            outbound.put("streamSettings", it)
+        }
+        val sockopt = stream.optJSONObject("sockopt") ?: JSONObject().also {
+            stream.put("sockopt", it)
+        }
+        if (sockopt.optString("dialerProxy").isBlank()) {
+            sockopt.put("dialerProxy", "fragment")
+        }
+    }
+
+    private fun applyAdvancedOptions(
+        root: JSONObject,
+        options: ProxyAdvancedOptions,
+        @Suppress("UNUSED_PARAMETER") assetDir: File?
+    ) {
+        if (!options.tlsFragmentEnabled) return
+        val outbounds = root.optJSONArray("outbounds") ?: return
+        val first = outbounds.optJSONObject(0) ?: return
+        attachFragmentDialer(first)
+        var hasFragment = false
+        for (i in 0 until outbounds.length()) {
+            if (outbounds.optJSONObject(i)?.optString("tag") == "fragment") {
+                hasFragment = true
+                break
+            }
+        }
+        if (!hasFragment) {
+            outbounds.put(buildFragmentOutbound())
+        }
+    }
+
+    private fun ensurePrivateBypassRouting(
+        root: JSONObject,
+        options: ProxyAdvancedOptions = ProxyAdvancedOptions(),
+        assetDir: File? = null
+    ) {
         val outbounds = root.optJSONArray("outbounds")
         var directTag = "direct"
         if (outbounds != null) {
@@ -250,6 +536,32 @@ object V2RayConfigBuilder {
                 outbounds.optJSONObject(i)?.let { flattenLegacyOutbound(it) }
             }
         }
+
+        val hasGeoIp = assetDir?.let { File(it, "geoip.dat").isFile } == true
+        val hasGeoSite = assetDir?.let { File(it, "geosite.dat").isFile } == true
+
+        fun buildIranDirectRules(): List<JSONObject> {
+            if (!options.bypassIranEnabled) return emptyList()
+            val list = mutableListOf<JSONObject>()
+            val domains = JSONArray().put("regexp:.*\\.ir$")
+            if (hasGeoSite) domains.put("geosite:ir")
+            list.add(
+                JSONObject()
+                    .put("type", "field")
+                    .put("domain", domains)
+                    .put("outboundTag", directTag)
+            )
+            if (hasGeoIp) {
+                list.add(
+                    JSONObject()
+                        .put("type", "field")
+                        .put("ip", JSONArray().put("geoip:ir"))
+                        .put("outboundTag", directTag)
+                )
+            }
+            return list
+        }
+
         if (root.has("routing")) {
             val routing = root.optJSONObject("routing") ?: return
             val existingRules = routing.optJSONArray("rules") ?: JSONArray()
@@ -258,6 +570,7 @@ object V2RayConfigBuilder {
                 .put("ip", JSONArray().put("127.0.0.0/8").put("::1/128"))
                 .put("outboundTag", directTag)
             val merged = JSONArray().put(loopbackRule)
+            for (r in buildIranDirectRules()) merged.put(r)
             for (i in 0 until existingRules.length()) {
                 merged.put(existingRules.get(i))
             }
@@ -267,18 +580,24 @@ object V2RayConfigBuilder {
         val privateIps = JSONArray()
             .put("127.0.0.0/8")
             .put("::1/128")
-            .put("10.0.0.0/8")
-            .put("172.16.0.0/12")
-            .put("192.168.0.0/16")
-        val rule = JSONObject()
-            .put("type", "field")
-            .put("ip", privateIps)
-            .put("outboundTag", directTag)
+        if (options.bypassLanEnabled) {
+            privateIps
+                .put("10.0.0.0/8")
+                .put("172.16.0.0/12")
+                .put("192.168.0.0/16")
+        }
+        val rules = JSONArray().put(
+            JSONObject()
+                .put("type", "field")
+                .put("ip", privateIps)
+                .put("outboundTag", directTag)
+        )
+        for (r in buildIranDirectRules()) rules.put(r)
         root.put(
             "routing",
             JSONObject()
-                .put("domainStrategy", "AsIs")
-                .put("rules", JSONArray().put(rule))
+                .put("domainStrategy", if (options.bypassIranEnabled) "IPIfNonMatch" else "AsIs")
+                .put("rules", rules)
         )
     }
 

@@ -12,7 +12,9 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.termux.R
+import java.io.File
 import com.termux.shared.logger.Logger
 import com.termux.shared.termux.terminal.TermuxTerminalSessionClientBase
 import com.termux.shared.termux.terminal.io.BellHandler
@@ -41,7 +43,11 @@ class EmbeddedTerminalController(
 
     private var terminalTextSize = 28
     private var ctrlArmed = false
+    private var ctrlLocked = false
+    private var lastCtrlTapMs = 0L
     private var altArmed = false
+    private var altLocked = false
+    private var lastAltTapMs = 0L
     private var ctrlKeyBtn: TextView? = null
     private var altKeyBtn: TextView? = null
     private var termTabsRow: LinearLayout? = null
@@ -154,6 +160,7 @@ class EmbeddedTerminalController(
             override fun onLongPress(event: MotionEvent?): Boolean = false
 
             override fun readControlKey(): Boolean {
+                if (ctrlLocked) return true
                 val v = ctrlArmed
                 if (v) {
                     ctrlArmed = false
@@ -163,6 +170,7 @@ class EmbeddedTerminalController(
             }
 
             override fun readAltKey(): Boolean {
+                if (altLocked) return true
                 val v = altArmed
                 if (v) {
                     altArmed = false
@@ -207,6 +215,65 @@ class EmbeddedTerminalController(
         }
 
         buildExtraKeys()
+        applyThemeAndFont()
+    }
+
+    fun applyThemeAndFont() {
+        val agy = AgyPalette.resolve(activity)
+        val monoTf = AntigravityFontManager.resolveTerminalTypeface(activity)
+        terminalView.setTypeface(monoTf)
+        terminalContainer.setBackgroundColor(agy.background)
+        buildExtraKeys()
+        refreshTabs()
+    }
+
+    fun openDirectory(dir: File) {
+        show()
+        val safePath = dir.absolutePath.replace("'", "'\"'\"'")
+        terminalView.currentSession?.write("cd '$safePath'\n")
+    }
+
+    fun copyVisibleOutput() {
+        val text = runCatching {
+            val emu = terminalView.mEmulator ?: return
+            emu.screen.getTranscriptTextWithoutJoinedLines()?.trim().orEmpty()
+        }.getOrDefault("")
+        if (text.isEmpty()) {
+            Toast.makeText(activity, activity.getString(R.string.agy_terminal_output_empty), Toast.LENGTH_SHORT).show()
+            return
+        }
+        onCopyText("Antigravity Terminal Output", text.takeLast(16_000))
+        Toast.makeText(activity, activity.getString(R.string.agy_terminal_output_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showSnippetsPicker() {
+        val snippets = SnippetStore.listTerminalSnippets(activity)
+        val labels = (snippets.map { "${it.title}  ·  ${it.body.trim().take(28)}" } +
+            activity.getString(R.string.agy_snippet_add_new)).toTypedArray()
+        AntigravityDialogHelper.showChoiceDialog(
+            context = activity,
+            title = activity.getString(R.string.agy_terminal_snippets_title),
+            items = labels
+        ) { which ->
+            if (which < snippets.size) {
+                val cmd = snippets[which].body
+                terminalView.currentSession?.write(if (cmd.endsWith("\n")) cmd else "$cmd\n")
+            } else {
+                AntigravityDialogHelper.showInputDialog(
+                    context = activity,
+                    title = activity.getString(R.string.agy_snippet_add_cmd_title),
+                    hint = activity.getString(R.string.agy_snippet_add_cmd_hint),
+                    multiLine = false
+                ) { raw ->
+                    val cmd = raw.trim()
+                    if (cmd.isNotEmpty()) {
+                        val title = cmd.take(24)
+                        SnippetStore.addTerminalSnippet(activity, title, "$cmd\n")
+                        terminalView.currentSession?.write("$cmd\n")
+                    }
+                }
+            }
+        }
     }
 
     private fun attachSession(session: TerminalSession) {
@@ -263,13 +330,15 @@ class EmbeddedTerminalController(
         val sessions = (0 until svc.termuxSessionsSize)
             .mapNotNull { svc.getTermuxSession(it)?.terminalSession }
         val dp = activity.resources.displayMetrics.density
+        val agy = AgyPalette.resolve(activity)
+        val monoTf = AntigravityFontManager.resolveTerminalTypeface(activity)
         for ((index, session) in sessions.withIndex()) {
             val isSelected = session.mHandle == activeSessionHandle ||
                 (activeSessionHandle == null && terminalView.currentSession == session)
             val tabBox = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(if (isSelected) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
+                background = if (isSelected) agy.primaryButtonDrawable(dp, 9f) else agy.secondaryButtonDrawable(dp, 9f)
                 setPadding((10 * dp).toInt(), 0, (6 * dp).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -281,8 +350,8 @@ class EmbeddedTerminalController(
             val labelTv = TextView(activity).apply {
                 text = String.format(java.util.Locale.US, "%d: %s", index + 1, shortTitle)
                 textSize = 11.5f
-                typeface = Typeface.MONOSPACE
-                setTextColor(if (isSelected) 0xFF0D0D0D.toInt() else 0xFFEFEFEF.toInt())
+                typeface = monoTf
+                setTextColor(if (isSelected) agy.primaryForeground else agy.foreground)
                 setOnClickListener {
                     attachSession(session)
                     refreshTabs()
@@ -292,7 +361,7 @@ class EmbeddedTerminalController(
                 text = " ×"
                 textSize = 13f
                 contentDescription = activity.getString(R.string.agy_terminal_close_tab_cd)
-                setTextColor(if (isSelected) 0xFF4A4A4A.toInt() else 0xFF9C9C9C.toInt())
+                setTextColor(if (isSelected) agy.primaryForeground else agy.secondaryForeground)
                 setPadding((4 * dp).toInt(), 0, (2 * dp).toInt(), 0)
                 setOnClickListener {
                     closeTab(session)
@@ -306,6 +375,7 @@ class EmbeddedTerminalController(
 
     fun show() {
         ensureSession()
+        applyThemeAndFont()
         terminalContainer.visibility = View.VISIBLE
         terminalContainer.bringToFront()
         terminalView.requestFocus()
@@ -342,15 +412,23 @@ class EmbeddedTerminalController(
     private fun buildExtraKeys() {
         termExtraKeysRow.removeAllViews()
         val dp = activity.resources.displayMetrics.density
+        val agy = AgyPalette.resolve(activity)
+        val monoTf = AntigravityFontManager.resolveTerminalTypeface(activity)
         val specialKeyCodes = mapOf(
             "__ESC__" to KeyEvent.KEYCODE_ESCAPE,
             "__TAB__" to KeyEvent.KEYCODE_TAB,
             "__UP__" to KeyEvent.KEYCODE_DPAD_UP,
             "__DOWN__" to KeyEvent.KEYCODE_DPAD_DOWN,
             "__LEFT__" to KeyEvent.KEYCODE_DPAD_LEFT,
-            "__RIGHT__" to KeyEvent.KEYCODE_DPAD_RIGHT
+            "__RIGHT__" to KeyEvent.KEYCODE_DPAD_RIGHT,
+            "__HOME__" to KeyEvent.KEYCODE_MOVE_HOME,
+            "__END__" to KeyEvent.KEYCODE_MOVE_END,
+            "__PGUP__" to KeyEvent.KEYCODE_PAGE_UP,
+            "__PGDN__" to KeyEvent.KEYCODE_PAGE_DOWN
         )
         val keys = listOf(
+            "⚡" to "__SNIPPETS__",
+            "⧉" to "__COPY_OUT__",
             "ESC" to "__ESC__",
             "TAB" to "__TAB__",
             "CTRL" to "__CTRL__",
@@ -359,75 +437,122 @@ class EmbeddedTerminalController(
             "↓" to "__DOWN__",
             "←" to "__LEFT__",
             "→" to "__RIGHT__",
+            "HOME" to "__HOME__",
+            "END" to "__END__",
+            "PGUP" to "__PGUP__",
+            "PGDN" to "__PGDN__",
             "/" to "/",
             "-" to "-",
             "|" to "|",
-            "~" to "~"
+            "~" to "~",
+            "{" to "{",
+            "}" to "}",
+            "[" to "[",
+            "]" to "]",
+            "\"" to "\"",
+            "'" to "'"
         )
         for ((label, seq) in keys) {
             val btn = TextView(activity).apply {
                 text = label
-                textSize = 12f
-                typeface = Typeface.MONOSPACE
-                setTextColor(0xFFEFEFEF.toInt())
+                textSize = 11.5f
+                typeface = monoTf
+                setTextColor(agy.foreground)
                 gravity = Gravity.CENTER
-                setBackgroundResource(R.drawable.agy_btn_secondary)
+                background = agy.secondaryButtonDrawable(dp, 8f)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     (32 * dp).toInt()
                 ).apply {
-                    marginEnd = (6 * dp).toInt()
+                    marginEnd = (5 * dp).toInt()
                 }
                 layoutParams = lp
-                minWidth = (38 * dp).toInt()
-                setPadding((10 * dp).toInt(), 0, (10 * dp).toInt(), 0)
+                minWidth = (36 * dp).toInt()
+                setPadding((9 * dp).toInt(), 0, (9 * dp).toInt(), 0)
             }
-            if (seq == "__CTRL__") {
-                ctrlKeyBtn = btn
-                btn.setOnClickListener {
-                    ctrlArmed = !ctrlArmed
-                    updateModifierStyles()
+            when (seq) {
+                "__SNIPPETS__" -> btn.setOnClickListener {
+                    ControlCenterMotion.performTickHaptic(it)
+                    showSnippetsPicker()
                 }
-            } else if (seq == "__ALT__") {
-                altKeyBtn = btn
-                btn.setOnClickListener {
-                    altArmed = !altArmed
-                    updateModifierStyles()
+                "__COPY_OUT__" -> btn.setOnClickListener {
+                    ControlCenterMotion.performTickHaptic(it)
+                    copyVisibleOutput()
                 }
-            } else {
-                val mappedKeyCode = specialKeyCodes[seq]
-                btn.setOnClickListener {
-                    if (mappedKeyCode != null) {
-                        terminalView.onKeyDown(mappedKeyCode, KeyEvent(KeyEvent.ACTION_DOWN, mappedKeyCode))
-                    } else {
-                        val ctrl = ctrlArmed
-                        val alt = altArmed
-                        if (ctrl || alt) {
+                "__CTRL__" -> {
+                    ctrlKeyBtn = btn
+                    btn.setOnClickListener {
+                        val now = System.currentTimeMillis()
+                        if (ctrlLocked) {
+                            ctrlLocked = false
                             ctrlArmed = false
-                            altArmed = false
-                            updateModifierStyles()
+                        } else if (ctrlArmed && (now - lastCtrlTapMs) < 420L) {
+                            ctrlLocked = true
+                            ctrlArmed = true
+                        } else {
+                            ctrlArmed = !ctrlArmed
                         }
-                        terminalView.inputCodePoint(
-                            TerminalView.KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD,
-                            seq.codePointAt(0),
-                            ctrl,
-                            alt
-                        )
+                        lastCtrlTapMs = now
+                        updateModifierStyles()
+                    }
+                }
+                "__ALT__" -> {
+                    altKeyBtn = btn
+                    btn.setOnClickListener {
+                        val now = System.currentTimeMillis()
+                        if (altLocked) {
+                            altLocked = false
+                            altArmed = false
+                        } else if (altArmed && (now - lastAltTapMs) < 420L) {
+                            altLocked = true
+                            altArmed = true
+                        } else {
+                            altArmed = !altArmed
+                        }
+                        lastAltTapMs = now
+                        updateModifierStyles()
+                    }
+                }
+                else -> {
+                    val mappedKeyCode = specialKeyCodes[seq]
+                    btn.setOnClickListener {
+                        if (mappedKeyCode != null) {
+                            terminalView.onKeyDown(mappedKeyCode, KeyEvent(KeyEvent.ACTION_DOWN, mappedKeyCode))
+                        } else {
+                            val ctrl = ctrlLocked || ctrlArmed
+                            val alt = altLocked || altArmed
+                            if (!ctrlLocked && ctrlArmed) ctrlArmed = false
+                            if (!altLocked && altArmed) altArmed = false
+                            updateModifierStyles()
+                            terminalView.inputCodePoint(
+                                TerminalView.KEY_EVENT_SOURCE_VIRTUAL_KEYBOARD,
+                                seq.codePointAt(0),
+                                ctrl,
+                                alt
+                            )
+                        }
                     }
                 }
             }
             termExtraKeysRow.addView(btn)
         }
+        updateModifierStyles()
     }
 
     private fun updateModifierStyles() {
+        val agy = AgyPalette.resolve(activity)
+        val dp = activity.resources.displayMetrics.density
         ctrlKeyBtn?.apply {
-            setBackgroundResource(if (ctrlArmed) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
-            setTextColor(if (ctrlArmed) 0xFF0D0D0D.toInt() else 0xFFEFEFEF.toInt())
+            val active = ctrlLocked || ctrlArmed
+            text = if (ctrlLocked) "CTRL●" else "CTRL"
+            background = if (active) agy.primaryButtonDrawable(dp, 8f) else agy.secondaryButtonDrawable(dp, 8f)
+            setTextColor(if (active) agy.primaryForeground else agy.foreground)
         }
         altKeyBtn?.apply {
-            setBackgroundResource(if (altArmed) R.drawable.agy_btn_primary else R.drawable.agy_btn_secondary)
-            setTextColor(if (altArmed) 0xFF0D0D0D.toInt() else 0xFFEFEFEF.toInt())
+            val active = altLocked || altArmed
+            text = if (altLocked) "ALT●" else "ALT"
+            background = if (active) agy.primaryButtonDrawable(dp, 8f) else agy.secondaryButtonDrawable(dp, 8f)
+            setTextColor(if (active) agy.primaryForeground else agy.foreground)
         }
     }
 }

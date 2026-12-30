@@ -597,4 +597,93 @@
     <string name="agy_cc_status_offline">آفلاین</string>
     <string name="agy_cc_status_checking">در حال بررسی…</string>
     <string name="agy_changelog_v133_beta2_body" formatted="false">• بازطراحی کامل کنترل سنتر با کامپوننت‌ها و توکن‌های اصیل Antigravity UI: پنل وضعیت Inset، کارت‌های متریک زنده، نوار عملیات سریع و ردیف‌های اکانت و پروکسی\n• انیمیشن‌های روان باز و بسته شدن بخش‌ها، چرخش آیکون، ورود مرحله‌ای، پالس زنده، شیمر بارگذاری و اعلان شیشه‌ای درون‌صفحه\n• قابلیت‌های کاربردی جدید: فیلتر زنده FastPick برای جستجو در تنظیمات، دکمه بستن همه بخش‌ها، تازه‌سازی و کپی تک‌لمسی وضعیت، کلیدهای سریع مقیاس متن (۸۵ تا ۱۲۵٪) و برچسب رنگی پینگ پروکسی\n• هماهنگی خودکار با تم‌های Onyx Dark، Classic Dark و Light هاب همراه با پشتیبانی کامل از راست‌به‌چپ (RTL)</string>
+
+    <!-- v1.3.4-beta1 -->
+    <string name="agy_font_studio_title">تایپوگرافی و فونت‌ها</string>
+    <string name="agy_label_font_studio">فونت و تایپوگرافی</string>
+    <string name="agy_font_tab_ui">انگلیسی</string>
+    <string name="agy_font_tab_rtl">فارسی</string>
+    <string name="agy_font_tab_code">کد</string>
+    <string name="agy_font_tab_tuning">تنظیم</string>
+    <string name="agy_font_line_height_label">فاصله خطوط</string>
+    <string name="agy_font_apply_native_label">اعمال فونت انتخابی روی کنترل سنتر و پنجره‌ها</string>
+    <string name="agy_font_reset_defaults">بازنشانی فونت‌های پیش‌فرض</string>
+    <string name="agy_font_toast_applied">فونت و تایپوگرافی اعمال شد</string>
+
+    <string name="agy_proxy_btn_refresh_subs">به‌روزرسانی اشتراک‌ها</string>
+    <string name="agy_proxy_btn_logs">لاگ Xray</string>
+    <string name="agy_proxy_search_hint">جستجوی نود…</string>
+    <string name="agy_proxy_advanced_header">ضدفیلتر و پایداری</string>
+    <string name="agy_proxy_switch_fragment">TLS Fragment (دور زدن DPI)</string>
+    <string name="agy_proxy_switch_bypass_ir">عبور مستقیم دامنه‌ها و IPهای ایران</string>
+    <string name="agy_proxy_switch_bypass_lan">عبور مستقیم شبکه محلی (LAN)</string>
+    <string name="agy_proxy_switch_failover">تغییر خودکار نود هنگام قطعی</string>
+    <string name="agy_proxy_action_share_qr">اشتراک‌گذاری QR</string>
+    <string name="agy_proxy_action_edit">ویرایش کانفیگ</string>
+    <string name="agy_proxy_toast_bulk_added">%1$d نود پروکسی اضافه شد</string>
+    <string name="agy_proxy_toast_bulk_added_info">%1$d نود اضافه شد (%2$d خط اطلاعات اشتراک جدا شد)</string>
+    <string name="agy_proxy_toast_updated">کانفیگ به‌روزرسانی شد</string>
+    <string name="agy_proxy_toast_failover">پروکسی به %1$s تغییر کرد</string>
+    <string name="agy_proxy_subs_header">اشتراک‌های ذخیره‌شده</string>
+    <string name="agy_proxy_sub_refreshing">در حال به‌روزرسانی اشتراک‌ها…</string>
+    <string name="agy_proxy_ping_real_running">در حال تست تاخیر واقعی HTTP…</string>
+
+    <string name="agy_files_browser_title">فایل‌های فضای کاری</string>
+    <string name="agy_files_btn_system">فایل‌منیجر سیستم</string>
+    <string name="agy_files_search_hint">جستجوی فایل…</string>
+    <string name="agy_files_empty">پوشه خالی است</string>
+    <string name="agy_files_action_preview">پیش‌نمایش</string>
+    <string name="agy_files_action_send_chat">ارسال به چت</string>
+    <string name="agy_files_action_copy_path">کپی مسیر</string>
+    <string name="agy_files_action_share">اشتراک‌گذاری</string>
+    <string name="agy_files_confirm_delete">«%1$s» به‌طور کامل حذف شود؟</string>
+    <string name="agy_toast_copied_short">کپی شد</string>
+
+    <string name="agy_share_dialog_title">ارسال به آنتی‌گرویتی</string>
+    <string name="agy_share_action_insert_chat">درج مستقیم در چت</string>
+    <string name="agy_share_action_copy">کپی در کلیپ‌بورد</string>
+    <string name="agy_share_action_save_inbox">ذخیره در Inbox فضای کاری</string>
+    <string name="agy_share_toast_inserted">در کادر چت درج شد</string>
+
+    <string name="agy_palette_search_hint">جستجوی دستور یا عملیات…</string>
+    <string name="agy_palette_toggle_proxy">روشن/خاموش پروکسی V2Ray</string>
+    <string name="agy_palette_switch_proxy">تغییر نود پروکسی</string>
+    <string name="agy_palette_switch_endpoint">تغییر آدرس هاب</string>
+    <string name="agy_palette_switch_account">تغییر حساب گوگل</string>
+    <string name="agy_palette_switch_account_sub">جابه‌جایی بین حساب‌های ذخیره‌شده</string>
+    <string name="agy_palette_prompt_snippets">پرامپت‌های آماده</string>
+    <string name="agy_palette_prompt_snippets_sub">درج پرامپت‌های پرکاربرد در چت</string>
+    <string name="agy_palette_terminal_sub">باز کردن ترمینال و دستورات آماده</string>
+    <string name="agy_palette_reload_sub">بارگذاری مجدد رابط هاب</string>
+    <string name="agy_palette_restart_sub">راه‌اندازی مجدد هاب محلی</string>
+    <string name="agy_palette_controls_sub">باز کردن کنترل سنتر کامل</string>
+    <string name="agy_palette_lock_sub">قفل فوری برنامه</string>
+    <string name="agy_cc_fastpick_empty">مورد مطابقی یافت نشد</string>
+
+    <string name="agy_terminal_snippets_title">دستورات آماده ترمینال</string>
+    <string name="agy_terminal_output_empty">خروجی ترمینال خالی است</string>
+    <string name="agy_terminal_output_copied">خروجی ترمینال کپی شد</string>
+    <string name="agy_snippet_add_new">+ افزودن مورد دلخواه…</string>
+    <string name="agy_snippet_add_cmd_title">دستور آماده جدید</string>
+    <string name="agy_snippet_add_cmd_hint">مثلاً git log -n 5 --oneline</string>
+    <string name="agy_snippet_add_prompt_title">پرامپت آماده جدید</string>
+    <string name="agy_snippet_add_prompt_hint">متن پرامپت پرکاربرد را بنویسید…</string>
+
+    <string name="agy_account_action_nickname">تعیین نام نمایشی</string>
+    <string name="agy_account_action_clear_cooldown">حذف زمان انتظار</string>
+    <string name="agy_account_nickname_hint">مثلاً شخصی، کاری، پشتیبان</string>
+    <string name="agy_account_toast_nickname_saved">برچسب حساب ذخیره شد</string>
+    <string name="agy_account_toast_cooldown_cleared">زمان انتظار حذف شد</string>
+
+    <string name="agy_endpoint_switcher_title">تغییر هاب فعال</string>
+    <string name="agy_endpoint_manage_all">مدیریت هاب‌های راه دور و LAN…</string>
+    <string name="agy_remote_btn_scan_lan">اسکن شبکه وای‌فای برای هاب</string>
+    <string name="agy_remote_scanning_lan">در حال اسکن LAN (mDNS + پورت ۴۴۰۰)…</string>
+    <string name="agy_remote_scan_lan_empty">هیچ هاب آنتی‌گرویتی در وای‌فای پیدا نشد</string>
+
+    <string name="agy_logs_tab_hub">هاب</string>
+    <string name="agy_logs_tab_xray">Xray</string>
+    <string name="agy_logs_tab_install">نصب</string>
+    <string name="agy_logs_search_hint">فیلتر خطوط لاگ…</string>
+    <string name="agy_logs_btn_live">زنده</string>
 </resources>

@@ -25,10 +25,19 @@ data class AccountProfile(
     val lastUsedAt: Long,
     val quotaExhaustedAt: Long = 0L,
     val cooldownUntil: Long = 0L,
-    val isActive: Boolean = false
+    val isActive: Boolean = false,
+    val nickname: String = ""
 ) {
     fun isInCooldown(now: Long = System.currentTimeMillis()): Boolean =
         cooldownUntil > now
+
+    fun remainingCooldownMinutes(now: Long = System.currentTimeMillis()): Int {
+        val rem = (cooldownUntil - now).coerceAtLeast(0L)
+        return if (rem <= 0L) 0 else ((rem + 59_999L) / 60_000L).toInt()
+    }
+
+    fun displayTitle(): String =
+        if (nickname.isNotBlank()) "$nickname · $email" else email
 }
 
 /**
@@ -968,9 +977,28 @@ class AntigravityAccountManager(
                 addedAt = extractJsonLong(raw, "addedAt") ?: now,
                 lastUsedAt = extractJsonLong(raw, "lastUsedAt") ?: now,
                 quotaExhaustedAt = extractJsonLong(raw, "quotaExhaustedAt") ?: 0L,
-                cooldownUntil = extractJsonLong(raw, "cooldownUntil") ?: 0L
+                cooldownUntil = extractJsonLong(raw, "cooldownUntil") ?: 0L,
+                nickname = extractJsonString(raw, "nickname")?.trim().orEmpty()
             )
         }.getOrNull()
+    }
+
+    fun setAccountNickname(accountId: String, nickname: String): Boolean = synchronized(lock) {
+        if (accountId.isBlank() || accountId.contains('/') || accountId.contains("..")) return false
+        val dir = File(accountsRoot, accountId)
+        if (!dir.isDirectory) return false
+        val existing = readMeta(dir, accountId, null) ?: return false
+        writeMeta(dir, existing.copy(nickname = nickname.trim().take(40)))
+        true
+    }
+
+    fun clearAccountCooldown(accountId: String): Boolean = synchronized(lock) {
+        if (accountId.isBlank() || accountId.contains('/') || accountId.contains("..")) return false
+        val dir = File(accountsRoot, accountId)
+        if (!dir.isDirectory) return false
+        val existing = readMeta(dir, accountId, null) ?: return false
+        writeMeta(dir, existing.copy(quotaExhaustedAt = 0L, cooldownUntil = 0L))
+        true
     }
 
     private fun writeMeta(dir: File, profile: AccountProfile) {
@@ -983,6 +1011,9 @@ class AntigravityAccountManager(
             append("\"lastUsedAt\":").append(profile.lastUsedAt).append(',')
             append("\"quotaExhaustedAt\":").append(profile.quotaExhaustedAt).append(',')
             append("\"cooldownUntil\":").append(profile.cooldownUntil)
+            if (profile.nickname.isNotBlank()) {
+                append(",\"nickname\":\"").append(escapeJson(profile.nickname)).append('"')
+            }
             append('}')
         }
         atomicWriteText(File(dir, FILE_META), json)

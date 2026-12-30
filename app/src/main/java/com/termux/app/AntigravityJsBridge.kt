@@ -215,6 +215,57 @@ object AntigravityJsBridge {
     }
 
     /**
+     * Injects text cleanly into the Hub WebView's active prompt composer (React textarea or
+     * contenteditable editor) without clobbering any existing draft.
+     */
+    fun buildInsertTextToComposerJs(text: String): String {
+        val qText = quoteJsString(text)
+        return """
+            (function() {
+                try {
+                    var toInsert = $qText;
+                    if (!toInsert) return false;
+                    var active = document.activeElement;
+                    var target = null;
+                    if (active && (active.tagName === 'TEXTAREA' || active.isContentEditable)) {
+                        target = active;
+                    }
+                    if (!target) {
+                        target = document.querySelector('[contenteditable="true"][role="textbox"], textarea[placeholder], [contenteditable="true"], textarea');
+                    }
+                    if (!target) return false;
+                    target.focus();
+                    if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') {
+                        var cur = String(target.value || '');
+                        var sep = (cur.length > 0 && !/\s$/.test(cur)) ? '\n' : '';
+                        var next = cur + sep + toInsert;
+                        var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+                        if (setter && setter.set) {
+                            setter.set.call(target, next);
+                        } else {
+                            target.value = next;
+                        }
+                        target.dispatchEvent(new Event('input', { bubbles: true }));
+                        target.dispatchEvent(new Event('change', { bubbles: true }));
+                        return true;
+                    }
+                    if (target.isContentEditable) {
+                        var existing = String(target.textContent || '');
+                        var prefix = (existing.trim().length > 0 && !/\s$/.test(existing)) ? '\n' : '';
+                        if (document.execCommand && document.execCommand('insertText', false, prefix + toInsert)) {
+                            return true;
+                        }
+                        target.textContent = existing + prefix + toInsert;
+                        target.dispatchEvent(new Event('input', { bubbles: true }));
+                        return true;
+                    }
+                } catch (e) {}
+                return false;
+            })();
+        """.trimIndent()
+    }
+
+    /**
      * Builds the idempotent, zero-flash JavaScript for Smart BiDi/RTL layout,
      * offline Vazirmatn font loading, and React-safe Persian UI chrome translation.
      */

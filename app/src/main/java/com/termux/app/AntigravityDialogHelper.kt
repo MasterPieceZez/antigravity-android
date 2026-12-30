@@ -305,6 +305,7 @@ object AntigravityDialogHelper {
     }
 
     private fun presentCardDialog(context: Context, root: View, cancelable: Boolean = true): AlertDialog {
+        AntigravityFontManager.applyToViewTree(root, context)
         val dlg = builder(context)
             .setView(root)
             .setCancelable(cancelable)
@@ -857,6 +858,175 @@ object AntigravityDialogHelper {
             createModalButton(context, agy, dp, positiveLabel, primary = true) {
                 dlg.dismiss()
                 onConfirm(input.text?.toString().orEmpty())
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        root.addView(btnRow)
+
+        dlg = presentCardDialog(context, root)
+        return dlg
+    }
+
+    /**
+     * Bespoke monochrome card confirmation modal replacing legacy AlertDialog confirmations.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun showConfirmDialog(
+        context: Context,
+        title: CharSequence,
+        message: CharSequence,
+        positiveLabel: CharSequence,
+        negativeLabel: CharSequence = context.getString(R.string.agy_btn_cancel),
+        destructive: Boolean = false,
+        onConfirm: () -> Unit,
+        onCancel: (() -> Unit)? = null
+    ): AlertDialog {
+        val agy = AgyPalette.resolve(context)
+        val dp = context.resources.displayMetrics.density
+        lateinit var dlg: AlertDialog
+
+        val root = createCardRoot(context, agy, dp)
+        root.addView(createCardHeader(context, agy, dp, title) {
+            dlg.dismiss()
+            onCancel?.invoke()
+        })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 10f))
+
+        root.addView(TextView(context).apply {
+            text = message
+            textSize = 13.5f
+            setTextColor(agy.secondaryForeground)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            setLineSpacing(2f * dp, 1.15f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (14 * dp).toInt() }
+        })
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        btnRow.addView(
+            createModalButton(context, agy, dp, negativeLabel, primary = false) {
+                dlg.dismiss()
+                onCancel?.invoke()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (8 * dp).toInt()
+                }
+            }
+        )
+        val posBtn = createModalButton(context, agy, dp, positiveLabel, primary = !destructive) {
+            dlg.dismiss()
+            onConfirm()
+        }.apply {
+            if (destructive) {
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 11f * dp
+                    setColor(agy.error)
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        btnRow.addView(posBtn)
+        root.addView(btnRow)
+
+        dlg = presentCardDialog(context, root)
+        return dlg
+    }
+
+    /**
+     * Sleek monochrome QR code sharing modal (used for V2Ray proxy configs & LAN Hub QR).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun showQrCodeDialog(
+        context: Context,
+        title: CharSequence,
+        subtitle: CharSequence? = null,
+        qrContent: String,
+        copyLabel: CharSequence = context.getString(R.string.agy_btn_copy),
+        onCopy: ((String) -> Unit)? = null
+    ): AlertDialog {
+        val agy = AgyPalette.resolve(context)
+        val dp = context.resources.displayMetrics.density
+        lateinit var dlg: AlertDialog
+
+        val root = createCardRoot(context, agy, dp)
+        root.addView(createCardHeader(context, agy, dp, title) { dlg.dismiss() })
+        root.addView(createDivider(context, agy, dp, bottomMarginDp = 10f))
+
+        if (!subtitle.isNullOrBlank()) {
+            root.addView(TextView(context).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(agy.secondaryForeground)
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (12 * dp).toInt() }
+            })
+        }
+
+        val qrSizePx = (240 * dp).toInt()
+        val bmp = generateQrBitmap(qrContent, qrSizePx)
+        val qrFrame = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * dp
+                setColor(Color.WHITE)
+            }
+            val pad = (12 * dp).toInt()
+            setPadding(pad, pad, pad, pad)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (14 * dp).toInt()
+            }
+        }
+        if (bmp != null) {
+            qrFrame.addView(ImageView(context).apply {
+                setImageBitmap(bmp)
+                layoutParams = LinearLayout.LayoutParams(qrSizePx, qrSizePx)
+            })
+            root.addView(qrFrame)
+        }
+
+        val btnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        if (onCopy != null) {
+            btnRow.addView(
+                createModalButton(context, agy, dp, copyLabel, primary = true) {
+                    onCopy(qrContent)
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (8 * dp).toInt()
+                    }
+                }
+            )
+        }
+        btnRow.addView(
+            createModalButton(context, agy, dp, context.getString(R.string.agy_btn_close), primary = onCopy == null) {
+                dlg.dismiss()
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }

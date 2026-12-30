@@ -11,11 +11,16 @@ import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import com.termux.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -39,9 +44,18 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipInputStream
 
+data class BulkImportResult(
+    val addedCount: Int,
+    val skippedInfoCount: Int,
+    val detectedInfoBanner: String?,
+    val firstAdded: ProxyProfile?
+)
+
 /**
  * Manages the optional in-app Xray-core local proxy (SOCKS5 127.0.0.1:20808, HTTP 127.0.0.1:20809),
- * encrypted V2Ray profile storage, per-scope routing preferences, and WebView proxy override.
+ * encrypted V2Ray profile & multi-subscription storage, per-scope routing preferences,
+ * anti-censorship options (TLS Fragment / Bypass IR), real-delay HTTP testing, live failover,
+ * and WebView proxy override.
  * Runs entirely in-app without VpnService so it never conflicts with system VPN apps.
  */
 object AntigravityProxyManager {
@@ -50,15 +64,23 @@ object AntigravityProxyManager {
     private const val KEY_ENABLED = "agy_proxy_enabled"
     private const val KEY_ACTIVE_PROFILE_ID = "agy_proxy_active_id"
     private const val KEY_PROFILES_ENC = "agy_proxy_profiles_enc"
+    private const val KEY_SUBS_ENC = "agy_proxy_subs_enc"
     private const val KEY_SCOPE_HUB = "agy_proxy_scope_hub"
     private const val KEY_SCOPE_DOWNLOADS = "agy_proxy_scope_downloads"
     private const val KEY_SCOPE_WEBVIEW = "agy_proxy_scope_webview"
     private const val KEY_SCOPE_TERMINAL = "agy_proxy_scope_terminal"
     private const val KEY_LAST_SUB_URL = "agy_proxy_last_sub_url"
+    private const val KEY_TLS_FRAGMENT = "agy_proxy_tls_fragment"
+    private const val KEY_BYPASS_IRAN = "agy_proxy_bypass_iran"
+    private const val KEY_BYPASS_LAN = "agy_proxy_bypass_lan"
+    private const val KEY_AUTO_FAILOVER = "agy_proxy_auto_failover"
+    private const val KEY_QUOTA_BANNER = "agy_proxy_quota_banner"
 
     private const val KEYSTORE_ALIAS = "antigravity_proxy_profiles_v1"
-    private const val MAX_PROFILES = 40
+    private const val MAX_PROFILES = 80
+    private const val MAX_SUBSCRIPTIONS = 12
     private const val MAX_SUBSCRIPTION_BYTES = 2 * 1024 * 1024
+    private const val REAL_DELAY_BASE_PORT = 20900
 
     const val SOCKS_PORT = V2RayConfigBuilder.DEFAULT_SOCKS_PORT
     const val LATENCY_UNREACHABLE = -2L
@@ -73,6 +95,10 @@ object AntigravityProxyManager {
 
     private val activeProcess = AtomicReference<Process?>(null)
     private val lifecycleMutex = Mutex()
+    private val watchdogScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var watchdogJob: Job? = null
+    @Volatile
+    private var failoverListener: ((ProxyProfile) -> Unit)? = null
     @Volatile
     private var cachedCipher: CredentialCipher? = null
 
@@ -100,6 +126,93 @@ object AntigravityProxyManager {
             .edit()
             .putString(KEY_LAST_SUB_URL, url.trim())
             .apply()
+    }
+
+    fun getQuotaBanner(context: Context): String =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_QUOTA_BANNER, "")
+            ?.trim()
+            .orEmpty()
+
+    fun setQuotaBanner(context: Context, banner: String?) {
+        val clean = banner?.trim().orEmpty()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .apply {
+                if (clean.isEmpty()) remove(KEY_QUOTA_BANNER)
+                else putString(KEY_QUOTA_BANNER, clean.take(180))
+            }
+            .apply()
+    }
+
+    fun getAdvancedOptions(context: Context): ProxyAdvancedOptions {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return ProxyAdvancedOptions(
+            tlsFragmentEnabled = prefs.getBoolean(KEY_TLS_FRAGMENT, false),
+            bypassIranEnabled = prefs.getBoolean(KEY_BYPASS_IRAN, false),
+            bypassLanEnabled = prefs.getBoolean(KEY_BYPASS_LAN, true)
+        )
+    }
+
+    fun setAdvancedOptions(context: Context, options: ProxyAdvancedOptions) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_TLS_FRAGMENT, options.tlsFragmentEnabled)
+            .putBoolean(KEY_BYPASS_IRAN, options.bypassIranEnabled)
+            .putBoolean(KEY_BYPASS_LAN, options.bypassLanEnabled)
+            .apply()
+    }
+
+    fun isAutoFailoverEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_FAILOVER, true)
+
+    fun setAutoFailoverEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_FAILOVER, enabled)
+            .apply()
+    }
+
+    fun setFailoverListener(listener: ((ProxyProfile) -> Unit)?) {
+        failoverListener = listener
+    }
+
+    fun startFailoverWatchdog(context: Context) {
+        val appCtx = context.applicationContext
+        if (watchdogJob?.isActive == true) return
+        watchdogJob = watchdogScope.launch {
+            var consecutiveFailures = 0
+            while (isActive) {
+                delay(45_000L)
+                if (!isEnabled(appCtx) || !isAutoFailoverEnabled(appCtx) || !isRunning()) {
+                    consecutiveFailures = 0
+                    continue
+                }
+                val ping = testLatencyMs(timeoutMs = 5_000)
+                if (ping.isSuccess) {
+                    consecutiveFailures = 0
+                    continue
+                }
+                consecutiveFailures++
+                if (consecutiveFailures < 2) continue
+                consecutiveFailures = 0
+                val all = listProfiles(appCtx)
+                val currentId = getActiveProfileId(appCtx)
+                if (all.size <= 1) continue
+                val fastest = testAllProfilesRealDelayAndPickFastest(appCtx, timeoutMs = 4_000, excludeId = currentId)
+                    ?: continue
+                val started = start(appCtx, fastest)
+                if (started.isSuccess) {
+                    failoverListener?.invoke(fastest)
+                }
+            }
+        }
+    }
+
+    fun stopFailoverWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = null
     }
 
     // ---- Preferences & Routing Scopes ----
@@ -287,15 +400,119 @@ object AntigravityProxyManager {
         return removed
     }
 
-    fun extractShareableProxyInputs(text: String): List<String> {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        if (trimmed.startsWith("{") && trimmed.contains("\"outbounds\"")) {
-            return if (V2RayConfigBuilder.parseShareLinkOrJson(trimmed).isSuccess) listOf(trimmed) else emptyList()
+    fun updateProfileRawConfig(context: Context, id: String, newRaw: String): Result<ProxyProfile> {
+        val parsed = V2RayConfigBuilder.parseShareLinkOrJson(newRaw).getOrElse {
+            return Result.failure(it)
         }
-        val regex = Regex("(?i)(?:vless|vmess|trojan|ss)://[^\\s<>\"]+")
-        return regex.findAll(trimmed).map { it.value.trim() }.distinct().toList()
+        val existing = listProfiles(context)
+        var updatedProfile: ProxyProfile? = null
+        val updated = existing.map { p ->
+            if (p.id == id) {
+                p.copy(
+                    name = parsed.name,
+                    protocol = parsed.protocol,
+                    rawConfig = newRaw.trim(),
+                    server = parsed.server,
+                    port = parsed.port,
+                    lastLatencyMs = -1L
+                ).also { updatedProfile = it }
+            } else p
+        }
+        val resultProfile = updatedProfile ?: return Result.failure(IllegalArgumentException("Profile not found"))
+        if (!persistProfiles(context, updated)) {
+            return Result.failure(IllegalStateException("Failed to persist encrypted proxy profile"))
+        }
+        return Result.success(resultProfile)
     }
+
+    /**
+     * Parses and imports one or many proxy configs from pasted/shared text (plain multi-line,
+     * Base64-encoded lists, mixed Persian/emoji blocks with quota headers, or raw Xray JSON).
+     * Automatically skips Marzban/3x-ui dummy quota info nodes and captures their text into the quota banner.
+     */
+    fun addProfilesFromBulkText(
+        context: Context,
+        raw: String,
+        subscriptionId: String? = null
+    ): Result<BulkImportResult> {
+        val extracted = V2RayConfigBuilder.extractBulkProxyInputs(raw)
+        if (extracted.links.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException("No valid V2Ray/Xray configs found. Paste vless://, vmess://, trojan://, ss://, Base64 list, or Xray JSON.")
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        val parsedProfiles = ArrayList<ProxyProfile>(extracted.links.size.coerceAtMost(MAX_PROFILES))
+        val seenRaw = HashSet<String>()
+        var skippedInfoCount = 0
+        val infoLines = mutableListOf<String>()
+        extracted.infoBanner?.let { infoLines.add(it) }
+
+        for (link in extracted.links) {
+            val trimmed = link.trim()
+            if (!seenRaw.add(trimmed)) continue
+            val parsed = V2RayConfigBuilder.parseShareLinkOrJson(trimmed).getOrNull() ?: continue
+            if (V2RayConfigBuilder.isDummyInfoNode(parsed)) {
+                skippedInfoCount++
+                if (parsed.name.isNotBlank()) infoLines.add(parsed.name.trim())
+                continue
+            }
+            if (parsedProfiles.size < MAX_PROFILES) {
+                parsedProfiles.add(
+                    ProxyProfile(
+                        id = UUID.randomUUID().toString(),
+                        name = parsed.name,
+                        protocol = parsed.protocol,
+                        rawConfig = trimmed,
+                        server = parsed.server,
+                        port = parsed.port,
+                        lastLatencyMs = -1L,
+                        addedAt = now,
+                        subscriptionId = subscriptionId
+                    )
+                )
+            }
+        }
+
+        val banner = infoLines.distinct().take(2).joinToString(" · ").take(180).ifBlank { null }
+        if (banner != null) {
+            setQuotaBanner(context, banner)
+        }
+
+        if (parsedProfiles.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException(
+                    if (skippedInfoCount > 0) "Only subscription info/status lines were found (no connectable proxy nodes)"
+                    else "Failed to parse any valid proxy config"
+                )
+            )
+        }
+
+        val existing = listProfiles(context)
+        val filteredExisting = existing.filterNot { ex ->
+            ex.rawConfig in seenRaw || (subscriptionId != null && ex.subscriptionId == subscriptionId)
+        }
+        val merged = (parsedProfiles + filteredExisting).take(MAX_PROFILES)
+        if (!persistProfiles(context, merged)) {
+            return Result.failure(IllegalStateException("Failed to persist encrypted proxy profiles"))
+        }
+        val activeId = getActiveProfileId(context)
+        if (activeId.isNullOrBlank() || merged.none { it.id == activeId }) {
+            setActiveProfileId(context, parsedProfiles.first().id)
+        }
+        return Result.success(
+            BulkImportResult(
+                addedCount = parsedProfiles.size,
+                skippedInfoCount = skippedInfoCount,
+                detectedInfoBanner = banner,
+                firstAdded = parsedProfiles.firstOrNull()
+            )
+        )
+    }
+
+    fun extractShareableProxyInputs(text: String): List<String> =
+        V2RayConfigBuilder.extractBulkProxyInputs(text).links
 
     fun updateProfileLatency(context: Context, id: String, latencyMs: Long) {
         val existing = listProfiles(context)
@@ -321,7 +538,8 @@ object AntigravityProxyManager {
                         server = obj.optString("server", ""),
                         port = obj.optInt("port", 0),
                         lastLatencyMs = obj.optLong("lastLatencyMs", -1L),
-                        addedAt = obj.optLong("addedAt", 0L)
+                        addedAt = obj.optLong("addedAt", 0L),
+                        subscriptionId = obj.optString("subscriptionId").takeIf { it.isNotBlank() }
                     )
                 )
             }
@@ -342,6 +560,7 @@ object AntigravityProxyManager {
                     put("port", p.port)
                     put("lastLatencyMs", p.lastLatencyMs)
                     put("addedAt", p.addedAt)
+                    if (!p.subscriptionId.isNullOrBlank()) put("subscriptionId", p.subscriptionId)
                 }
             )
         }
@@ -353,6 +572,129 @@ object AntigravityProxyManager {
             .putString(KEY_PROFILES_ENC, encoded)
             .apply()
         return true
+    }
+
+    // ---- Encrypted Multi-Subscription Store ----
+
+    fun listSubscriptions(context: Context): List<ProxySubscription> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val encoded = prefs.getString(KEY_SUBS_ENC, null)?.takeIf { it.isNotBlank() }
+            ?: return emptyList()
+        val json = runCatching {
+            val cipherBytes = Base64.decode(encoded, Base64.NO_WRAP)
+            val plain = getCipher(context).decrypt(cipherBytes).getOrNull() ?: return emptyList()
+            String(plain, Charsets.UTF_8)
+        }.getOrNull() ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(json)
+            val out = ArrayList<ProxySubscription>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                val url = o.optString("url").trim()
+                if (id.isEmpty() || url.isEmpty()) continue
+                out.add(
+                    ProxySubscription(
+                        id = id,
+                        name = o.optString("name").ifBlank { guessSubscriptionName(url) },
+                        url = url,
+                        lastUpdatedAt = o.optLong("lastUpdatedAt", 0L),
+                        nodeCount = o.optInt("nodeCount", 0),
+                        uploadBytes = o.optLong("uploadBytes", -1L),
+                        downloadBytes = o.optLong("downloadBytes", -1L),
+                        totalBytes = o.optLong("totalBytes", -1L),
+                        expireEpochSec = o.optLong("expireEpochSec", -1L),
+                        infoText = o.optString("infoText", "")
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistSubscriptions(context: Context, subs: List<ProxySubscription>): Boolean {
+        val arr = JSONArray()
+        for (s in subs.take(MAX_SUBSCRIPTIONS)) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("name", s.name)
+                    put("url", s.url)
+                    put("lastUpdatedAt", s.lastUpdatedAt)
+                    put("nodeCount", s.nodeCount)
+                    put("uploadBytes", s.uploadBytes)
+                    put("downloadBytes", s.downloadBytes)
+                    put("totalBytes", s.totalBytes)
+                    put("expireEpochSec", s.expireEpochSec)
+                    put("infoText", s.infoText)
+                }
+            )
+        }
+        val plain = arr.toString().toByteArray(Charsets.UTF_8)
+        val encrypted = getCipher(context).encrypt(plain).getOrElse { return false }
+        val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SUBS_ENC, encoded)
+            .apply()
+        return true
+    }
+
+    private fun guessSubscriptionName(url: String): String =
+        runCatching { URI(url.trim()).host?.removePrefix("www.")?.takeIf { it.isNotBlank() } }.getOrNull()
+            ?: "Subscription"
+
+    fun removeSubscription(context: Context, subId: String, deleteNodes: Boolean = true): Boolean {
+        val existing = listSubscriptions(context)
+        val kept = existing.filterNot { it.id == subId }
+        if (kept.size == existing.size) return false
+        persistSubscriptions(context, kept)
+        if (deleteNodes) {
+            val profiles = listProfiles(context)
+            val keptProfiles = profiles.filterNot { it.subscriptionId == subId }
+            if (keptProfiles.size != profiles.size) {
+                persistProfiles(context, keptProfiles)
+                val activeId = getActiveProfileId(context)
+                if (activeId != null && keptProfiles.none { it.id == activeId }) {
+                    setActiveProfileId(context, keptProfiles.firstOrNull()?.id)
+                }
+            }
+        }
+        return true
+    }
+
+    fun renameSubscription(context: Context, subId: String, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return false
+        val existing = listSubscriptions(context)
+        var changed = false
+        val updated = existing.map {
+            if (it.id == subId) {
+                changed = true
+                it.copy(name = clean)
+            } else it
+        }
+        if (changed) persistSubscriptions(context, updated)
+        return changed
+    }
+
+    suspend fun refreshAllSubscriptions(context: Context): Result<Int> = withContext(Dispatchers.IO) {
+        val subs = listSubscriptions(context)
+        if (subs.isEmpty()) {
+            val legacy = getLastSubscriptionUrl(context)
+            if (legacy.isNotEmpty()) {
+                return@withContext importSubscription(context, legacy)
+            }
+            return@withContext Result.failure(IllegalStateException("No saved subscriptions"))
+        }
+        var totalImported = 0
+        var lastErr: Throwable? = null
+        for (sub in subs) {
+            val res = importSubscription(context, sub.url, customName = sub.name, existingSubId = sub.id)
+            res.onSuccess { totalImported += it }.onFailure { lastErr = it }
+        }
+        if (totalImported > 0) Result.success(totalImported)
+        else Result.failure(lastErr ?: IllegalStateException("Failed to refresh subscriptions"))
     }
 
     fun exportPortableProfiles(context: Context, outFile: File): Int {
@@ -409,67 +751,82 @@ object AntigravityProxyManager {
         return imported.size
     }
 
-    suspend fun importSubscription(context: Context, subUrl: String): Result<Int> =
+    @JvmOverloads
+    suspend fun importSubscription(
+        context: Context,
+        subUrl: String,
+        customName: String? = null,
+        existingSubId: String? = null
+    ): Result<Int> =
         withContext(Dispatchers.IO) {
             try {
-                val uri = URI(subUrl.trim())
+                val cleanUrl = subUrl.trim()
+                val uri = URI(cleanUrl)
                 require(uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) {
                     "Subscription URL must start with https:// or http://"
                 }
-                val conn = (URL(subUrl.trim()).openConnection(getJavaNetProxy(context)) as HttpURLConnection).apply {
+                val conn = (URL(cleanUrl).openConnection(getJavaNetProxy(context)) as HttpURLConnection).apply {
                     connectTimeout = 8_000
                     readTimeout = 15_000
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "AntigravityAndroid/Xray")
+                    setRequestProperty("User-Agent", "v2rayNG/1.9.10 AntigravityAndroid/Xray")
                 }
+                var userInfoHeader: String? = null
+                var profileTitleHeader: String? = null
                 val body = try {
                     val code = conn.responseCode
                     if (code !in 200..299) {
                         throw IllegalStateException("Subscription returned HTTP $code")
                     }
+                    userInfoHeader = conn.getHeaderField("subscription-userinfo")
+                        ?: conn.getHeaderField("Subscription-Userinfo")
+                    profileTitleHeader = conn.getHeaderField("profile-title")
+                        ?: conn.getHeaderField("Profile-Title")
                     readStreamCapped(conn.inputStream, MAX_SUBSCRIPTION_BYTES)
                 } finally {
                     conn.disconnect()
                 }
-                val uris = V2RayConfigBuilder.parseSubscriptionBody(body)
-                if (uris.isEmpty()) {
-                    throw IllegalStateException("No supported V2Ray links found in subscription")
+
+                val existingSubs = listSubscriptions(context)
+                val matchedSub = existingSubs.firstOrNull {
+                    (existingSubId != null && it.id == existingSubId) || it.url == cleanUrl
                 }
-                val now = System.currentTimeMillis()
-                val parsedProfiles = ArrayList<ProxyProfile>(uris.size.coerceAtMost(MAX_PROFILES))
-                val seenRaw = HashSet<String>()
-                for (link in uris.take(MAX_PROFILES)) {
-                    val trimmedLink = link.trim()
-                    if (!seenRaw.add(trimmedLink)) continue
-                    val parsed = V2RayConfigBuilder.parseShareLinkOrJson(trimmedLink).getOrNull() ?: continue
-                    parsedProfiles.add(
-                        ProxyProfile(
-                            id = UUID.randomUUID().toString(),
-                            name = parsed.name,
-                            protocol = parsed.protocol,
-                            rawConfig = trimmedLink,
-                            server = parsed.server,
-                            port = parsed.port,
-                            lastLatencyMs = -1L,
-                            addedAt = now
-                        )
-                    )
-                }
-                if (parsedProfiles.isEmpty()) {
-                    throw IllegalStateException("Failed to parse any config from subscription")
-                }
-                val existing = listProfiles(context)
-                val merged = (parsedProfiles + existing.filterNot { ex -> ex.rawConfig in seenRaw })
-                    .take(MAX_PROFILES)
-                if (!persistProfiles(context, merged)) {
-                    throw IllegalStateException("Failed to persist encrypted proxy profiles")
-                }
-                val activeId = getActiveProfileId(context)
-                if (activeId.isNullOrBlank() || merged.none { it.id == activeId }) {
-                    setActiveProfileId(context, merged.firstOrNull()?.id)
-                }
-                setLastSubscriptionUrl(context, subUrl.trim())
-                Result.success(parsedProfiles.size)
+                val subId = matchedSub?.id ?: UUID.randomUUID().toString()
+
+                val bulkRes = addProfilesFromBulkText(context, body, subscriptionId = subId)
+                    .getOrElse { throw it }
+
+                val userInfo = V2RayConfigBuilder.parseSubscriptionUserinfo(userInfoHeader)
+                val decodedHeaderTitle = profileTitleHeader?.trim()?.let { rawTitle ->
+                    if (rawTitle.startsWith("base64:", ignoreCase = true)) {
+                        runCatching {
+                            String(Base64.decode(rawTitle.substring(7).trim(), Base64.DEFAULT), Charsets.UTF_8).trim()
+                        }.getOrNull()
+                    } else rawTitle
+                }?.takeIf { it.isNotBlank() }
+
+                val resolvedName = customName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: matchedSub?.name
+                    ?: decodedHeaderTitle
+                    ?: guessSubscriptionName(cleanUrl)
+
+                val updatedSub = ProxySubscription(
+                    id = subId,
+                    name = resolvedName,
+                    url = cleanUrl,
+                    lastUpdatedAt = System.currentTimeMillis(),
+                    nodeCount = bulkRes.addedCount,
+                    uploadBytes = userInfo?.uploadBytes ?: (matchedSub?.uploadBytes ?: -1L),
+                    downloadBytes = userInfo?.downloadBytes ?: (matchedSub?.downloadBytes ?: -1L),
+                    totalBytes = userInfo?.totalBytes ?: (matchedSub?.totalBytes ?: -1L),
+                    expireEpochSec = userInfo?.expireEpochSec ?: (matchedSub?.expireEpochSec ?: -1L),
+                    infoText = bulkRes.detectedInfoBanner ?: matchedSub?.infoText.orEmpty()
+                )
+                val updatedList = (listOf(updatedSub) + existingSubs.filterNot { it.id == subId })
+                    .take(MAX_SUBSCRIPTIONS)
+                persistSubscriptions(context, updatedList)
+                setLastSubscriptionUrl(context, cleanUrl)
+                Result.success(bulkRes.addedCount)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -849,8 +1206,14 @@ object AntigravityProxyManager {
                 val target = profile ?: return@withLock Result.failure(
                     IllegalStateException("No proxy profile configured")
                 )
-                val fullJson = V2RayConfigBuilder.buildFullXrayConfigJson(target.rawConfig, SOCKS_PORT, HTTP_PORT)
-                    .getOrElse { return@withLock Result.failure(it) }
+                val advOptions = getAdvancedOptions(context)
+                val fullJson = V2RayConfigBuilder.buildFullXrayConfigJson(
+                    rawConfig = target.rawConfig,
+                    socksPort = SOCKS_PORT,
+                    httpPort = HTTP_PORT,
+                    options = advOptions,
+                    assetDir = File(PROXY_DIR)
+                ).getOrElse { return@withLock Result.failure(it) }
 
                 stopInternal()
 
@@ -911,6 +1274,7 @@ object AntigravityProxyManager {
                     }
                     setActiveProfileId(context, target.id)
                     applyWebViewProxy(context)
+                    startFailoverWatchdog(context)
                     Result.success(Unit)
                 } catch (e: CancellationException) {
                     stopInternal()
@@ -933,7 +1297,7 @@ object AntigravityProxyManager {
         if (first.isSuccess) return@withContext first
         val all = listProfiles(context)
         if (all.size <= 1) return@withContext first
-        val fastest = testAllProfilesLatencyAndPickFastest(context, excludeId = active.id)
+        val fastest = testAllProfilesRealDelayAndPickFastest(context, excludeId = active.id)
             ?: return@withContext first
         start(context, fastest)
     }
@@ -957,6 +1321,7 @@ object AntigravityProxyManager {
     }
 
     fun stop(context: Context) {
+        stopFailoverWatchdog()
         stopInternal()
         applyWebViewProxy(context)
     }
@@ -1022,6 +1387,125 @@ object AntigravityProxyManager {
             }
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Tests real end-to-end HTTP delay (`generate_204`) through a single ephemeral Xray-core
+     * multi-inbound instance for every saved node concurrently, sorts by real latency,
+     * persists results, and returns the fastest reachable profile.
+     * Falls back cleanly to TCP connect ping if Xray-core is not installed or fails to bind.
+     */
+    suspend fun testAllProfilesRealDelayAndPickFastest(
+        context: Context,
+        timeoutMs: Int = 4_500,
+        excludeId: String? = null
+    ): ProxyProfile? = withContext(Dispatchers.IO) {
+        val profiles = listProfiles(context)
+        if (profiles.isEmpty()) return@withContext null
+        if (!isCoreInstalled()) {
+            return@withContext testAllProfilesLatencyAndPickFastest(context, timeoutMs.coerceAtMost(3_000), excludeId)
+        }
+        val testable = profiles.take(40)
+        val advOptions = getAdvancedOptions(context)
+        val (cfgJson, portById) = V2RayConfigBuilder.buildMultiNodeLatencyConfigJson(
+            profiles = testable,
+            basePort = REAL_DELAY_BASE_PORT,
+            options = advOptions
+        )
+        if (portById.isEmpty()) {
+            return@withContext testAllProfilesLatencyAndPickFastest(context, timeoutMs.coerceAtMost(3_000), excludeId)
+        }
+        val dir = File(PROXY_DIR).apply { mkdirs() }
+        val testCfg = File(dir, "latency_test.json")
+        var proc: Process? = null
+        try {
+            runCatching { testCfg.writeText("") }
+            runCatching { Os.chmod(testCfg.absolutePath, 0b110000000) }
+            testCfg.writeText(cfgJson)
+            val pb = ProcessBuilder(XRAY_BIN, "run", "-c", testCfg.absolutePath)
+            pb.directory(dir)
+            pb.environment()["XRAY_LOCATION_ASSET"] = PROXY_DIR
+            pb.environment()["GOMEMLIMIT"] = "48MiB"
+            pb.environment()["GOGC"] = "50"
+            pb.redirectErrorStream(true)
+            pb.redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null")))
+            proc = pb.start()
+
+            val firstPort = portById.values.first()
+            var ready = false
+            for (i in 0 until 25) {
+                if (!isProcessAlive(proc)) break
+                if (isPortListening(firstPort, 120)) {
+                    ready = true
+                    break
+                }
+                delay(100)
+            }
+            if (!ready) {
+                proc.stopIfRunning()
+                return@withContext testAllProfilesLatencyAndPickFastest(context, timeoutMs.coerceAtMost(3_000), excludeId)
+            }
+
+            val gate = Semaphore(8)
+            val latencyById = coroutineScope {
+                portById.entries.map { (id, port) ->
+                    async {
+                        gate.withPermit {
+                            id to probeHttpViaLocalPort(port, timeoutMs)
+                        }
+                    }
+                }.awaitAll().toMap()
+            }
+            val latest = listProfiles(context)
+            val merged = latest.map { p ->
+                val measured = latencyById[p.id]
+                if (measured != null) p.copy(lastLatencyMs = measured) else p
+            }
+            val sorted = merged.sortedWith(
+                compareBy<ProxyProfile>(
+                    {
+                        when {
+                            it.lastLatencyMs > 0L -> 0
+                            it.lastLatencyMs == LATENCY_UNREACHABLE -> 2
+                            else -> 1
+                        }
+                    },
+                    { if (it.lastLatencyMs > 0L) it.lastLatencyMs else Long.MAX_VALUE }
+                )
+            )
+            persistProfiles(context, sorted)
+            sorted.filter { it.lastLatencyMs > 0L && it.id != excludeId }
+                .minByOrNull { it.lastLatencyMs }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            testAllProfilesLatencyAndPickFastest(context, timeoutMs.coerceAtMost(3_000), excludeId)
+        } finally {
+            proc?.stopIfRunning()
+            runCatching { testCfg.delete() }
+        }
+    }
+
+    private fun probeHttpViaLocalPort(localHttpPort: Int, timeoutMs: Int): Long {
+        var conn: HttpURLConnection? = null
+        return try {
+            val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", localHttpPort))
+            val startNs = System.nanoTime()
+            conn = (URL("https://www.gstatic.com/generate_204").openConnection(proxy) as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "AntigravityAndroid/RealPing")
+            }
+            val code = conn.responseCode
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            if (code in 200..399) elapsedMs.coerceAtLeast(1L) else LATENCY_UNREACHABLE
+        } catch (_: Exception) {
+            LATENCY_UNREACHABLE
         } finally {
             conn?.disconnect()
         }

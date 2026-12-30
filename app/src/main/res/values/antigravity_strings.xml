@@ -481,4 +481,93 @@
     <string name="agy_cc_status_offline">Offline</string>
     <string name="agy_cc_status_checking">Checking…</string>
     <string name="agy_changelog_v133_beta2_body" formatted="false">• Redesigned Control Center using authentic Antigravity UI (Jetski) tokens, inset status shell, live 3-tile metric grid, selection pill quick dock, and sidebar account/proxy rows\n• Smooth expo-out &amp; cubic-out animations: height-animated accordions, rotating chevrons, staggered sheet entrance, live ping halos, skeleton shimmer, and in-sheet glass toasts\n• Quality-of-life upgrades: FastPick live settings filter, 1-tap Collapse All, 1-tap status refresh &amp; tap-to-copy summary, WebView zoom preset chips (85%/100%/115%/125%), color-coded proxy latency pills, and tactile haptics\n• Full automatic Onyx Dark, Classic Dark, and Light theme sync with the Hub + complete 9-language &amp; RTL support\n• Includes all v1.3.3-beta1 WebView/runtime/Hub bug-report diagnostics</string>
+
+    <!-- v1.3.4-beta1: Proxy 2.0, Font Studio, Workspace Files, Terminal 2.0, Command Palette & Live Logs -->
+    <string name="agy_font_studio_title">Typography &amp; Fonts</string>
+    <string name="agy_label_font_studio">Fonts &amp; Typography</string>
+    <string name="agy_font_tab_ui">UI</string>
+    <string name="agy_font_tab_rtl">RTL</string>
+    <string name="agy_font_tab_code">Code</string>
+    <string name="agy_font_tab_tuning">Tuning</string>
+    <string name="agy_font_line_height_label">Line Height</string>
+    <string name="agy_font_apply_native_label">Apply selected font to Control Center &amp; dialogs</string>
+    <string name="agy_font_reset_defaults">Reset to Default Fonts</string>
+    <string name="agy_font_toast_applied">Typography updated</string>
+
+    <string name="agy_proxy_btn_refresh_subs">Refresh Subs</string>
+    <string name="agy_proxy_btn_logs">Xray Logs</string>
+    <string name="agy_proxy_search_hint">Filter nodes…</string>
+    <string name="agy_proxy_advanced_header">Anti-Censorship &amp; Reliability</string>
+    <string name="agy_proxy_switch_fragment">TLS Fragment (anti-DPI)</string>
+    <string name="agy_proxy_switch_bypass_ir">Bypass Iran domains &amp; IPs (direct)</string>
+    <string name="agy_proxy_switch_bypass_lan">Bypass local LAN addresses</string>
+    <string name="agy_proxy_switch_failover">Auto-failover if active node stalls</string>
+    <string name="agy_proxy_action_share_qr">Share QR Code</string>
+    <string name="agy_proxy_action_edit">Edit Config</string>
+    <string name="agy_proxy_toast_bulk_added">Imported %1$d proxy nodes</string>
+    <string name="agy_proxy_toast_bulk_added_info">Imported %1$d nodes (%2$d info line skipped)</string>
+    <string name="agy_proxy_toast_updated">Config updated</string>
+    <string name="agy_proxy_toast_failover">Switched proxy to %1$s</string>
+    <string name="agy_proxy_subs_header">Saved Subscriptions</string>
+    <string name="agy_proxy_sub_refreshing">Refreshing subscriptions…</string>
+    <string name="agy_proxy_ping_real_running">Testing real HTTP delay…</string>
+
+    <string name="agy_files_browser_title">Workspace Files</string>
+    <string name="agy_files_btn_system">System Files</string>
+    <string name="agy_files_search_hint">Filter files…</string>
+    <string name="agy_files_empty">Folder is empty</string>
+    <string name="agy_files_action_preview">Preview</string>
+    <string name="agy_files_action_send_chat">Send to Chat</string>
+    <string name="agy_files_action_copy_path">Copy Path</string>
+    <string name="agy_files_action_share">Share</string>
+    <string name="agy_files_confirm_delete">Delete \"%1$s\" permanently?</string>
+    <string name="agy_toast_copied_short">Copied</string>
+
+    <string name="agy_share_dialog_title">Shared to Antigravity</string>
+    <string name="agy_share_action_insert_chat">Insert into Chat</string>
+    <string name="agy_share_action_copy">Copy to Clipboard</string>
+    <string name="agy_share_action_save_inbox">Save to Workspace Inbox</string>
+    <string name="agy_share_toast_inserted">Inserted into chat composer</string>
+
+    <string name="agy_palette_search_hint">Type a command or action…</string>
+    <string name="agy_palette_toggle_proxy">Toggle V2Ray Proxy</string>
+    <string name="agy_palette_switch_proxy">Switch Proxy Node</string>
+    <string name="agy_palette_switch_endpoint">Switch Hub Endpoint</string>
+    <string name="agy_palette_switch_account">Switch Google Account</string>
+    <string name="agy_palette_switch_account_sub">Hop between saved OAuth accounts</string>
+    <string name="agy_palette_prompt_snippets">Prompt Snippets</string>
+    <string name="agy_palette_prompt_snippets_sub">Insert reusable AI prompts into chat</string>
+    <string name="agy_palette_terminal_sub">Open embedded shell &amp; snippets</string>
+    <string name="agy_palette_reload_sub">Reload active Hub WebView</string>
+    <string name="agy_palette_restart_sub">Restart local Antigravity Hub</string>
+    <string name="agy_palette_controls_sub">Open full Control Center</string>
+    <string name="agy_palette_lock_sub">Lock Antigravity immediately</string>
+    <string name="agy_cc_fastpick_empty">No matching actions</string>
+
+    <string name="agy_terminal_snippets_title">Terminal Snippets</string>
+    <string name="agy_terminal_output_empty">Terminal output is empty</string>
+    <string name="agy_terminal_output_copied">Terminal output copied</string>
+    <string name="agy_snippet_add_new">+ Add Custom Snippet…</string>
+    <string name="agy_snippet_add_cmd_title">New Terminal Snippet</string>
+    <string name="agy_snippet_add_cmd_hint">e.g. git log -n 5 --oneline</string>
+    <string name="agy_snippet_add_prompt_title">New Prompt Snippet</string>
+    <string name="agy_snippet_add_prompt_hint">Write reusable prompt text…</string>
+
+    <string name="agy_account_action_nickname">Set Nickname</string>
+    <string name="agy_account_action_clear_cooldown">Reset Cooldown</string>
+    <string name="agy_account_nickname_hint">e.g. Personal, Work, Backup</string>
+    <string name="agy_account_toast_nickname_saved">Account label saved</string>
+    <string name="agy_account_toast_cooldown_cleared">Cooldown cleared</string>
+
+    <string name="agy_endpoint_switcher_title">Switch Hub Endpoint</string>
+    <string name="agy_endpoint_manage_all">Manage Remote Hubs &amp; LAN…</string>
+    <string name="agy_remote_btn_scan_lan">Scan Wi-Fi LAN for Hubs</string>
+    <string name="agy_remote_scanning_lan">Scanning LAN (mDNS + port 4400)…</string>
+    <string name="agy_remote_scan_lan_empty">No Antigravity Hubs found on local Wi-Fi</string>
+
+    <string name="agy_logs_tab_hub">Hub</string>
+    <string name="agy_logs_tab_xray">Xray</string>
+    <string name="agy_logs_tab_install">Install</string>
+    <string name="agy_logs_search_hint">Filter log lines…</string>
+    <string name="agy_logs_btn_live">Live</string>
 </resources>
