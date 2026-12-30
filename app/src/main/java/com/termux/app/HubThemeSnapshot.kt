@@ -155,6 +155,7 @@ data class HubThemeSnapshot(
         )
 
         private val SELECTOR_ROW_IDS = setOf(
+            R.id.row_custom_api,
             R.id.row_app_language,
             R.id.row_font_studio,
             R.id.row_lock_mode,
@@ -236,6 +237,7 @@ data class HubThemeSnapshot(
         )
 
         private val ACCENT_VALUE_IDS = setOf(
+            R.id.txt_custom_api_value,
             R.id.txt_app_language_value,
             R.id.txt_font_studio_value,
             R.id.txt_idle_sleep_value,

@@ -1920,8 +1920,20 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-                override fun onAddAccount() = startAddAccountFlow()
-                override fun onSwitchAccount(account: AccountProfile) = switchAccountNow(account)
+                override fun onAddAccount() {
+                    if (AntigravityCustomApiStore.isEnabled(this@AntigravityMainActivity)) {
+                        AntigravityCustomApiStore.setEnabled(this@AntigravityMainActivity, false)
+                        AntigravityBackgroundController.syncCustomApiBridge(this@AntigravityMainActivity)
+                    }
+                    startAddAccountFlow()
+                }
+                override fun onSwitchAccount(account: AccountProfile) {
+                    if (AntigravityCustomApiStore.isEnabled(this@AntigravityMainActivity)) {
+                        AntigravityCustomApiStore.setEnabled(this@AntigravityMainActivity, false)
+                        AntigravityBackgroundController.syncCustomApiBridge(this@AntigravityMainActivity)
+                    }
+                    switchAccountNow(account)
+                }
                 override fun onToggleRegionBypass(enabled: Boolean, onReverted: () -> Unit) {
                     if (enabled) {
                         showRegionBypassDisclaimerDialog(onCancel = onReverted)
@@ -2003,6 +2015,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     if (::remoteHubController.isInitialized) remoteHubController.showQuickEndpointSwitcher()
                 }
                 override fun onOpenFontStudio() = openFontStudioDialog()
+                override fun onOpenCustomApi() = openCustomApiDialog()
                 override fun onBrowseFiles() = openWorkspaceFileBrowser()
                 override fun isWakeLockHeld(): Boolean = termuxService?.isWakeLockHeld() == true
                 override fun onAppLanguageChanged(localeTag: String) {
@@ -2170,9 +2183,22 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         )
     }
 
-    private fun openOAuthUrlOnUi(oauthUrl: String, statusTarget: TextView? = null) {
+    private fun openOAuthUrlOnUi(
+        oauthUrl: String,
+        statusTarget: TextView? = null,
+        allowWhenCustomApi: Boolean = false
+    ) {
+        if (!allowWhenCustomApi &&
+            AntigravityCustomApiStore.isActiveAndConfigured(this) &&
+            oauthUrl.contains("accounts.google.com", ignoreCase = true)
+        ) {
+            return
+        }
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
+                if (::splashContainer.isInitialized && splashContainer.visibility == View.VISIBLE && ::pillController.isInitialized) {
+                    pillController.setVisible(true)
+                }
                 statusTarget?.visibility = View.VISIBLE
                 statusTarget?.text = getString(R.string.agy_banner_oauth_browser)
                 openExternalUri(Uri.parse(oauthUrl))
@@ -2707,6 +2733,41 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
         }
     }
 
+    private fun openCustomApiDialog() {
+        if (isFinishing || isDestroyed) return
+        CustomApiDialog.show(this) {
+            applyCustomApiConfigAndRestartHub()
+        }
+    }
+
+    private fun applyCustomApiConfigAndRestartHub() {
+        AntigravityCustomApiStore.syncAgySettingsFile(this)
+        AntigravityBackgroundController.syncCustomApiBridge(this)
+        val customUrl = AntigravityEngine.getCustomHubUrl(this)
+        if (customUrl != null || isHubRestartInFlight || hubViewModel.currentState.isSwitchingAccount) return
+        if (!AntigravityEngine.isBootstrapReady() || !AntigravityEngine.isAgyInstalled()) return
+        isHubRestartInFlight = true
+        txtReconnectBanner.text = getString(R.string.agy_reconnect_banner_restarting)
+        reconnectBanner.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            try {
+                val newUrl = AntigravityEngine.restartHub(this@AntigravityMainActivity) { oauthUrl ->
+                    openOAuthUrlOnUi(oauthUrl, txtReconnectBanner)
+                }
+                if (newUrl != null && !isFinishing && !isDestroyed) {
+                    hubViewModel.setCurrentHubUrl(newUrl)
+                    setSplashVisible(false)
+                    webView.visibility = View.VISIBLE
+                    if (!terminalController.isVisible()) pillController.setVisible(true)
+                    hardResetAndLoadHubUrl(newUrl, clearSession = false)
+                }
+            } finally {
+                isHubRestartInFlight = false
+                if (!isFinishing && !isDestroyed) reconnectBanner.visibility = View.GONE
+            }
+        }
+    }
+
     private fun openWorkspaceFileBrowser() {
         if (isFinishing || isDestroyed) return
         WorkspaceFileBrowserDialog.show(
@@ -2737,6 +2798,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                 }
                 override fun onOpenFileBrowser() = openWorkspaceFileBrowser()
                 override fun onOpenFontStudio() = openFontStudioDialog()
+                override fun onOpenCustomApi() = openCustomApiDialog()
                 override fun onOpenLiveLogs() = showHubLogsDialog(0)
                 override fun onOpenEndpointSwitcher() {
                     if (::remoteHubController.isInitialized) remoteHubController.showQuickEndpointSwitcher()
@@ -3268,7 +3330,7 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
                     stopHub = { AntigravityEngine.stopBackgroundProcessesSuspend() },
                     openSignIn = {
                         val url = AntigravityEngine.restartHub(applicationContext, skipStop = true) {
-                            openOAuthUrlOnUi(it)
+                            openOAuthUrlOnUi(it, allowWhenCustomApi = true)
                         }
                         if (url != null && !isFinishing && !isDestroyed) {
                             openedBeforeSignIn = withContext(Dispatchers.IO) { accountManager.getActiveEmail() == null }
@@ -3553,8 +3615,12 @@ class AntigravityMainActivity : AppCompatActivity(), ServiceConnection {
     }
 
     private fun handleQuotaExhaustedSignal(reason: String?) {
-        if (AntigravityEngine.isCustomHubMode(this) || isHubRestartInFlight || BackupRestoreEngine.isBusy() ||
-            AntigravityEngine.isInstallRunning() || !accountManager.isAutoSwitchEnabled(this)
+        if (AntigravityEngine.isCustomHubMode(this) ||
+            AntigravityCustomApiStore.isActiveAndConfigured(this) ||
+            isHubRestartInFlight ||
+            BackupRestoreEngine.isBusy() ||
+            AntigravityEngine.isInstallRunning() ||
+            !accountManager.isAutoSwitchEnabled(this)
         ) return
         if (!hubViewModel.tryBeginQuotaFailover(System.currentTimeMillis())) return
 

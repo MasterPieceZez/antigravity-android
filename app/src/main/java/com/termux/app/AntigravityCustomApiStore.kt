@@ -1,0 +1,436 @@
+package com.termux.app
+
+import android.content.Context
+import android.system.Os
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.util.Locale
+import java.util.UUID
+
+enum class CustomApiType(val slug: String, val displayName: String) {
+    OPENAI_COMPATIBLE("openai", "OpenAI-Compatible"),
+    GEMINI_NATIVE("gemini", "Gemini Native API"),
+    ANTHROPIC_NATIVE("anthropic", "Anthropic Native");
+
+    companion object {
+        fun fromSlug(slug: String?): CustomApiType =
+            entries.firstOrNull { it.slug.equals(slug?.trim(), ignoreCase = true) } ?: OPENAI_COMPATIBLE
+    }
+}
+
+data class CustomApiPreset(
+    val id: String,
+    val name: String,
+    val apiType: CustomApiType,
+    val defaultBaseUrl: String,
+    val defaultModel: String,
+    val apiKeyOptional: Boolean = false
+)
+
+data class CustomApiProfile(
+    val id: String,
+    val name: String,
+    val apiType: CustomApiType,
+    val baseUrl: String,
+    val apiKey: String,
+    val modelId: String,
+    val fastModelId: String = "",
+    val maxOutputTokens: Int = 16384,
+    val sendTools: Boolean = true,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+data class CustomApiTestResult(
+    val ok: Boolean,
+    val latencyMs: Long,
+    val message: String,
+    val modelCount: Int = 0
+)
+
+/**
+ * Encrypted storage, provider presets, live model discovery, and `settings.json`
+ * synchronization for Custom API / BYOK mode (OpenAI, OpenRouter, 9Router, OpenCode,
+ * DeepSeek, Groq, xAI, Ollama, Anthropic, Google AI Studio, or any custom endpoint).
+ * Runs Antigravity Hub cleanly without requiring a Google Account.
+ */
+object AntigravityCustomApiStore {
+
+    private const val PREFS_NAME = "antigravity_prefs"
+    private const val KEY_ENABLED = "agy_custom_api_enabled"
+    private const val KEY_ACTIVE_ID = "agy_custom_api_active_id"
+    private const val KEY_PROFILES_ENC = "agy_custom_api_profiles_enc"
+    private const val KEYSTORE_ALIAS = "antigravity_custom_api_v1"
+    private const val MAX_PROFILES = 24
+    const val BRIDGE_PORT = 4402
+
+    val PRESETS: List<CustomApiPreset> = listOf(
+        CustomApiPreset("openai", "OpenAI", CustomApiType.OPENAI_COMPATIBLE, "https://api.openai.com/v1", "gpt-4.1"),
+        CustomApiPreset("openrouter", "OpenRouter", CustomApiType.OPENAI_COMPATIBLE, "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4"),
+        CustomApiPreset("9router", "9Router", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:20128/v1", "claude-sonnet-4-5", apiKeyOptional = true),
+        CustomApiPreset("opencode", "OpenCode", CustomApiType.OPENAI_COMPATIBLE, "https://opencode.ai/zen/v1", "big-pickle"),
+        CustomApiPreset("deepseek", "DeepSeek", CustomApiType.OPENAI_COMPATIBLE, "https://api.deepseek.com/v1", "deepseek-chat"),
+        CustomApiPreset("groq", "Groq", CustomApiType.OPENAI_COMPATIBLE, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+        CustomApiPreset("xai", "xAI (Grok)", CustomApiType.OPENAI_COMPATIBLE, "https://api.x.ai/v1", "grok-3"),
+        CustomApiPreset("ollama", "Ollama (Local)", CustomApiType.OPENAI_COMPATIBLE, "http://127.0.0.1:11434/v1", "qwen2.5-coder:7b", apiKeyOptional = true),
+        CustomApiPreset("gemini", "Google AI Studio (Gemini)", CustomApiType.GEMINI_NATIVE, "https://generativelanguage.googleapis.com", "gemini-2.5-pro"),
+        CustomApiPreset("anthropic", "Anthropic (Claude)", CustomApiType.ANTHROPIC_NATIVE, "https://api.anthropic.com/v1", "claude-sonnet-4-20250514"),
+        CustomApiPreset("custom_openai", "Custom OpenAI Endpoint", CustomApiType.OPENAI_COMPATIBLE, "", "", apiKeyOptional = true),
+        CustomApiPreset("custom_gemini", "Custom Gemini Endpoint", CustomApiType.GEMINI_NATIVE, "", "", apiKeyOptional = false)
+    )
+
+    @Volatile
+    private var cachedCipher: CredentialCipher? = null
+
+    private fun getCipher(context: Context): CredentialCipher {
+        cachedCipher?.let { return it }
+        synchronized(this) {
+            cachedCipher?.let { return it }
+            val fallbackDir = androidx.core.content.ContextCompat.getNoBackupFilesDir(context.applicationContext)
+                ?: context.applicationContext.filesDir
+            val created = ResilientCredentialCipher(
+                fallbackKeyDir = fallbackDir,
+                keyAlias = KEYSTORE_ALIAS
+            )
+            cachedCipher = created
+            return created
+        }
+    }
+
+    fun isEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+        syncAgySettingsFile(context)
+    }
+
+    fun isActiveAndConfigured(context: Context): Boolean =
+        isEnabled(context) && getActiveProfile(context) != null
+
+    fun getActiveProfileId(context: Context): String? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun setActiveProfileId(context: Context, id: String?) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .apply {
+                if (id.isNullOrBlank()) remove(KEY_ACTIVE_ID) else putString(KEY_ACTIVE_ID, id)
+            }
+            .apply()
+    }
+
+    fun normalizeBaseUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty().trimEnd('/')
+        if (trimmed.isEmpty()) return null
+        val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+        val uri = runCatching { URI(withScheme) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.trim() ?: return null
+        if (host.isEmpty() || host.contains(' ')) return null
+        return withScheme.trimEnd('/')
+    }
+
+    fun listProfiles(context: Context): List<CustomApiProfile> {
+        val encoded = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PROFILES_ENC, null)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val json = runCatching {
+            val cipherBytes = Base64.decode(encoded, Base64.NO_WRAP)
+            val plain = getCipher(context).decrypt(cipherBytes).getOrNull() ?: return emptyList()
+            String(plain, Charsets.UTF_8)
+        }.getOrNull() ?: return emptyList()
+        return parseProfilesJson(json)
+    }
+
+    fun getActiveProfile(context: Context): CustomApiProfile? {
+        val all = listProfiles(context)
+        if (all.isEmpty()) return null
+        val id = getActiveProfileId(context)
+        return all.firstOrNull { it.id == id } ?: all.first()
+    }
+
+    fun saveProfile(context: Context, profile: CustomApiProfile): Result<CustomApiProfile> {
+        val cleanUrl = normalizeBaseUrl(profile.baseUrl)
+            ?: return Result.failure(IllegalArgumentException("Enter a valid http:// or https:// endpoint URL"))
+        val cleanModel = profile.modelId.trim()
+        if (cleanModel.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter a model ID (e.g. gpt-4.1, deepseek-chat, claude-sonnet-4)"))
+        }
+        val cleanName = profile.name.trim().ifEmpty {
+            runCatching { URI(cleanUrl).host?.removePrefix("www.") }.getOrNull() ?: profile.apiType.displayName
+        }
+        val normalized = profile.copy(
+            id = profile.id.ifBlank { UUID.randomUUID().toString() },
+            name = cleanName,
+            baseUrl = cleanUrl,
+            apiKey = profile.apiKey.trim(),
+            modelId = cleanModel,
+            fastModelId = profile.fastModelId.trim(),
+            maxOutputTokens = profile.maxOutputTokens.coerceIn(1024, 131072)
+        )
+        val existing = listProfiles(context)
+        val updated = (listOf(normalized) + existing.filterNot { it.id == normalized.id }).take(MAX_PROFILES)
+        if (!persistProfiles(context, updated)) {
+            return Result.failure(IllegalStateException("Failed to persist encrypted API profile"))
+        }
+        setActiveProfileId(context, normalized.id)
+        return Result.success(normalized)
+    }
+
+    fun removeProfile(context: Context, id: String): Boolean {
+        val existing = listProfiles(context)
+        val kept = existing.filterNot { it.id == id }
+        if (kept.size == existing.size) return false
+        persistProfiles(context, kept)
+        if (getActiveProfileId(context) == id) {
+            setActiveProfileId(context, kept.firstOrNull()?.id)
+        }
+        if (kept.isEmpty() && isEnabled(context)) {
+            setEnabled(context, false)
+        }
+        return true
+    }
+
+    private fun parseProfilesJson(raw: String): List<CustomApiProfile> {
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<CustomApiProfile>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                val baseUrl = o.optString("baseUrl").trim()
+                val modelId = o.optString("modelId").trim()
+                if (id.isEmpty() || baseUrl.isEmpty() || modelId.isEmpty()) continue
+                list.add(
+                    CustomApiProfile(
+                        id = id,
+                        name = o.optString("name", "Custom API").ifBlank { "Custom API" },
+                        apiType = CustomApiType.fromSlug(o.optString("apiType")),
+                        baseUrl = baseUrl,
+                        apiKey = o.optString("apiKey", ""),
+                        modelId = modelId,
+                        fastModelId = o.optString("fastModelId", ""),
+                        maxOutputTokens = o.optInt("maxOutputTokens", 16384),
+                        sendTools = o.optBoolean("sendTools", true),
+                        addedAt = o.optLong("addedAt", 0L)
+                    )
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistProfiles(context: Context, profiles: List<CustomApiProfile>): Boolean {
+        val arr = JSONArray()
+        for (p in profiles.take(MAX_PROFILES)) {
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("name", p.name)
+                    .put("apiType", p.apiType.slug)
+                    .put("baseUrl", p.baseUrl)
+                    .put("apiKey", p.apiKey)
+                    .put("modelId", p.modelId)
+                    .put("fastModelId", p.fastModelId)
+                    .put("maxOutputTokens", p.maxOutputTokens)
+                    .put("sendTools", p.sendTools)
+                    .put("addedAt", p.addedAt)
+            )
+        }
+        val encrypted = getCipher(context).encrypt(arr.toString().toByteArray(Charsets.UTF_8))
+            .getOrElse { return false }
+        val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_PROFILES_ENC, encoded).apply()
+        return true
+    }
+
+    /**
+     * Synchronizes `~/.gemini/antigravity-cli/settings.json` with `"modelProvider": "gemini"`
+     * when Custom API Mode is active (so `agy --hub` boots with zero Google OAuth login),
+     * or cleanly removes `"modelProvider"` when switching back to Google OAuth.
+     */
+    fun syncAgySettingsFile(context: Context, homeDir: File = File(AntigravityEngine.HOME_DIR)) {
+        runCatching {
+            val active = isActiveAndConfigured(context)
+            val cfgDir = File(homeDir, ".gemini/antigravity-cli")
+            if (!cfgDir.exists()) cfgDir.mkdirs()
+            val settingsFile = File(cfgDir, "settings.json")
+            val root = if (settingsFile.isFile) {
+                runCatching { JSONObject(settingsFile.readText(Charsets.UTF_8)) }.getOrNull() ?: JSONObject()
+            } else {
+                JSONObject()
+            }
+            val currentProvider = root.optString("modelProvider", "")
+            var changed = false
+            if (active) {
+                if (currentProvider != "gemini") {
+                    root.put("modelProvider", "gemini")
+                    changed = true
+                }
+            } else {
+                if (root.has("modelProvider") && currentProvider == "gemini") {
+                    root.remove("modelProvider")
+                    changed = true
+                }
+            }
+            if (changed || (!settingsFile.exists() && active)) {
+                val tmp = File(cfgDir, "settings.json.tmp")
+                tmp.writeText(root.toString(2), Charsets.UTF_8)
+                runCatching { Os.chmod(tmp.absolutePath, 0b110000000) }
+                if (!tmp.renameTo(settingsFile)) {
+                    settingsFile.writeText(root.toString(2), Charsets.UTF_8)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    fun applyHubEnvOverrides(context: Context?, env: MutableMap<String, String>) {
+        if (context != null && isActiveAndConfigured(context)) {
+            val bridgeUrl = "http://127.0.0.1:$BRIDGE_PORT"
+            val token = AntigravityEngine.getOrCreateBridgeToken()
+            env["GEMINI_API_KEY"] = token
+            env["GOOGLE_GEMINI_BASE_URL"] = bridgeUrl
+            env["GEMINI_BASE_URL"] = bridgeUrl
+        } else {
+            env.remove("GEMINI_API_KEY")
+            env.remove("GOOGLE_GEMINI_BASE_URL")
+            env.remove("GEMINI_BASE_URL")
+        }
+    }
+
+    fun buildModelsEndpointUrl(apiType: CustomApiType, baseUrl: String): String {
+        val clean = baseUrl.trimEnd('/')
+        return when (apiType) {
+            CustomApiType.OPENAI_COMPATIBLE -> {
+                if (clean.endsWith("/models", ignoreCase = true)) clean
+                else if (clean.endsWith("/chat/completions", ignoreCase = true)) clean.removeSuffix("/chat/completions") + "/models"
+                else "$clean/models"
+            }
+            CustomApiType.GEMINI_NATIVE -> {
+                if (clean.contains("/v1beta") || clean.contains("/v1")) "$clean/models"
+                else "$clean/v1beta/models"
+            }
+            CustomApiType.ANTHROPIC_NATIVE -> {
+                if (clean.endsWith("/v1")) "$clean/models" else "$clean/v1/models"
+            }
+        }
+    }
+
+    suspend fun fetchAvailableModels(
+        context: Context,
+        apiType: CustomApiType,
+        rawBaseUrl: String,
+        apiKey: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        val baseUrl = normalizeBaseUrl(rawBaseUrl)
+            ?: return@withContext Result.failure(IllegalArgumentException("Invalid endpoint URL"))
+        val urlStr = buildModelsEndpointUrl(apiType, baseUrl)
+        var conn: HttpURLConnection? = null
+        try {
+            val proxy = if (isLoopbackUrl(urlStr)) java.net.Proxy.NO_PROXY else AntigravityProxyManager.getJavaNetProxy(context)
+            conn = (URL(urlStr).openConnection(proxy) as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 15_000
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "AntigravityAndroid/CustomAPI")
+                val key = apiKey.trim()
+                when (apiType) {
+                    CustomApiType.OPENAI_COMPATIBLE -> {
+                        if (key.isNotEmpty()) setRequestProperty("Authorization", "Bearer $key")
+                    }
+                    CustomApiType.GEMINI_NATIVE -> {
+                        if (key.isNotEmpty()) setRequestProperty("x-goog-api-key", key)
+                    }
+                    CustomApiType.ANTHROPIC_NATIVE -> {
+                        if (key.isNotEmpty()) setRequestProperty("x-api-key", key)
+                        setRequestProperty("anthropic-version", "2023-06-01")
+                    }
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                return@withContext Result.failure(IllegalStateException("HTTP $code: ${body.take(180)}"))
+            }
+            val parsed = parseModelsListResponse(apiType, body)
+            if (parsed.isEmpty()) {
+                return@withContext Result.failure(IllegalStateException("Endpoint returned 0 models"))
+            }
+            Result.success(parsed)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    internal fun parseModelsListResponse(apiType: CustomApiType, body: String): List<String> {
+        val out = LinkedHashSet<String>()
+        runCatching {
+            val trimmed = body.trim()
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val item = arr.opt(i)
+                    when (item) {
+                        is String -> item.trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                        is JSONObject -> (item.optString("id").ifBlank { item.optString("name") })
+                            .removePrefix("models/").trim().takeIf { it.isNotEmpty() }?.let { out.add(it) }
+                    }
+                }
+                return@runCatching
+            }
+            val root = JSONObject(trimmed)
+            val arr = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return@runCatching
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val rawId = when (apiType) {
+                    CustomApiType.GEMINI_NATIVE -> obj.optString("name").ifBlank { obj.optString("id") }
+                    else -> obj.optString("id").ifBlank { obj.optString("name") }
+                }.removePrefix("models/").trim()
+                if (rawId.isNotEmpty()) out.add(rawId)
+            }
+        }
+        return out.sorted()
+    }
+
+    suspend fun testConnection(context: Context, profile: CustomApiProfile): CustomApiTestResult =
+        withContext(Dispatchers.IO) {
+            val startNs = System.nanoTime()
+            val res = fetchAvailableModels(context, profile.apiType, profile.baseUrl, profile.apiKey)
+            val ms = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            res.fold(
+                onSuccess = { models ->
+                    val foundSelected = models.any { it.equals(profile.modelId, ignoreCase = true) }
+                    val note = if (foundSelected) {
+                        "${models.size} models · ${ms}ms · '${profile.modelId}' verified"
+                    } else {
+                        "${models.size} models · ${ms}ms"
+                    }
+                    CustomApiTestResult(ok = true, latencyMs = ms, message = note, modelCount = models.size)
+                },
+                onFailure = { err ->
+                    CustomApiTestResult(ok = false, latencyMs = ms, message = err.message ?: "Connection failed")
+                }
+            )
+        }
+
+    internal fun isLoopbackUrl(url: String): Boolean {
+        val host = runCatching { URI(url).host?.lowercase(Locale.US)?.trim('[', ']') }.getOrNull() ?: return false
+        return host == "127.0.0.1" || host == "localhost" || host == "::1"
+    }
+}

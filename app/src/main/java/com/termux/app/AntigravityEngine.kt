@@ -873,6 +873,13 @@ object AntigravityEngine {
         val recentsPrivacy = AntigravityLockStore.isRecentsPrivacyEnabled(context)
         val idleSleepMins = AntigravityBackgroundController.getIdleSleepMinutes(context)
         val betaChannel = isBetaUpdateChannelEnabled(context)
+        val customApiSummary = if (AntigravityCustomApiStore.isActiveAndConfigured(context)) {
+            val p = AntigravityCustomApiStore.getActiveProfile(context)
+            val host = p?.baseUrl?.let { extractOrigin(it) } ?: "custom"
+            "enabled (${p?.apiType?.slug ?: "?"} · $host · ${p?.modelId ?: "?"} · bridge=${AntigravityBackgroundController.isCustomApiBridgeListening()})"
+        } else {
+            "off"
+        }
         val agyLog = readLogTail(65536).lineSequence().toList().takeLast(120).joinToString("\n")
         val installLog = readInstallLogTail(16384).lineSequence().toList().takeLast(40).joinToString("\n")
 
@@ -881,7 +888,7 @@ object AntigravityEngine {
             appendLine("App Version: v${BuildConfig.VERSION_NAME} (code=${BuildConfig.VERSION_CODE}, lite=${BuildConfig.AGY_LITE_UPDATE})")
             appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) • Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("ABIs: $abis")
-            appendLine("Hub Mode: $hubMode")
+            appendLine("Hub Mode: $hubMode • Custom API: $customApiSummary")
             appendLine("Hub Port Open: ${isPortOpen(HUB_PORT, 150)} • CLI Installed: ${isAgyInstalled()} • CLI Version: $cliVer")
             appendLine(
                 "App PSS: ${appRamMb?.let { "${it} MB" } ?: "n/a"} • Hub RSS: ${hubRssMb?.let { "${it} MB" } ?: "n/a"} • " +
@@ -1104,10 +1111,21 @@ object AntigravityEngine {
                 // Already-provisioned installs intentionally do NOT re-seed
                 // the permission preset here (see ensureDefaultPermissionPreset:
                 // fresh installs only).
+                // Sync Custom API settings & loopback translation bridge before launching Hub
+                AntigravityCustomApiStore.syncAgySettingsFile(context)
+                AntigravityBackgroundController.syncCustomApiBridge(context)
+                if (AntigravityCustomApiStore.isActiveAndConfigured(context)) {
+                    var waitedMs = 0L
+                    while (waitedMs < 600L && !isPortOpen(AntigravityCustomApiStore.BRIDGE_PORT, 60)) {
+                        delay(40L)
+                        waitedMs += 40L
+                    }
+                }
                 val pb = ProcessBuilder(BASH_BIN, "$BRIDGE_DIR/start_hub.sh")
                 pb.directory(File(HOME_DIR))
                 pb.environment().putAll(buildTermuxEnv())
                 AntigravityProxyManager.applyHubEnvOverrides(context, pb.environment())
+                AntigravityCustomApiStore.applyHubEnvOverrides(context, pb.environment())
                 if (isExposeHubLanEnabled(context)) {
                     pb.environment()["ANTIGRAVITY_CDE"] = "true"
                 }

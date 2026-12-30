@@ -74,6 +74,7 @@ class ControlCenterSheetController(
         fun onConfigureRemoteHub()
         fun onOpenEndpointSwitcher()
         fun onOpenFontStudio()
+        fun onOpenCustomApi()
         fun onBrowseFiles()
         fun isWakeLockHeld(): Boolean
         fun onAppLanguageChanged(localeTag: String)
@@ -232,7 +233,7 @@ class ControlCenterSheetController(
                 body = view.findViewById(R.id.body_accounts),
                 chevron = view.findViewById(R.id.chevron_accounts),
                 summary = summaryAccounts,
-                keywords = "accounts google quota switch login sign in region bypass email"
+                keywords = "accounts google quota switch login sign in region bypass email custom api byok openai openrouter 9router opencode ollama anthropic gemini key model"
             ),
             DropdownSection(
                 card = view.findViewById(R.id.card_section_display),
@@ -480,7 +481,23 @@ class ControlCenterSheetController(
             }
         }
 
-        // Accounts & Quota
+        // Accounts & Quota + Custom API (BYOK)
+        val rowCustomApi = view.findViewById<View>(R.id.row_custom_api)
+        val txtCustomApiValue = view.findViewById<TextView>(R.id.txt_custom_api_value)
+        val activeCustomApi = AntigravityCustomApiStore.getActiveProfile(activity)
+        val customApiActive = AntigravityCustomApiStore.isActiveAndConfigured(activity) && activeCustomApi != null
+        txtCustomApiValue.text = if (customApiActive && activeCustomApi != null) {
+            "${activeCustomApi.name} · ${activeCustomApi.modelId}"
+        } else {
+            activity.getString(R.string.agy_custom_api_off)
+        }
+        ControlCenterMotion.attachPressScale(rowCustomApi, 0.98f)
+        rowCustomApi.setOnClickListener {
+            ControlCenterMotion.performTickHaptic(it)
+            dialog.dismiss()
+            callbacks.onOpenCustomApi()
+        }
+
         val txtActiveAccount = view.findViewById<TextView>(R.id.txt_active_account)
         val btnAddAccount = view.findViewById<View>(R.id.sheet_btn_add_account)
         val accountsListContainer = view.findViewById<LinearLayout>(R.id.sheet_accounts_list)
@@ -2084,15 +2101,28 @@ class ControlCenterSheetController(
     ) {
         val dp = activity.resources.displayMetrics.density
         container.removeAllViews()
+        val customApiActive = AntigravityCustomApiStore.isActiveAndConfigured(activity)
+        val customApiProfile = if (customApiActive) AntigravityCustomApiStore.getActiveProfile(activity) else null
         val activeEmail = accounts.firstOrNull { it.isActive }?.email ?: activeDiskEmail
-        txtActiveAccount.text = if (activeEmail != null) {
-            activity.getString(R.string.agy_active_account_email, activeEmail)
+        if (customApiActive && customApiProfile != null) {
+            txtActiveAccount.text = activity.getString(
+                R.string.agy_custom_api_banner_active,
+                customApiProfile.name,
+                customApiProfile.modelId
+            )
+            txtActiveAccount.setTextColor(palette.success)
+            summaryAccounts.text = "API · ${customApiProfile.name}"
+            styleSummaryPill(summaryAccounts, palette.success)
         } else {
-            activity.getString(R.string.agy_active_account_none)
+            txtActiveAccount.text = if (activeEmail != null) {
+                activity.getString(R.string.agy_active_account_email, activeEmail)
+            } else {
+                activity.getString(R.string.agy_active_account_none)
+            }
+            txtActiveAccount.setTextColor(palette.foreground)
+            summaryAccounts.text = activeEmail ?: activity.getString(R.string.agy_summary_none)
+            styleSummaryPill(summaryAccounts, null)
         }
-        txtActiveAccount.setTextColor(palette.foreground)
-        summaryAccounts.text = activeEmail ?: activity.getString(R.string.agy_summary_none)
-        styleSummaryPill(summaryAccounts, null)
 
         if (accounts.isEmpty()) {
             val emptyTv = TextView(activity).apply {

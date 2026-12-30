@@ -38,6 +38,7 @@ object AntigravityBackgroundController {
 
     private val lock = Any()
     private var bridgeServer: LocalBridgeServer? = null
+    private var customApiBridge: CustomApiBridgeServer? = null
     private var notifyFileObserver: FileObserver? = null
     private var hubMonitorScope: CoroutineScope? = null
     private var hubMonitorJob: Job? = null
@@ -215,6 +216,8 @@ object AntigravityBackgroundController {
                 }.also { it.start() }
             }
 
+            syncCustomApiBridgeLocked(appCtx)
+
             if (notifyFileObserver == null) {
                 startFileObserverLocked(appCtx)
             }
@@ -256,6 +259,10 @@ object AntigravityBackgroundController {
                             if (AntigravityProxyManager.isRunning()) {
                                 runCatching { AntigravityProxyManager.stop(appCtx) }
                             }
+                            synchronized(lock) {
+                                runCatching { customApiBridge?.stop() }
+                                customApiBridge = null
+                            }
                             alive = false
                         }
                         AntigravityEngine.setHubListeningCached(alive)
@@ -278,6 +285,34 @@ object AntigravityBackgroundController {
                     }
                 }
             }
+        }
+    }
+
+    @JvmStatic
+    fun syncCustomApiBridge(context: Context) {
+        synchronized(lock) {
+            val appCtx = context.applicationContext
+            appCtxRef = appCtx
+            syncCustomApiBridgeLocked(appCtx)
+        }
+    }
+
+    @JvmStatic
+    fun isCustomApiBridgeListening(): Boolean {
+        synchronized(lock) {
+            return customApiBridge?.isListening() == true
+        }
+    }
+
+    private fun syncCustomApiBridgeLocked(appCtx: Context) {
+        if (AntigravityCustomApiStore.isActiveAndConfigured(appCtx)) {
+            if (customApiBridge?.isListening() != true) {
+                runCatching { customApiBridge?.stop() }
+                customApiBridge = CustomApiBridgeServer(appCtx).also { it.start() }
+            }
+        } else {
+            runCatching { customApiBridge?.stop() }
+            customApiBridge = null
         }
     }
 
@@ -306,15 +341,19 @@ object AntigravityBackgroundController {
             } else if (path == "pending_open_url" && !AntigravityEngine.externalUrlHandlerActive) {
                 val url = AntigravityEngine.consumePendingOpenUrl()
                 if (url != null) {
-                    if (AntigravityNotifier.isActivityForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                        runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val suppressOAuth = AntigravityCustomApiStore.isActiveAndConfigured(appCtx) &&
+                        url.contains("accounts.google.com", ignoreCase = true)
+                    if (!suppressOAuth) {
+                        if (AntigravityNotifier.isActivityForeground || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                appCtx.startActivity(intent)
                             }
-                            appCtx.startActivity(intent)
+                        } else {
+                            AntigravityNotifier.showOpenUrlNotification(appCtx, url)
                         }
-                    } else {
-                        AntigravityNotifier.showOpenUrlNotification(appCtx, url)
                     }
                 }
             }
@@ -343,6 +382,8 @@ object AntigravityBackgroundController {
             hubMonitorScope = null
             runCatching { bridgeServer?.stop() }
             bridgeServer = null
+            runCatching { customApiBridge?.stop() }
+            customApiBridge = null
             runCatching { notifyFileObserver?.stopWatching() }
             notifyFileObserver = null
             AntigravityEngine.setHubListeningCached(false)

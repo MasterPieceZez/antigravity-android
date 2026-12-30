@@ -38,6 +38,7 @@ object CommandPaletteDialog {
         fun onToggleTerminal()
         fun onOpenFileBrowser()
         fun onOpenFontStudio()
+        fun onOpenCustomApi()
         fun onOpenLiveLogs()
         fun onOpenEndpointSwitcher()
         fun onToggleProxy()
@@ -85,6 +86,19 @@ object CommandPaletteDialog {
             badge = "ACCT",
             keywords = "google account switch quota login",
             onRun = { callbacks.onSwitchAccount() }
+        ))
+        val customApiActive = AntigravityCustomApiStore.isActiveAndConfigured(context)
+        val customApiProfile = if (customApiActive) AntigravityCustomApiStore.getActiveProfile(context) else null
+        items.add(PaletteItem(
+            title = context.getString(R.string.agy_palette_custom_api),
+            subtitle = if (customApiProfile != null) {
+                "${customApiProfile.name} · ${customApiProfile.modelId}"
+            } else {
+                context.getString(R.string.agy_palette_custom_api_sub)
+            },
+            badge = if (customApiActive) "API ON" else "BYOK",
+            keywords = "custom api byok openai openrouter 9router opencode ollama anthropic gemini key model no google",
+            onRun = { callbacks.onOpenCustomApi() }
         ))
         items.add(PaletteItem(
             title = context.getString(R.string.agy_palette_prompt_snippets),
